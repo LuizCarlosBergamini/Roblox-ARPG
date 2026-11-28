@@ -12,7 +12,7 @@ local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local ptBR: { [string]: string } = require(ReplicatedStorage.Shared.Core.Strings["pt-BR"]) :: any
 local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
-local ClientDomains = (StarterPlayer :: any).StarterPlayerScripts.Client.Domains
+local ClientDomains = StarterPlayer.StarterPlayerScripts.Client.Domains
 local CameraConfig = require(ClientDomains.Camera.CameraConfig)
 local MovementController = require(ClientDomains.Movement.MovementController)
 local InputController = require(ClientDomains.Input.InputController)
@@ -119,6 +119,48 @@ return function(t: any)
 			expectChild(model, "HumanoidRootPart", "BasePart")
 			local bar = expectChild(model, "HealthBar", "BillboardGui")
 			expectChild(bar, "Fill", "GuiObject")
+			-- Bug: com StreamingEnabled e modo Default, o monstro chegava em pedaços e a barra
+			-- não era ligada. Atomic faz o modelo chegar inteiro no cliente.
+			if model.ModelStreamingMode ~= Enum.ModelStreamingMode.Atomic then
+				error(`ServerStorage.Assets.Monsters.{def.templateName} precisa de ModelStreamingMode = Atomic`)
+			end
+		end
+	end)
+
+	-- Rig enxuto: o template não traz o que um inimigo não usa (scripts de avatar, ragdoll,
+	-- dados de roupa/rosto). Cada instância a mais é multiplicada por todo monstro no mapa.
+	-- Animações de locomoção ficam na pasta Animations (tocadas pelo servidor).
+	t.test("every monster template is lean and has Idle and Walk animations", function()
+		local FORBIDDEN = {
+			"LuaSourceContainer",
+			"BindableFunction",
+			"HumanoidDescription",
+			"BodyPartDescription",
+			"WrapTarget",
+			"FaceControls",
+			"BallSocketConstraint",
+			"NoCollisionConstraint",
+			"ValueBase",
+		}
+		for _, def in Monsters do
+			local model = find(ServerStorage, { "Assets", "Monsters", def.templateName }) :: Instance
+			for _, descendant in model:GetDescendants() do
+				for _, className in FORBIDDEN do
+					if descendant:IsA(className) then
+						error(`{descendant:GetFullName()} ({descendant.ClassName}) não deveria estar no template`)
+					end
+				end
+			end
+			local animations = model:FindFirstChild("Animations")
+			if not animations then
+				error(`{model:GetFullName()}: falta a pasta Animations`)
+			end
+			for _, name in { "Idle", "Walk" } do
+				local animation = animations:FindFirstChild(name)
+				if not (animation and animation:IsA("Animation") and animation.AnimationId ~= "") then
+					error(`{animations:GetFullName()}: falta a Animation {name}`)
+				end
+			end
 		end
 	end)
 
@@ -168,6 +210,31 @@ return function(t: any)
 		expectChild(stick, "Ring", "GuiObject")
 		expectChild(stick, "Knob", "GuiObject")
 		expectNoProblems(stick, TouchAimController.STICK_SPEC)
+	end)
+
+	-- Todo slot do PC e todo botão de técnica do toque tem custo, véu de desabilitado,
+	-- brilho de clique e aviso; a config dos tempos existe e é válida.
+	t.test("technique slots and touch buttons have the energy cost widgets", function()
+		local function expectParts(root: Instance)
+			for partName, className in HUDController.COST_WIDGET_PARTS do
+				expectChild(root, partName, className)
+			end
+		end
+		local hud = StarterGui:FindFirstChild("HUD") :: Instance
+		local techniqueBar = expectChild(hud, "TechniqueBar", "GuiObject")
+		for _, slotName in HUDController.SLOT_NAMES do
+			expectParts(expectChild(techniqueBar, slotName, "GuiObject"))
+		end
+		local mobile = StarterGui:FindFirstChild("MobileControls") :: Instance
+		for buttonName in TouchAimController.TECH_BUTTONS do
+			expectParts(expectChild(mobile, buttonName, "GuiButton"))
+		end
+		local config = find(ReplicatedStorage, { "Config", "TechniqueButtons" })
+		if not config then
+			error("falta ReplicatedStorage.Config.TechniqueButtons")
+		end
+		expectNoProblems(config :: Instance, HUDController.BUTTON_FEEDBACK_SPEC)
+		expect.truthy(ptBR["hud.notEnoughEnergy"])
 	end)
 
 	-- Todo ponto de spawn é uma Part com MonsterId conhecido; existe pelo menos um.

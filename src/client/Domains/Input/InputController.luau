@@ -62,7 +62,11 @@ function InputController.getMode(): InputMode
 	return "MouseKeyboard"
 end
 
-local function onTechniqueAction(_name: string, state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
+local function onTechniqueAction(
+	_name: string,
+	state: Enum.UserInputState,
+	input: InputObject
+): Enum.ContextActionResult
 	if state == Enum.UserInputState.Begin then
 		local slot = table.find(TECHNIQUE_KEYS, input.KeyCode) or table.find(TECHNIQUE_GAMEPAD, input.KeyCode)
 		if slot then
@@ -98,7 +102,7 @@ local function bindTouchControls()
 				button.Text = Strings.get(stringKey)
 			end
 			button.Activated:Connect(function()
-				InputController.action:fire(actionName, 1, nil, false)
+				InputController.action:fire(actionName :: ActionName, 1, nil, false)
 			end)
 		else
 			warn(`[InputController] botão {buttonName} não encontrado em MobileControls`)

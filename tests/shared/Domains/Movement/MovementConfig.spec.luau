@@ -31,4 +31,12 @@ return function(t: any)
 	t.test("cooldown is at least the roll duration", function()
 		expect.truthy(dodge.cooldown >= dodge.duration)
 	end)
+
+	-- Checagem de deslocamento: valores positivos e tolerância nunca abaixo da velocidade real.
+	t.test("validation values are positive and tolerance is at least 1", function()
+		local validation = MovementConfig.Validation
+		expect.truthy(validation.interval > 0)
+		expect.truthy(validation.slack >= 0)
+		expect.truthy(validation.speedTolerance >= 1)
+	end)
 end

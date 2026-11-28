@@ -11,7 +11,7 @@ return function(t: any)
 
 	-- Toda definição tem direção válida e `reliable` booleano.
 	t.test("every remote has a valid direction and a boolean reliable", function()
-		for name, def in Remotes do
+		for name, def in Remotes.defs do
 			expect.truthy(def.direction == "ToServer" or def.direction == "ToClient")
 			if type(def.reliable) ~= "boolean" then
 				error(`{name}: reliable não é boolean`)
@@ -21,7 +21,7 @@ return function(t: any)
 
 	-- Nenhum evento do cliente chega ao servidor sem validação e limite.
 	t.test("every ToServer remote has a schema and a positive rateLimit", function()
-		for name, def in Remotes do
+		for name, def in Remotes.defs do
 			if def.direction == "ToServer" then
 				if def.schema == nil then
 					error(`{name}: falta schema`)
@@ -36,8 +36,8 @@ return function(t: any)
 
 	-- Schemas só usam tipos que o Validate conhece.
 	t.test("every schema field uses a type Validate knows", function()
-		for name, def in Remotes do
-			for field, spec in def.schema or {} do
+		for name, def in Remotes.defs do
+			for field, spec in (def.schema or {}) :: Remotes.Schema do
 				if not (Validate.KNOWN_TYPES :: any)[spec.type] then
 					error(`{name}.{field}: tipo desconhecido {tostring(spec.type)}`)
 				end
@@ -47,7 +47,7 @@ return function(t: any)
 
 	-- O slot de UseTechnique cobre exatamente a barra.
 	t.test("UseTechnique slot range matches the bar size", function()
-		local slot = (Remotes.UseTechnique.schema :: any).slot
+		local slot = (Remotes.defs.UseTechnique.schema :: any).slot
 		expect.equal(slot.type, "integer")
 		expect.equal(slot.min, 1)
 		expect.equal(slot.max, TechniqueTypes.BAR_SIZE)
@@ -55,7 +55,7 @@ return function(t: any)
 
 	-- UseTechnique real: slots fora da barra, fracionados ou direção gigante são rejeitados.
 	t.test("UseTechnique rejects bad slots and oversized directions", function()
-		local schema = Remotes.UseTechnique.schema :: any
+		local schema = Remotes.defs.UseTechnique.schema :: any
 		local dir = Vector3.new(0, 0, -1)
 		expect.truthy(Validate.check(schema, { slot = 1, direction = dir }))
 		expect.truthy(Validate.check(schema, { slot = 5, direction = dir }))
@@ -64,5 +64,20 @@ return function(t: any)
 		end
 		expect.falsy(Validate.check(schema, { slot = 1, direction = Vector3.new(500, 0, 0) }))
 		expect.falsy(Validate.check(schema, { slot = 1 }))
+	end)
+
+	-- Todo handle tipado aponta para a definição com o mesmo nome, e vice-versa.
+	t.test("every typed event handle matches exactly one definition", function()
+		local count = 0
+		for key, event in Remotes.events :: { [string]: any } do
+			count += 1
+			expect.equal(event.name, key)
+			expect.truthy(Remotes.defs[key])
+		end
+		local defCount = 0
+		for _ in Remotes.defs do
+			defCount += 1
+		end
+		expect.equal(count, defCount)
 	end)
 end

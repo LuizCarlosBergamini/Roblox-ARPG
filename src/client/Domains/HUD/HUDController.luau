@@ -1,6 +1,8 @@
 --!strict
 -- Liga a tela StarterGui.HUD (feita no Studio, §16): barra de vida, barra de energia e
--- a barra de técnicas (nome, tecla, recarga). Layout e cores ficam no Studio; aqui só dados.
+-- a barra de técnicas (nome, tecla, recarga, custo). Layout e cores ficam no Studio; aqui só dados.
+-- Custo/desabilitado/aviso de energia valem tanto para os slots do PC quanto para os
+-- botões Tech1..5 do MobileControls.
 -- No toque, a barra de técnicas some (os botões Tech1..5 do MobileControls fazem esse papel)
 -- e cada elemento com o Attribute UDim2 "TouchPosition" vai para essa posição.
 local Players = game:GetService("Players")
@@ -8,10 +10,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
+local TweenService = game:GetService("TweenService")
+
+local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
+local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
 local CombatRules = require(ReplicatedStorage.Shared.Domains.Combat.CombatRules)
 local TechniqueRules = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueRules)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
+local TouchAimController = require(script.Parent.Parent.Input.TouchAimController)
 
 type Bar = { fill: GuiObject?, label: TextLabel? }
 type Slot = {
@@ -21,9 +28,36 @@ type Slot = {
 	cooldown: GuiObject?,
 	cooldownText: TextLabel?,
 }
+-- Peças de custo/desabilitado/aviso, iguais no slot do PC (HUD.TechniqueBar.SlotN) e no
+-- botão de toque (MobileControls.TechN). Todas feitas no Studio (§16).
+type CostWidget = {
+	root: GuiObject,
+	costLabel: TextLabel?,
+	disabledOverlay: GuiObject?,
+	pressHighlight: GuiObject?,
+	pressTransparency: number, -- a do Studio, para voltar a ela
+	message: TextLabel?,
+	messageHome: UDim2?,
+	messageBackground: number, -- transparência do fundo no Studio
+	tweens: { Tween },
+}
 
 local HUDController = {
 	name = "HUDController",
+	-- ReplicatedStorage.Config.TechniqueButtons: tempos e brilho do aviso de energia.
+	BUTTON_FEEDBACK_SPEC = table.freeze({
+		PressDuration = { default = 0.25, min = 0.01, max = 2 },
+		PressTransparency = { default = 0.45, min = 0, max = 1 },
+		MessageDuration = { default = 1.2, min = 0.1, max = 5 },
+		MessageRise = { default = 14, min = 0, max = 200 },
+	} :: Attributes.Spec),
+	-- Peças que cada slot/botão de técnica precisa ter (StudioAssets.spec usa).
+	COST_WIDGET_PARTS = table.freeze({
+		CostLabel = "TextLabel",
+		DisabledOverlay = "GuiObject",
+		PressHighlight = "GuiObject",
+		Message = "TextLabel",
+	} :: { [string]: string }),
 	SLOT_NAMES = (function()
 		local names = {}
 		for slot = 1, TechniqueTypes.BAR_SIZE do
@@ -33,13 +67,17 @@ local HUDController = {
 	end)(),
 }
 
-local ctx: any
-local input: any
-local techniques: any
+local ctx: Lifecycle.Context
+type InputController = typeof(require(script.Parent.Parent.Input.InputController))
+type TechniqueController = typeof(require(script.Parent.Parent.Techniques.TechniqueController))
+local input: InputController
+local techniques: TechniqueController
 local healthBar: Bar
 local energyBar: Bar
 local slots: { [number]: Slot } = {}
 local techniqueBar: GuiObject?
+-- slot → widgets (o do PC e o do toque; só um aparece por vez, os dois ficam em dia)
+local costWidgets: { [number]: { CostWidget } } = {}
 -- Elemento → (posição do PC, posição no toque) para alternar quando o tipo de input muda.
 local layouts: { [GuiObject]: { pc: UDim2, touch: UDim2 } } = {}
 
@@ -93,6 +131,115 @@ local function refreshSlots()
 			local key = input.TECHNIQUE_KEYS[index]
 			slot.keyLabel.Text = if key then UserInputService:GetStringForKeyCode(key) else ""
 			slot.keyLabel.Visible = showKeys
+		end
+	end
+end
+
+local function feedbackConfig(): { [string]: any }
+	local config = ReplicatedStorage:FindFirstChild("Config")
+	local instance = config and config:FindFirstChild("TechniqueButtons")
+	if instance then
+		return Attributes.read(instance, HUDController.BUTTON_FEEDBACK_SPEC)
+	end
+	return (Attributes.sanitize({}, HUDController.BUTTON_FEEDBACK_SPEC))
+end
+
+local function makeCostWidget(root: GuiObject): CostWidget
+	local press = guiObject(root, "PressHighlight")
+	local message = textLabel(root, "Message")
+	if press then
+		press.Visible = false
+	end
+	if message then
+		message.Visible = false
+	end
+	return {
+		root = root,
+		costLabel = textLabel(root, "CostLabel"),
+		disabledOverlay = guiObject(root, "DisabledOverlay"),
+		pressHighlight = press,
+		pressTransparency = if press then press.BackgroundTransparency else 1,
+		message = message,
+		messageHome = if message then message.Position else nil,
+		messageBackground = if message then message.BackgroundTransparency else 1,
+		tweens = {},
+	}
+end
+
+local function addCostWidget(slot: number, root: GuiObject)
+	local list = costWidgets[slot] or {}
+	costWidgets[slot] = list
+	table.insert(list, makeCostWidget(root))
+end
+
+-- Custo no canto e "desabilitado" enquanto a energia não paga o custo.
+local function refreshCosts()
+	for slot, list in costWidgets do
+		local def = techniques.getDef(slot)
+		local affordable = techniques.canAfford(slot)
+		for _, widget in list do
+			if widget.costLabel then
+				widget.costLabel.Visible = def ~= nil
+				widget.costLabel.Text = if def then TechniqueRules.formatCost(TechniqueRules.energyCost(def)) else ""
+			end
+			if widget.disabledOverlay then
+				widget.disabledOverlay.Visible = def ~= nil and not affordable
+			end
+		end
+	end
+end
+
+-- Clique/tecla num botão sem energia: brilho de "apertado" + aviso subindo acima do botão.
+local function playNotEnoughEnergy(slot: number)
+	local list = costWidgets[slot]
+	if not list then
+		return
+	end
+	local config = feedbackConfig()
+	for _, widget in list do
+		for _, tween in widget.tweens do
+			tween:Cancel()
+		end
+		table.clear(widget.tweens)
+
+		local press = widget.pressHighlight
+		if press then
+			press.BackgroundTransparency = config.PressTransparency
+			press.Visible = true
+			local tween =
+				TweenService:Create(press, TweenInfo.new(config.PressDuration), { BackgroundTransparency = 1 })
+			tween.Completed:Connect(function(state)
+				if state == Enum.PlaybackState.Completed then
+					press.Visible = false
+					press.BackgroundTransparency = widget.pressTransparency
+				end
+			end)
+			tween:Play()
+			table.insert(widget.tweens, tween)
+		end
+
+		local message = widget.message
+		local home = widget.messageHome
+		if message and home then
+			message.Text = Strings.get("hud.notEnoughEnergy")
+			message.Position = home
+			message.TextTransparency = 0
+			message.BackgroundTransparency = widget.messageBackground
+			message.Visible = true
+			local info = TweenInfo.new(config.MessageDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+			local tween = TweenService:Create(message, info, {
+				Position = home - UDim2.fromOffset(0, config.MessageRise),
+				TextTransparency = 1,
+				BackgroundTransparency = 1,
+			})
+			tween.Completed:Connect(function(state)
+				if state == Enum.PlaybackState.Completed then
+					message.Visible = false
+					message.Position = home
+				end
+			end)
+			tween:Play()
+			table.insert(widget.tweens, tween)
 		end
 	end
 end
@@ -158,8 +305,35 @@ function HUDController:start()
 		end
 	end
 
+	for index, slot in slots do
+		addCostWidget(index, slot.frame)
+		-- Clique num slot do PC sem energia mostra o aviso (com energia, o clique não faz nada:
+		-- no PC as técnicas saem pelas teclas, mirando no cursor).
+		slot.frame.InputBegan:Connect(function(inputObject)
+			if inputObject.UserInputType == Enum.UserInputType.MouseButton1 and not techniques.canAfford(index) then
+				techniques.rejected:fire(index, "Energy")
+			end
+		end)
+	end
+	local mobile = playerGui:FindFirstChild("MobileControls")
+	if mobile then
+		for name, index in TouchAimController.TECH_BUTTONS do
+			local button = mobile:FindFirstChild(name, true)
+			if button and button:IsA("GuiObject") then
+				addCostWidget(index, button)
+			end
+		end
+	end
+
 	refreshSlots()
+	refreshCosts()
 	techniques.changed:connect(refreshSlots)
+	techniques.changed:connect(refreshCosts)
+	techniques.rejected:connect(function(index: number, reason: string)
+		if reason == "Energy" then
+			playNotEnoughEnergy(index)
+		end
+	end)
 	UserInputService.LastInputTypeChanged:Connect(refreshSlots)
 	RunService.RenderStepped:Connect(update)
 end

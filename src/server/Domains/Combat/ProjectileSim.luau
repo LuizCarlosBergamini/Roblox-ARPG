@@ -5,7 +5,9 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
+local CombatRules = require(ReplicatedStorage.Shared.Domains.Combat.CombatRules)
 local ProjectileRules = require(ReplicatedStorage.Shared.Domains.Combat.ProjectileRules)
 local CombatService = require(script.Parent.CombatService)
 
@@ -20,32 +22,70 @@ local ProjectileSim = {}
 
 local live: { [number]: Live } = {}
 local nextId = 0
-local net: any
+local net: NetModule.Net
 local connection: RBXScriptConnection?
 
-local function wallDistance(from: Vector3, delta: Vector3, ignore: { Instance }): number?
+-- Um RaycastParams reaproveitado: ignora todos os combatentes vivos (paredes param projéteis,
+-- personagens não). O filtro só é refeito quando alguém entra, sai ou morre.
+local wallParams = RaycastParams.new()
+wallParams.FilterType = Enum.RaycastFilterType.Exclude
+local wallParamsVersion = -1
+
+-- Alvos por time do lançador, montados no máximo uma vez por frame (posições mudam a cada
+-- frame) e refeitos se o conjunto mudar no meio do frame (alguém morreu: não absorve mais tiros).
+local frameTargets: { [CombatRules.Team]: { ProjectileRules.Target } } = {}
+local frameTargetsVersion = -1
+
+local function refreshWallFilter()
+	local version = CombatService.rosterVersion()
+	if version == wallParamsVersion then
+		return
+	end
+	wallParamsVersion = version
+	local models: { Instance } = {}
+	for _, combatant in CombatService.alive() do
+		table.insert(models, combatant.model)
+	end
+	wallParams.FilterDescendantsInstances = models
+end
+
+local function targetsFor(team: CombatRules.Team): { ProjectileRules.Target }
+	local version = CombatService.rosterVersion()
+	if version ~= frameTargetsVersion then
+		table.clear(frameTargets)
+		frameTargetsVersion = version
+	end
+	local cached = frameTargets[team]
+	if cached then
+		return cached
+	end
+	local targets: { ProjectileRules.Target } = {}
+	for _, combatant in CombatService.hostilesOf(team) do
+		table.insert(targets, { id = combatant.id, position = combatant.root.Position, radius = combatant.hitRadius })
+	end
+	frameTargets[team] = targets
+	return targets
+end
+
+local function wallDistance(from: Vector3, delta: Vector3): number?
 	if delta.Magnitude <= 0 then
 		return nil
 	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = ignore
-	local result = workspace:Raycast(from, delta, params)
+	refreshWallFilter()
+	local result = workspace:Raycast(from, delta, wallParams)
 	return result and (result.Position - from).Magnitude
 end
 
 local function step(dt: number)
+	if next(live) == nil then
+		return
+	end
+	table.clear(frameTargets)
 	for id, entry in live do
 		local projectile = entry.projectile
-		local hostiles = CombatService.hostilesOf(entry.caster.team)
-		local targets: { ProjectileRules.Target } = {}
-		local ignore: { Instance } = { entry.caster.model }
-		for _, combatant in hostiles do
-			table.insert(targets, { id = combatant.id, position = combatant.root.Position, radius = combatant.hitRadius })
-			table.insert(ignore, combatant.model)
-		end
+		local targets = targetsFor(entry.caster.team)
 		local delta = projectile.direction * math.min(projectile.speed * dt, projectile.range - projectile.traveled)
-		local wall = wallDistance(projectile.position, delta, ignore)
+		local wall = wallDistance(projectile.position, delta)
 
 		local hits, finished = ProjectileRules.step(projectile, dt, targets, wall)
 		for _, targetId in hits do
@@ -56,12 +96,16 @@ local function step(dt: number)
 		end
 		if finished then
 			live[id] = nil
-			net.fireAllClients("ProjectileEnded", { id = id, position = projectile.position } :: Remotes.ProjectileEndedPayload)
+			net.fireNear(
+				projectile.position,
+				Remotes.events.ProjectileEnded,
+				{ id = id, position = projectile.position }
+			)
 		end
 	end
 end
 
-function ProjectileSim.init(netModule: any)
+function ProjectileSim.init(netModule: NetModule.Net)
 	net = netModule
 	if not connection then
 		connection = RunService.Heartbeat:Connect(step)
@@ -82,13 +126,13 @@ function ProjectileSim.launch(
 	nextId += 1
 	local projectile = ProjectileRules.new(origin, direction, speed, range, radius, pierce)
 	live[nextId] = { id = nextId, caster = caster, hit = hit, projectile = projectile }
-	net.fireAllClients("ProjectileFired", {
+	net.fireNear(origin, Remotes.events.ProjectileFired, {
 		id = nextId,
 		techniqueId = techniqueId,
 		origin = origin,
 		velocity = projectile.direction * speed,
 		range = range,
-	} :: Remotes.ProjectileFiredPayload)
+	})
 	return nextId
 end
 

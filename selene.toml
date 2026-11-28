@@ -1,0 +1,3 @@
+# Linter (CLAUDE.md §12). `selene src tests`; a CI roda o mesmo comando.
+std = "roblox"
+exclude = []

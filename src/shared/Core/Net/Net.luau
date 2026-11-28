@@ -3,10 +3,12 @@
 -- O servidor cria as instâncias em ReplicatedStorage.Remotes; o cliente espera por elas.
 -- Validate e RateLimiter são injetados pelo Bootstrap do servidor (`guard`),
 -- para que este módulo compartilhado nunca dependa de código do servidor.
+-- A API recebe handles tipados (`Remotes.events.X`): o payload é checado pelo tipo do evento.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Constants = require(script.Parent.Parent.Constants)
 local Remotes = require(script.Parent.Remotes)
 
 export type RateLimiterLike = {
@@ -29,7 +31,7 @@ local instances: { [string]: Instance } = {}
 local serverGuard: Guard? = nil
 
 local function getDef(name: string, expected: Remotes.Direction): Remotes.RemoteDef
-	local def = Remotes[name]
+	local def = Remotes.defs[name]
 	assert(def, `[Net] remote desconhecido: {name}`)
 	assert(def.direction == expected, `[Net] {name} é {def.direction}, não {expected}`)
 	return def
@@ -80,7 +82,7 @@ function Net.initServer(guard: Guard)
 
 	local folder = Instance.new("Folder")
 	folder.Name = FOLDER_NAME
-	for name, def in Remotes do
+	for name, def in Remotes.defs do
 		local remote = Instance.new(if def.reliable then "RemoteEvent" else "UnreliableRemoteEvent")
 		remote.Name = name
 		remote.Parent = folder
@@ -96,40 +98,70 @@ end
 function Net.initClient()
 	assert(RunService:IsClient(), "[Net] initClient só no cliente")
 	local folder = ReplicatedStorage:WaitForChild(FOLDER_NAME)
-	for name in Remotes do
+	for name in Remotes.defs do
 		instances[name] = folder:WaitForChild(name)
 	end
 end
 
+-- Pura: quem, entre `positions` (chave → posição), está a até `radius` de `center`.
+-- Usada por fireNear; testável sem jogadores de verdade.
+function Net.selectNear<K>(positions: { [K]: Vector3 }, center: Vector3, radius: number): { K }
+	local selected = {}
+	for key, position in positions do
+		if (position - center).Magnitude <= radius then
+			table.insert(selected, key)
+		end
+	end
+	return selected
+end
+
 -- Servidor ------------------------------------------------------------------
 
-function Net.onServer(name: string, handler: (player: Player, payload: any) -> ())
-	local def = getDef(name, "ToServer")
+function Net.onServer<T>(event: Remotes.Event<T>, handler: (player: Player, payload: T) -> ())
+	local def = getDef(event.name, "ToServer")
 	local guard = serverGuard
 	assert(guard, "[Net] chame Net.initServer antes de onServer")
-	getInstance(name).OnServerEvent:Connect(Net.makeServerHandler(name, def, guard, handler))
+	getInstance(event.name).OnServerEvent:Connect(Net.makeServerHandler(event.name, def, guard, handler))
 end
 
-function Net.fireClient(player: Player, name: string, payload: any)
-	getDef(name, "ToClient")
-	getInstance(name):FireClient(player, payload)
+function Net.fireClient<T>(player: Player, event: Remotes.Event<T>, payload: T)
+	getDef(event.name, "ToClient")
+	getInstance(event.name):FireClient(player, payload)
 end
 
-function Net.fireAllClients(name: string, payload: any)
-	getDef(name, "ToClient")
-	getInstance(name):FireAllClients(payload)
+function Net.fireAllClients<T>(event: Remotes.Event<T>, payload: T)
+	getDef(event.name, "ToClient")
+	getInstance(event.name):FireAllClients(payload)
+end
+
+-- Só para jogadores cujo personagem está a até `radius` (padrão Constants.VFX_REPLICATION_RADIUS)
+-- de `center`. Para eventos visuais: quem está longe não veria o efeito e não precisa da banda.
+function Net.fireNear<T>(center: Vector3, event: Remotes.Event<T>, payload: T, radius: number?)
+	getDef(event.name, "ToClient")
+	local positions: { [Player]: Vector3 } = {}
+	for _, player in Players:GetPlayers() do
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			positions[player] = root.Position
+		end
+	end
+	local remote = getInstance(event.name)
+	for _, player in Net.selectNear(positions, center, radius or Constants.VFX_REPLICATION_RADIUS) do
+		remote:FireClient(player, payload)
+	end
 end
 
 -- Cliente -------------------------------------------------------------------
 
-function Net.fireServer(name: string, payload: any)
-	getDef(name, "ToServer")
-	getInstance(name):FireServer(payload)
+function Net.fireServer<T>(event: Remotes.Event<T>, payload: T)
+	getDef(event.name, "ToServer")
+	getInstance(event.name):FireServer(payload)
 end
 
-function Net.onClient(name: string, handler: (payload: any) -> ())
-	getDef(name, "ToClient")
-	getInstance(name).OnClientEvent:Connect(handler)
+function Net.onClient<T>(event: Remotes.Event<T>, handler: (payload: T) -> ())
+	getDef(event.name, "ToClient")
+	getInstance(event.name).OnClientEvent:Connect(handler)
 end
 
 export type Net = typeof(Net)

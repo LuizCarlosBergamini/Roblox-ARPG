@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
@@ -30,20 +31,30 @@ local TechniqueController = {
 	name = "TechniqueController",
 	-- Disparado quando barra, energia ou recargas mudam (HUD e botões de toque escutam).
 	changed = Signal.new() :: Signal.Signal<>,
+	-- (slot, motivo) — o cliente recusou o uso antes de pedir ao servidor (HUD mostra o aviso).
+	rejected = Signal.new() :: Signal.Signal<number, TechniqueRules.UseResult>,
 	loadout = {} :: TechniqueTypes.Loadout,
 	cooldowns = TechniqueRules.newCooldowns(),
 	energy = 0,
 	maxEnergy = 0,
 }
 
-local ctx: any
-local input: any
-local movement: any
+local ctx: Lifecycle.Context
+type InputController = typeof(require(script.Parent.Parent.Input.InputController))
+type MovementController = typeof(require(script.Parent.Parent.Movement.MovementController))
+local input: InputController
+local movement: MovementController
 local projectileTechnique: { [number]: string } = {}
 
 function TechniqueController.getDef(slot: number): TechniqueTypes.TechniqueDef?
 	local instance = TechniqueController.loadout[slot]
 	return instance and Techniques[instance.techniqueId]
+end
+
+-- Tem energia para o slot? Slot vazio conta como "pode" (não há o que desabilitar).
+function TechniqueController.canAfford(slot: number): boolean
+	local def = TechniqueController.getDef(slot)
+	return def == nil or TechniqueRules.canAfford(def, TechniqueController.energy)
 end
 
 local function getRoot(): (BasePart?, Humanoid?)
@@ -69,7 +80,12 @@ function TechniqueController.monsterPositions(): { Vector3 }
 	return positions
 end
 
-local function resolveDirection(root: BasePart, def: TechniqueTypes.TechniqueDef, dragged: Vector3?, fromTouch: boolean): Vector3
+local function resolveDirection(
+	root: BasePart,
+	def: TechniqueTypes.TechniqueDef,
+	dragged: Vector3?,
+	fromTouch: boolean
+): Vector3
 	local look = root.CFrame.LookVector
 	if dragged then
 		return AimMath.aimDirection(root.Position, root.Position + dragged, look)
@@ -95,7 +111,7 @@ local function tryUse(slot: number, dragged: Vector3?, fromTouch: boolean)
 		return
 	end
 	local now = os.clock()
-	local result, def = TechniqueRules.canUse(
+	local result: TechniqueRules.UseResult, def = TechniqueRules.canUse(
 		TechniqueController.loadout,
 		TechniqueController.cooldowns,
 		slot,
@@ -105,6 +121,8 @@ local function tryUse(slot: number, dragged: Vector3?, fromTouch: boolean)
 		Techniques
 	)
 	if result ~= "Ok" or not def then
+		-- A UI mostra o motivo (ex.: "Energy" → aviso de energia insuficiente no botão).
+		TechniqueController.rejected:fire(slot, result)
 		return
 	end
 	local direction = resolveDirection(root, def, dragged, fromTouch)
@@ -113,10 +131,10 @@ local function tryUse(slot: number, dragged: Vector3?, fromTouch: boolean)
 
 	-- Previsão só para a UI; TechniqueRejected desfaz.
 	TechniqueRules.commitUse(TechniqueController.cooldowns, slot, now, def.cooldown)
-	TechniqueController.energy = math.max(0, TechniqueController.energy - def.energyCost)
+	TechniqueController.energy = math.max(0, TechniqueController.energy - TechniqueRules.energyCost(def))
 	TechniqueController.changed:fire()
 
-	ctx.net.fireServer("UseTechnique", { slot = slot, direction = direction } :: Remotes.UseTechniquePayload)
+	ctx.net.fireServer(Remotes.events.UseTechnique, { slot = slot, direction = direction })
 end
 
 local function callVFX(techniqueId: string, method: string, payload: any)
@@ -131,7 +149,7 @@ function TechniqueController:init(context)
 	ctx = context
 	local net = ctx.net
 
-	net.onClient("Loadout", function(payload: Remotes.LoadoutPayload)
+	net.onClient(Remotes.events.Loadout, function(payload: Remotes.LoadoutPayload)
 		local loadout: TechniqueTypes.Loadout = {}
 		for slot, entry in payload.slots do
 			if entry.techniqueId ~= "" then
@@ -144,27 +162,27 @@ function TechniqueController:init(context)
 		TechniqueController.changed:fire()
 	end)
 
-	net.onClient("Resources", function(payload: Remotes.ResourcesPayload)
+	net.onClient(Remotes.events.Resources, function(payload: Remotes.ResourcesPayload)
 		TechniqueController.energy = payload.energy
 		TechniqueController.maxEnergy = payload.maxEnergy
 		TechniqueController.changed:fire()
 	end)
 
-	net.onClient("TechniqueRejected", function(payload: Remotes.TechniqueRejectedPayload)
+	net.onClient(Remotes.events.TechniqueRejected, function(payload: Remotes.TechniqueRejectedPayload)
 		TechniqueController.cooldowns[payload.slot] = nil
 		TechniqueController.changed:fire()
 	end)
 
-	net.onClient("TechniqueCast", function(payload: Remotes.TechniqueCastPayload)
+	net.onClient(Remotes.events.TechniqueCast, function(payload: Remotes.TechniqueCastPayload)
 		callVFX(payload.techniqueId, "cast", payload)
 	end)
 
-	net.onClient("ProjectileFired", function(payload: Remotes.ProjectileFiredPayload)
+	net.onClient(Remotes.events.ProjectileFired, function(payload: Remotes.ProjectileFiredPayload)
 		projectileTechnique[payload.id] = payload.techniqueId
 		callVFX(payload.techniqueId, "projectileFired", payload)
 	end)
 
-	net.onClient("ProjectileEnded", function(payload: Remotes.ProjectileEndedPayload)
+	net.onClient(Remotes.events.ProjectileEnded, function(payload: Remotes.ProjectileEndedPayload)
 		local techniqueId = projectileTechnique[payload.id]
 		projectileTechnique[payload.id] = nil
 		if techniqueId then

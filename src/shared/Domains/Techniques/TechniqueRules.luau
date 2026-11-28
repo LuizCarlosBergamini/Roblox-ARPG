@@ -40,10 +40,26 @@ function TechniqueRules.canUse(
 	if TechniqueRules.cooldownRemaining(cooldowns, slot, now) > 0 then
 		return "Cooldown", def
 	end
-	if energy < def.energyCost then
+	if not TechniqueRules.canAfford(def, energy) then
 		return "Energy", def
 	end
 	return "Ok", def
+end
+
+-- Custo de energia da técnica. Fonte única para servidor (gasto), cliente (previsão) e UI
+-- (número no botão); suportes com costMultiplier (dias 5–6) entram aqui.
+function TechniqueRules.energyCost(def: TechniqueTypes.TechniqueDef): number
+	return math.max(0, def.energyCost)
+end
+
+-- Tem energia para usar? (o botão fica desabilitado enquanto for false)
+function TechniqueRules.canAfford(def: TechniqueTypes.TechniqueDef, energy: number): boolean
+	return energy >= TechniqueRules.energyCost(def)
+end
+
+-- Texto do custo no botão: inteiro arredondado, nunca negativo.
+function TechniqueRules.formatCost(cost: number): string
+	return tostring(math.max(0, math.floor(cost + 0.5)))
 end
 
 function TechniqueRules.commitUse(cooldowns: Cooldowns, slot: number, now: number, cooldown: number)

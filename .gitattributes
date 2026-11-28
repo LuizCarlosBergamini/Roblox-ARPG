@@ -1,0 +1,4 @@
+# Fins de linha LF no repositório (StyLua formata com LF); evita diffs só de CRLF no Windows.
+* text=auto eol=lf
+*.rbxl binary
+*.rbxm binary

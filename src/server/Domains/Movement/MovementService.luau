@@ -4,16 +4,26 @@
 -- o combate pergunte se um golpe foi evitado (`resolveIncomingHit`).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
+local Trove = require(ReplicatedStorage.Packages.trove)
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local MovementConfig = require(ReplicatedStorage.Shared.Domains.Movement.Data.MovementConfig)
 local DodgeRules = require(ReplicatedStorage.Shared.Domains.Movement.DodgeRules)
+local MovementCheck = require(ReplicatedStorage.Shared.Domains.Movement.MovementCheck)
+
+-- O pacote do Wally não reexporta o tipo; derivamos do construtor.
+type TroveObject = typeof(Trove.new())
 
 type PlayerState = {
 	dodge: DodgeRules.DodgeState,
-	lastDirection: Vector3?, -- guardada para validação de deslocamento no futuro
+	-- Tudo que é ligado para este jogador (personagens, eventos) é limpo de uma vez ao sair.
+	trove: TroveObject,
+	-- Última posição aceita pela checagem de deslocamento e quando foi medida.
+	lastValid: CFrame?,
+	lastCheck: number,
 }
 
 local MovementService = {
@@ -23,23 +33,58 @@ local MovementService = {
 local states: { [Player]: PlayerState } = {}
 local net: NetModule.Net
 
-local function setupCharacter(character: Model)
+local function getRoot(player: Player): (BasePart?, Humanoid?)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if root and root:IsA("BasePart") and humanoid then
+		return root, humanoid
+	end
+	return nil, nil
+end
+
+-- Recomeça a checagem a partir de onde o personagem está (spawn, teleporte do servidor).
+local function resetBaseline(player: Player)
+	local state = states[player]
+	local root = getRoot(player)
+	if state and root then
+		state.lastValid = root.CFrame
+		state.lastCheck = os.clock()
+	end
+end
+
+local function setupCharacter(player: Player, character: Model)
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
 	humanoid.WalkSpeed = MovementConfig.WALK_SPEED
 	-- ARPG não pula; JumpHeight replica e também esconde o botão de pulo no mobile.
 	humanoid.UseJumpPower = false
 	humanoid.JumpHeight = 0
+	character:WaitForChild("HumanoidRootPart")
+	resetBaseline(player)
 end
 
 local function onPlayerAdded(player: Player)
-	states[player] = { dodge = DodgeRules.newState(), lastDirection = nil }
-	player.CharacterAdded:Connect(setupCharacter)
+	local trove = Trove.new()
+	states[player] = { dodge = DodgeRules.newState(), trove = trove, lastValid = nil, lastCheck = os.clock() }
+	trove:Connect(player.CharacterAdded, function(character: Model)
+		setupCharacter(player, character)
+	end)
 	if player.Character then
-		task.spawn(setupCharacter, player.Character)
+		task.spawn(setupCharacter, player, player.Character)
 	end
 end
 
-local function onDodge(player: Player, payload: Remotes.DodgePayload)
+local function onPlayerRemoving(player: Player)
+	local state = states[player]
+	if state then
+		state.trove:Destroy()
+		states[player] = nil
+	end
+end
+
+-- A direção do payload é só intenção (já validada pelo schema): quem move é a física do
+-- cliente, e o deslocamento resultante passa pela checagem de movimento abaixo.
+local function onDodge(player: Player, _payload: Remotes.DodgePayload)
 	local state = states[player]
 	if not state then
 		return
@@ -49,40 +94,85 @@ local function onDodge(player: Player, payload: Remotes.DodgePayload)
 		return
 	end
 	DodgeRules.start(state.dodge, now)
-	state.lastDirection = DodgeRules.resolveDirection(payload.direction, Vector3.zero)
+end
+
+-- Compara cada personagem com a última posição aceita; deslocamento impossível volta.
+local function checkMovement(now: number)
+	local cfg = MovementConfig.Validation
+	for player, state in states do
+		local root, humanoid = getRoot(player)
+		local lastValid = state.lastValid
+		if not root or not humanoid or humanoid.Health <= 0 or not lastValid then
+			continue
+		end
+		local dt = now - state.lastCheck
+		if dt < cfg.interval then
+			continue
+		end
+		local rolled = MovementCheck.rolledDuring(state.dodge, state.lastCheck, now, MovementConfig.Dodge)
+		if
+			MovementCheck.isValid(
+				lastValid.Position,
+				root.Position,
+				dt,
+				humanoid.WalkSpeed,
+				rolled,
+				cfg,
+				MovementConfig.Dodge
+			)
+		then
+			state.lastValid = root.CFrame
+		else
+			root.CFrame = lastValid
+			root.AssemblyLinearVelocity = Vector3.zero
+			if RunService:IsStudio() then
+				warn(
+					`[MovementService] deslocamento impossível de {player.Name}; voltando à última posição válida`
+				)
+			end
+		end
+		state.lastCheck = now
+	end
 end
 
 function MovementService:init(ctx: Lifecycle.Context)
 	net = ctx.net
-	net.onServer("Dodge", onDodge)
+	net.onServer(Remotes.events.Dodge, onDodge)
 end
 
 function MovementService:start()
 	Players.PlayerAdded:Connect(onPlayerAdded)
-	Players.PlayerRemoving:Connect(function(player)
-		states[player] = nil
-	end)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
 	for _, player in Players:GetPlayers() do
 		onPlayerAdded(player)
 	end
+	RunService.Heartbeat:Connect(function()
+		checkMovement(os.clock())
+	end)
+end
+
+-- API pública: o servidor moveu o personagem de propósito (teleporte, empurrão, troca de área).
+-- Chame depois de mover, para a checagem não desfazer o movimento.
+function MovementService.teleported(player: Player)
+	resetBaseline(player)
 end
 
 -- API pública: o jogador está rolando agora? (técnicas ficam bloqueadas durante o rolamento)
-function MovementService:isRolling(player: Player): boolean
+function MovementService.isRolling(player: Player): boolean
 	local state = states[player]
 	return state ~= nil and DodgeRules.isRolling(state.dodge, os.clock(), MovementConfig.Dodge)
 end
 
 -- API pública para o combate: resolve um golpe que acabou de atingir `player`.
-function MovementService:resolveIncomingHit(player: Player): DodgeRules.HitOutcome
+function MovementService.resolveIncomingHit(player: Player): DodgeRules.HitOutcome
 	local state = states[player]
 	if not state then
 		return "Hit"
 	end
 	local cfg = MovementConfig.Dodge
-	local outcome = DodgeRules.resolveHit(state.dodge, os.clock(), cfg, cfg.latencyGrace)
+	local outcome: DodgeRules.HitOutcome = DodgeRules.resolveHit(state.dodge, os.clock(), cfg, cfg.latencyGrace)
 	if outcome == "PerfectDodge" then
-		net.fireClient(player, "PerfectDodge", {} :: Remotes.PerfectDodgePayload)
+		net.fireClient(player, Remotes.events.PerfectDodge, {})
 	end
 	return outcome
 end

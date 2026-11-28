@@ -53,6 +53,39 @@ return function(t: any)
 		end)
 	end)
 
+	t.describe("energy cost", function()
+		-- O custo vem da def; custo negativo vira zero.
+		t.test("energyCost reads the def and never goes negative", function()
+			expect.equal(TechniqueRules.energyCost(DEFS.Bolt), 10)
+			expect.equal(TechniqueRules.energyCost({ energyCost = -5 } :: any), 0)
+		end)
+
+		-- Desabilitado abaixo do custo; exatamente o custo habilita; custo 0 sempre habilita.
+		t.test("canAfford is false below the cost, true at exactly the cost", function()
+			expect.equal(TechniqueRules.canAfford(DEFS.Bolt, 9.99), false)
+			expect.equal(TechniqueRules.canAfford(DEFS.Bolt, 10), true)
+			expect.equal(TechniqueRules.canAfford(DEFS.Bolt, 0), false)
+			expect.equal(TechniqueRules.canAfford({ energyCost = 0 } :: any, 0), true)
+		end)
+
+		-- O botão e canUse concordam: sem energia para o botão = "Energy" para canUse.
+		t.test("canAfford agrees with canUse's Energy reason", function()
+			for _, energy in { 0, 9.99, 10, 50 } do
+				local result = TechniqueRules.canUse(loadout(), {}, 1, energy, 0, false, DEFS)
+				expect.equal(result == "Energy", not TechniqueRules.canAfford(DEFS.Bolt, energy))
+			end
+		end)
+
+		-- Texto do custo: inteiro arredondado, nunca negativo.
+		t.test("formatCost rounds to an integer and clamps at zero", function()
+			expect.equal(TechniqueRules.formatCost(8), "8")
+			expect.equal(TechniqueRules.formatCost(7.5), "8")
+			expect.equal(TechniqueRules.formatCost(7.49), "7")
+			expect.equal(TechniqueRules.formatCost(0), "0")
+			expect.equal(TechniqueRules.formatCost(-3), "0")
+		end)
+	end)
+
 	t.describe("cooldowns", function()
 		-- Recarga é por slot.
 		t.test("cooldowns are per slot", function()
@@ -81,7 +114,7 @@ return function(t: any)
 		-- Modifiers mudam o efeito (é assim que suportes vão agir).
 		t.test("Flat and More modifiers change the effect value", function()
 			local stack = ModifierStack.new({
-				{ stat = "ProjectileCount", kind = "Flat", value = 2, source = "test" },
+				{ stat = "ProjectileCount", kind = "Flat", value = 2, source = "test" } :: any,
 				{ stat = "AreaOfEffect", kind = "More", value = 0.5, source = "test" },
 			})
 			expect.equal(TechniqueRules.effectStat(stack, { "Projectile" }, "ProjectileCount", 1), 3)

@@ -14,7 +14,8 @@ local function cast(context: EffectTypes.CastContext)
 	local stack = context.stack
 	local tags = def.tags
 
-	local count = math.max(1, math.floor(TechniqueRules.effectStat(stack, tags, "ProjectileCount", effect.count or 1) + 0.5))
+	local count =
+		math.max(1, math.floor(TechniqueRules.effectStat(stack, tags, "ProjectileCount", effect.count or 1) + 0.5))
 	local pierce = math.max(0, math.floor(TechniqueRules.effectStat(stack, tags, "Pierce", effect.pierce or 0) + 0.5))
 	local speed = math.max(1, TechniqueRules.effectStat(stack, tags, "ProjectileSpeed", effect.speed or 60))
 	local spread = math.rad(effect.spread or 0)
@@ -24,7 +25,17 @@ local function cast(context: EffectTypes.CastContext)
 		-- Leque centrado na direção da mira.
 		local angle = (index - (count + 1) / 2) * spread
 		local direction = CFrame.fromAxisAngle(Vector3.yAxis, angle):VectorToWorldSpace(context.direction)
-		ProjectileSim.launch(context.caster, def.id, hit, context.origin, direction, speed, def.range, effect.radius or 1, pierce)
+		ProjectileSim.launch(
+			context.caster,
+			def.id,
+			hit,
+			context.origin,
+			direction,
+			speed,
+			def.range,
+			effect.radius or 1,
+			pierce
+		)
 	end
 end
 

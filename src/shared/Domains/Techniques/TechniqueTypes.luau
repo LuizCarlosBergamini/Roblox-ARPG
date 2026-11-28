@@ -48,8 +48,8 @@ export type Loadout = { [number]: TechniqueInstance }
 
 local TechniqueTypes = {
 	BAR_SIZE = 5,
-	EFFECT_KINDS = table.freeze({ "Projectile", "MeleeArea" }) :: { EffectKind },
-	CAST_TYPES = table.freeze({ "Instant", "Channel", "Charge" }) :: { CastType },
+	EFFECT_KINDS = table.freeze({ "Projectile", "MeleeArea" } :: { EffectKind }),
+	CAST_TYPES = table.freeze({ "Instant", "Channel", "Charge" } :: { CastType }),
 }
 
 function TechniqueTypes.newInstance(techniqueId: string, supportSlotCount: number): TechniqueInstance

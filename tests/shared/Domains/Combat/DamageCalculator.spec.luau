@@ -22,7 +22,7 @@ local function hit(modifiers: { any }, overrides: { [string]: any }?): any
 		attackerStack = ModifierStack.new(modifiers),
 		mitigation = 0,
 	}
-	for key, value in overrides or {} do
+	for key, value in (overrides or {}) :: { [string]: any } do
 		(input :: any)[key] = value
 	end
 	return input
@@ -58,7 +58,10 @@ return function(t: any)
 	-- Modificadores do tipo do golpe e genéricos se aplicam.
 	t.test("generic and matching-type modifiers apply", function()
 		local result = DamageCalculator.compute(
-			hit({ mod("FireDamage", "Increased", 1), mod("Damage", "Increased", 1), NEVER_CRIT }, { damageType = "Fire" }),
+			hit(
+				{ mod("FireDamage", "Increased", 1), mod("Damage", "Increased", 1), NEVER_CRIT },
+				{ damageType = "Fire" }
+			),
 			rng
 		)
 		expect.near(result.amount, 30)
@@ -106,7 +109,8 @@ return function(t: any)
 
 	-- preview usa a mesma fórmula: não-crítico e crítico batem com compute.
 	t.test("preview matches compute (one formula)", function()
-		local preview = DamageCalculator.preview(hit({ mod("Damage", "Increased", 0.3), mod("CritChance", "Flat", 0.15) }))
+		local preview =
+			DamageCalculator.preview(hit({ mod("Damage", "Increased", 0.3), mod("CritChance", "Flat", 0.15) }))
 		local nonCrit = DamageCalculator.compute(hit({ mod("Damage", "Increased", 0.3), NEVER_CRIT }), rng)
 		expect.near(preview.nonCrit, nonCrit.amount)
 		expect.near(preview.crit, nonCrit.amount * Constants.BASE_CRIT_MULTIPLIER)

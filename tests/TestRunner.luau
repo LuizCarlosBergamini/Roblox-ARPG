@@ -40,7 +40,7 @@ end
 
 -- Afirma que fn lança erro (opcionalmente contendo `messagePart`); devolve a mensagem.
 function expect.throws(fn: () -> (), messagePart: string?): string
-	local ok, err = pcall(fn)
+	local ok, err = pcall(fn :: () -> any)
 	if ok then
 		error("expected the function to throw, but it returned normally", 2)
 	end
@@ -113,7 +113,7 @@ function TestRunner.run(root: Instance?, filter: string?, verbose: boolean?): To
 
 		function t.describe(name: string, fn: () -> ())
 			table.insert(prefixes, name)
-			local ok, err = pcall(fn)
+			local ok, err = pcall(fn :: () -> any)
 			table.remove(prefixes)
 			if not ok then
 				fail(name, `erro no describe: {tostring(err)}`)
@@ -123,7 +123,7 @@ function TestRunner.run(root: Instance?, filter: string?, verbose: boolean?): To
 		function t.test(name: string, fn: () -> ())
 			local label = table.concat(prefixes, " > ")
 			label = if label == "" then name else `{label} > {name}`
-			local ok, err = pcall(fn)
+			local ok, err = pcall(fn :: () -> any)
 			if ok then
 				totals.run += 1
 				totals.passed += 1
@@ -146,12 +146,8 @@ function TestRunner.run(root: Instance?, filter: string?, verbose: boolean?): To
 		end
 	end
 
-	local summary = string.format(
-		"[Tests] %d passed, %d failed (%.3fs)",
-		totals.passed,
-		totals.failed,
-		os.clock() - started
-	)
+	local summary =
+		string.format("[Tests] %d passed, %d failed (%.3fs)", totals.passed, totals.failed, os.clock() - started)
 	if totals.failed > 0 then
 		warn(summary)
 	else

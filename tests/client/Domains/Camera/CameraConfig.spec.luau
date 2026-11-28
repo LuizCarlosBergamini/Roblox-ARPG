@@ -1,7 +1,7 @@
 --!strict
 -- Regras de conversão dos Attributes da câmera numa config válida.
 local StarterPlayer = game:GetService("StarterPlayer")
-local CameraFolder = (StarterPlayer :: any).StarterPlayerScripts.Client.Domains.Camera
+local CameraFolder = StarterPlayer.StarterPlayerScripts.Client.Domains.Camera
 local CameraConfig = require(CameraFolder.CameraConfig)
 
 local function validRaw(): { [string]: any }

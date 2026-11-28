@@ -66,7 +66,12 @@ function ModifierStack.apply(base: number, totals: Totals): number
 	return (base + totals.flat) * math.max(0, 1 + totals.increased) * totals.more
 end
 
-function ModifierStack.evaluate(self: ModifierStack, stats: { Types.Stat }, contextTags: { Types.Tag }, base: number): number
+function ModifierStack.evaluate(
+	self: ModifierStack,
+	stats: { Types.Stat },
+	contextTags: { Types.Tag },
+	base: number
+): number
 	return ModifierStack.apply(base, self:sum(stats, contextTags))
 end
 

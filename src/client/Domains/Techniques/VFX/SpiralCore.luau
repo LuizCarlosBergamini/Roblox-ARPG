@@ -14,7 +14,7 @@ local SpiralCore = {
 	SPEC = table.freeze({
 		Lifetime = { default = 0.35, min = 0.05 },
 		SpinSpeed = { default = 720, min = 0 }, -- graus por segundo
-	}) :: Attributes.Spec,
+	} :: Attributes.Spec),
 }
 
 function SpiralCore.cast(payload: Remotes.TechniqueCastPayload)

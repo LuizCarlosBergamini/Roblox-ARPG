@@ -16,7 +16,13 @@ function RateLimiter.new(): RateLimiter
 end
 
 -- Permite até `limit.count` chamadas a cada `limit.window` segundos, recarregando aos poucos.
-function RateLimiter.allow(self: RateLimiter, key: any, bucketName: string, limit: Remotes.RateLimit, now: number): boolean
+function RateLimiter.allow(
+	self: RateLimiter,
+	key: any,
+	bucketName: string,
+	limit: Remotes.RateLimit,
+	now: number
+): boolean
 	local perKey = self.buckets[key]
 	if not perKey then
 		perKey = {}

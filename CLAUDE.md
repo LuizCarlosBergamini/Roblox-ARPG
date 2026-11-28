@@ -97,14 +97,23 @@ Se, ao implementar algo do MVP, a forma mais rápida bloquear uma linha dessa ta
 ## 5. Stack e comandos
 
 - **Rojo** (arquivos ↔ Studio), **Rokit** (versões das ferramentas), **Luau `--!strict`**.
-- **Sem framework.** Não use frameworks de jogo de terceiros. A arquitetura é própria: bootstrap único, módulos com ciclo de vida `init`/`start` e um módulo `Net` próprio (seções 6 a 8).
-- **Sem dependências externas no MVP.** Wally só entra se um pacote for realmente necessário; pergunte antes de adicionar qualquer dependência.
-- **ProfileStore** para persistência: o arquivo é copiado para `src/server/Vendor/ProfileStore.luau` (código de terceiros, não editar).
+- **Frameworks e bibliotecas de terceiros são permitidos, gerenciados pelo [pesde](https://pesde.dev)** (`pesde.toml`, versão fixada no `rokit.toml`). Pacotes do registro do pesde e do índice do Wally (`pesde add wally#autor/pacote`) são instalados em `roblox_packages/` → `ReplicatedStorage.Packages` (pacotes só de servidor, como o ProfileStore, em `roblox_server_packages/` → `ServerScriptService.ServerPackages`, invisível para o cliente). Nunca copie código de pacote para dentro de `src/`.
+  - **Pergunte antes de adicionar** um pacote novo: diga o que ele resolve, a alternativa sem ele e o impacto na arquitetura.
+  - A base atual (bootstrap único, módulos `init`/`start`, `Net` próprio — seções 6 a 8) continua valendo até o usuário decidir trocar; um framework que substitua essas peças é uma mudança de arquitetura e precisa de plano aprovado.
+  - Pacotes entram pelas fronteiras certas (§6): o que é lógica pura continua testável em `shared/Domains`; não espalhe chamadas de biblioteca pela lógica de jogo sem necessidade.
+- **Pacotes em uso:**
+  - `trove` (sleitnick/trove): limpeza de conexões/instâncias por dono (jogador, personagem, monstro). Use um Trove por dono em vez de guardar `RBXScriptConnection` soltas.
+  - `profilestore` (lm-loleris/profilestore, só servidor): persistência com session lock (§9, regra 9).
+- **Qualidade (rodam no CI, `.github/workflows/ci.yml`):** **StyLua** (formatação, `stylua.toml`), **selene** (lint, `selene.toml`) e **luau-lsp** (checagem de tipos `--!strict` com sourcemap). Tudo junto: `bash scripts/check.sh` — tem que terminar em `OK` antes de dar uma mudança por pronta. Os testes unitários continuam rodando no Studio (precisam da engine).
 
 ```bash
-rokit install              # instala o rojo na versão do rokit.toml
+rokit install              # instala rojo e pesde nas versões do rokit.toml
+pesde install              # instala os pacotes do pesde.toml (gera roblox_packages/, .pesde/; pesde.lock é versionado)
+pesde add <escopo/pacote>  # adiciona pacote do registro do pesde (wally#autor/pacote para o Wally)
 rojo serve                 # sincroniza com o Studio (plugin Rojo → Connect)
 rojo build -o build.rbxl   # gera um place local
+stylua src tests           # formata
+bash scripts/check.sh      # StyLua --check + selene + luau-lsp (o mesmo que o CI)
 ```
 
 Configuração completa: `SETUP.md`.
@@ -135,20 +144,19 @@ src/
       Strings/Strings.luau, Strings/pt-BR.luau
       Attributes.luau              # leitura segura de Attributes do Studio (seção 16)
     Domains/
-      Combat/        DamageCalculator.luau, ModifierStack.luau, TagMatcher.luau, HitShapes.luau, ProjectileRules.luau, CombatRules.luau, Ailments.luau
+      Combat/        DamageCalculator.luau, ModifierStack.luau, TagMatcher.luau, HitShapes.luau, ProjectileRules.luau, CombatRules.luau, TeamIndex.luau (hostis por time em cache), Ailments.luau
       Techniques/    Data/Techniques.luau, Data/Supports.luau, SupportResolver.luau, TechniqueTypes.luau, TechniqueRules.luau, EnergyRules.luau
       Progression/   Data/Classes.luau, Data/Trees/*.luau, TreeRules.luau, StatAggregator.luau, XpCurve.luau
       Items/         Data/ItemBases.luau, Data/Affixes.luau, Data/EquipmentSlots.luau, ItemTypes.luau, ItemFactory.luau
       Forge/         ForgeRules.luau, ForgeOps/*.luau
       Loot/          Data/LootTables.luau, LootRoller.luau
-      World/         Data/Areas.luau, Data/Monsters.luau, WorldTypes.luau, MonsterAI.luau (IA pura)
-      Movement/      Data/MovementConfig.luau, DodgeRules.luau (rolamento, esquiva perfeita)
+      World/         Data/Areas.luau, Data/Monsters.luau, WorldTypes.luau, MonsterAI.luau (IA pura), MonsterLocomotion.luau (animação Idle/Walk)
+      Movement/      Data/MovementConfig.luau, DodgeRules.luau (rolamento, esquiva perfeita), MovementCheck.luau (checagem anti speed hack)
   server/                          -> ServerScriptService.Server
     Bootstrap.server.luau          # único Script do servidor
     Core/
       RateLimiter.luau
       Validate.luau                # checagem de tipos/valores vindos do cliente
-    Vendor/ProfileStore.luau
     Domains/
       Player/        PlayerDataService.luau (ProfileStore, schema, migrações, realm)
       Progression/   ProgressionService.luau (XP, níveis, pontos, árvores, respec)
@@ -159,7 +167,7 @@ src/
       Loot/          LootService.luau
       World/         AreaService.luau, MonsterService.luau, MonsterAI.luau, Spawner.luau, (futuro) InstanceService.luau
       Party/         PartyService.luau (P1)
-      Movement/      MovementService.luau (autoridade do rolamento; resolveIncomingHit, isRolling)
+      Movement/      MovementService.luau (autoridade do rolamento e checagem de deslocamento; resolveIncomingHit, isRolling, teleported)
   client/                          -> StarterPlayer.StarterPlayerScripts.Client
     Bootstrap.client.luau          # único LocalScript do cliente
     Core/
@@ -176,6 +184,9 @@ src/
       HUD/           HUDController.luau, UI/
       Audio/         AudioController.luau
   character/Health.server.luau     # -> StarterCharacterScripts.Health (vazio: desliga a regen padrão do Roblox)
+roblox_packages/                   # -> ReplicatedStorage.Packages; gerado por `pesde install` (não versionado, não editar)
+roblox_server_packages/            # -> ServerScriptService.ServerPackages; pacotes só de servidor (ProfileStore)
+scripts/check.sh                   # StyLua + selene + luau-lsp (mesmo do CI)
 tests/                             # -> ServerStorage.Tests; specs de toda regra importante (seção 9, regra 11)
   TestRunner.luau                  # roda todos os *.spec no Play (só no Studio)
   shared/ server/ client/          # espelham src/ (ex.: tests/shared/Domains/Combat/DamageCalculator.spec.luau)
@@ -277,7 +288,10 @@ Código em **inglês**; textos para o jogador em **português**, em tabelas de s
 
 - PascalCase para módulos/tipos, camelCase para variáveis e funções locais, UPPER_SNAKE para constantes.
 - Funções pequenas, sem efeitos colaterais escondidos. Comentários explicam o *porquê*.
-- Formatação com StyLua quando configurado.
+- Formatação com StyLua (`stylua.toml`), lint com selene, tipos com luau-lsp: `bash scripts/check.sh` sem erros.
+- Acesso a outro módulo é tipado: `type X = typeof(require(caminho))` (só para o checador, não executa) e chamadas com ponto (`Service.fn(...)`), nunca `:` em função que não usa `self`.
+- Eventos de rede são referenciados por `Remotes.events.<Nome>` (payload tipado), nunca por string.
+- Eventos só visuais vão para quem está perto (`net.fireNear`), não para o servidor inteiro.
 
 ## 13. Como trabalhar neste repo
 
@@ -285,8 +299,9 @@ Código em **inglês**; textos para o jogador em **português**, em tabelas de s
 - Antes de implementar algo grande, apresente um plano curto e espere confirmação.
 - Mudanças pequenas e testáveis; uma feature por vez seguindo o plano abaixo.
 - Toda regra importante nova ou alterada ganha teste unitário em `tests/` na mesma mudança (seção 9, regra 11). Ao apresentar um plano, liste os testes que serão escritos.
-- Não edite `src/server/Vendor/`.
-- Não adicione frameworks nem dependências sem perguntar.
+- Não edite pacotes (`roblox_packages/`, `roblox_server_packages/`); atualize pela versão no `pesde.toml`.
+- Servidor que move um personagem de propósito chama `MovementService.teleported(player)` depois, senão a checagem de deslocamento desfaz o movimento.
+- Frameworks e bibliotecas entram só pelo pesde e só depois de perguntar (§5).
 - Decisão de design em aberto no GDD: pergunte em vez de inventar.
 
 ## 14. Plano de 2 semanas (MVP)
@@ -302,6 +317,8 @@ Código em **inglês**; textos para o jogador em **português**, em tabelas de s
 | 13–14 | Balanceamento, bugs, tooltips com números e compatibilidade de suporte, teste com jogadores | **MVP pronto para teste** |
 
 Itens P1 entram no lugar de polimento só se o P0 do bloco estiver pronto.
+
+**Nota para os dias 7–8 (muitos inimigos no mapa):** antes de adicionar mais tipos e ondas de inimigos, pesquisar a fundo uma forma de manter muitos inimigos no mapa ao mesmo tempo sem pesar no servidor nem no cliente. Ideia inicial: só carregar/simular de verdade os inimigos perto da tela do jogador, deixando os de fora "dormindo" (sem modelo completo, sem IA cara). Pontos a investigar: StreamingEnabled + `ModelStreamingMode` (Atomic/Persistent), IA em níveis de detalhe (LOD) por distância, rigs mais leves que o R15 completo (hoje o Grunt tem ~280 instâncias) e pooling de modelos. Decidir com o usuário depois da pesquisa.
 
 ## 15. Em aberto (use placeholders)
 

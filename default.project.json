@@ -3,11 +3,21 @@
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {
+      "Packages": {
+        "$path": {
+          "optional": "roblox_packages"
+        }
+      },
       "Shared": {
         "$path": "src/shared"
       }
     },
     "ServerScriptService": {
+      "ServerPackages": {
+        "$path": {
+          "optional": "roblox_server_packages"
+        }
+      },
       "Server": {
         "$path": "src/server"
       }

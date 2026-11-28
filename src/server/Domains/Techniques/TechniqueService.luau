@@ -17,6 +17,7 @@ local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.Techn
 
 local Combat = script.Parent.Parent.Combat
 local ProjectileSim = require(Combat.ProjectileSim)
+local CombatServiceModule = require(Combat.CombatService)
 local EffectTypes = require(Combat.Effects.EffectTypes)
 
 -- Estratégias registradas por EffectKind (nada de if gigante).
@@ -44,8 +45,10 @@ local TechniqueService = {
 
 local net: NetModule.Net
 local getModule: (name: string) -> any
-local combat: any
-local movement: any
+type CombatService = typeof(require(script.Parent.Parent.Combat.CombatService))
+type MovementService = typeof(require(script.Parent.Parent.Movement.MovementService))
+local combat: CombatService
+local movement: MovementService
 local states: { [Player]: PlayerState } = {}
 
 local function buildLoadout(classDef: Classes.ClassDef): TechniqueTypes.Loadout
@@ -66,16 +69,16 @@ local function sendLoadout(player: Player, state: PlayerState)
 			then { techniqueId = instance.techniqueId, supportSlots = #instance.supportSlots }
 			else { techniqueId = "", supportSlots = 0 }
 	end
-	net.fireClient(player, "Loadout", {
+	net.fireClient(player, Remotes.events.Loadout, {
 		slots = slots,
 		energy = state.energy,
 		maxEnergy = state.maxEnergy,
-	} :: Remotes.LoadoutPayload)
+	})
 end
 
 local function sendResources(player: Player, state: PlayerState)
 	state.lastSentEnergy = state.energy
-	net.fireClient(player, "Resources", { energy = state.energy, maxEnergy = state.maxEnergy } :: Remotes.ResourcesPayload)
+	net.fireClient(player, Remotes.events.Resources, { energy = state.energy, maxEnergy = state.maxEnergy })
 end
 
 local function onPlayerAdded(player: Player)
@@ -93,7 +96,12 @@ local function onPlayerAdded(player: Player)
 end
 
 -- Lança uma técnica a partir de qualquer Combatant (jogador hoje; clones do Eco Fantasma depois).
-function TechniqueService:cast(caster: any, instance: TechniqueTypes.TechniqueInstance, origin: Vector3, direction: Vector3)
+function TechniqueService.cast(
+	caster: CombatServiceModule.Combatant,
+	instance: TechniqueTypes.TechniqueInstance,
+	origin: Vector3,
+	direction: Vector3
+)
 	local def = Techniques[instance.techniqueId]
 	local effect = def and EFFECTS[def.effect.kind]
 	if not def or not effect then
@@ -108,16 +116,16 @@ function TechniqueService:cast(caster: any, instance: TechniqueTypes.TechniqueIn
 		direction = direction,
 		stack = caster.stack,
 	})
-	net.fireAllClients("TechniqueCast", {
+	net.fireNear(origin, Remotes.events.TechniqueCast, {
 		casterId = caster.id,
 		techniqueId = def.id,
 		origin = origin,
 		direction = direction,
-	} :: Remotes.TechniqueCastPayload)
+	})
 end
 
 local function reject(player: Player, slot: number, reason: string)
-	net.fireClient(player, "TechniqueRejected", { slot = slot, reason = reason } :: Remotes.TechniqueRejectedPayload)
+	net.fireClient(player, Remotes.events.TechniqueRejected, { slot = slot, reason = reason })
 end
 
 local function onUseTechnique(player: Player, payload: Remotes.UseTechniquePayload)
@@ -128,7 +136,15 @@ local function onUseTechnique(player: Player, payload: Remotes.UseTechniquePaylo
 	end
 	local slot = payload.slot
 	local now = os.clock()
-	local result, def = TechniqueRules.canUse(state.loadout, state.cooldowns, slot, state.energy, now, movement:isRolling(player), Techniques)
+	local result, def = TechniqueRules.canUse(
+		state.loadout,
+		state.cooldowns,
+		slot,
+		state.energy,
+		now,
+		movement.isRolling(player),
+		Techniques
+	)
 	if result ~= "Ok" or not def then
 		reject(player, slot, result)
 		return
@@ -136,14 +152,16 @@ local function onUseTechnique(player: Player, payload: Remotes.UseTechniquePaylo
 
 	-- Direção achatada no plano; zero/ruim vira "para onde o personagem olha".
 	local flat = Vector3.new(payload.direction.X, 0, payload.direction.Z)
-	local direction = if flat.Magnitude > 0.01 then flat.Unit else Vector3.new(caster.root.CFrame.LookVector.X, 0, caster.root.CFrame.LookVector.Z).Unit
+	local direction = if flat.Magnitude > 0.01
+		then flat.Unit
+		else Vector3.new(caster.root.CFrame.LookVector.X, 0, caster.root.CFrame.LookVector.Z).Unit
 
-	local _, newEnergy = EnergyRules.spend(state.energy, def.energyCost)
+	local _, newEnergy = EnergyRules.spend(state.energy, TechniqueRules.energyCost(def))
 	state.energy = newEnergy
 	TechniqueRules.commitUse(state.cooldowns, slot, now, def.cooldown)
 	sendResources(player, state)
 
-	TechniqueService:cast(caster, state.loadout[slot], caster.root.Position + Vector3.new(0, CAST_HEIGHT, 0), direction)
+	TechniqueService.cast(caster, state.loadout[slot], caster.root.Position + Vector3.new(0, CAST_HEIGHT, 0), direction)
 end
 
 local regenAccumulator = 0
@@ -167,7 +185,7 @@ function TechniqueService:init(ctx: Lifecycle.Context)
 	net = ctx.net
 	getModule = ctx.get
 	ProjectileSim.init(net)
-	net.onServer("UseTechnique", onUseTechnique)
+	net.onServer(Remotes.events.UseTechnique, onUseTechnique)
 end
 
 function TechniqueService:start()

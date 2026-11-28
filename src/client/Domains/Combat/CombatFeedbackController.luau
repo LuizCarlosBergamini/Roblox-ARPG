@@ -8,10 +8,15 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
+local Trove = require(ReplicatedStorage.Packages.trove)
+local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local CombatRules = require(ReplicatedStorage.Shared.Domains.Combat.CombatRules)
 local VfxTemplates = require(script.Parent.Parent.Parent.Core.VfxTemplates)
+
+-- O pacote do Wally não reexporta o tipo; derivamos do construtor.
+type TroveObject = typeof(Trove.new())
 
 local MONSTER_TAG = "Monster"
 
@@ -26,17 +31,17 @@ local CombatFeedbackController = {
 		IceColor = { default = Color3.fromRGB(120, 210, 255) },
 		LightningColor = { default = Color3.fromRGB(255, 240, 90) },
 		ShadowColor = { default = Color3.fromRGB(190, 110, 255) },
-	}) :: Attributes.Spec,
+	} :: Attributes.Spec),
 	HIT_FLASH_SPEC = table.freeze({
 		Duration = { default = 0.12, min = 0 },
-	}) :: Attributes.Spec,
+	} :: Attributes.Spec),
 	TELEGRAPH_SPEC = table.freeze({
 		StartTransparency = { default = 0.8, min = 0, max = 1 },
 		EndTransparency = { default = 0.3, min = 0, max = 1 },
-	}) :: Attributes.Spec,
+	} :: Attributes.Spec),
 }
 
-local ctx: any
+local ctx: Lifecycle.Context
 
 local function findCombatant(id: number): Model?
 	for _, model in CollectionService:GetTagged(MONSTER_TAG) do
@@ -82,7 +87,8 @@ local function showDamageNumber(payload: Remotes.DamageDealtPayload)
 				billboard.Size.Y.Offset * values.CritScale
 			)
 		end
-		TweenService:Create(label, TweenInfo.new(values.Lifetime), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+		TweenService:Create(label, TweenInfo.new(values.Lifetime), { TextTransparency = 1, TextStrokeTransparency = 1 })
+			:Play()
 	end
 	billboard.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	TweenService:Create(billboard, TweenInfo.new(values.Lifetime), {
@@ -107,22 +113,58 @@ local function flash(model: Model)
 	end)
 end
 
-local function bindHealthBar(model: Instance)
-	local bar = model:FindFirstChild("HealthBar", true)
-	local fill = bar and bar:FindFirstChild("Fill", true)
-	if not fill or not fill:IsA("GuiObject") then
-		return
+-- Conexões de cada monstro na tela. Com StreamingEnabled o modelo pode sair do cliente sem ser
+-- destruído (só desparentado); sem limpar, as conexões seguram o modelo na memória.
+local monsterTroves: { [Instance]: TroveObject } = {}
+
+local function unbindHealthBar(model: Instance)
+	local trove = monsterTroves[model]
+	if trove then
+		monsterTroves[model] = nil
+		trove:Destroy()
 	end
+end
+
+-- Com StreamingEnabled, partes do modelo (ex.: a Head com a HealthBar) podem chegar depois da tag
+-- ou sair e voltar como instâncias novas. Por isso a barra é (re)encontrada sempre que um "Fill"
+-- aparece dentro do modelo, em vez de procurar uma única vez.
+local function bindHealthBar(model: Instance)
+	unbindHealthBar(model)
+	local trove = Trove.new()
+	monsterTroves[model] = trove
+	local fill: GuiObject? = nil
+
 	local function update()
+		local current = fill
+		if not current or not current:IsDescendantOf(model) then
+			return
+		end
 		local health = model:GetAttribute("Health")
 		local maxHealth = model:GetAttribute("MaxHealth")
 		if type(health) == "number" and type(maxHealth) == "number" then
-			fill.Size = UDim2.fromScale(CombatRules.healthFraction(health, maxHealth), fill.Size.Y.Scale)
+			current.Size = UDim2.fromScale(CombatRules.healthFraction(health, maxHealth), current.Size.Y.Scale)
 		end
 	end
-	update()
-	model:GetAttributeChangedSignal("Health"):Connect(update)
-	model:GetAttributeChangedSignal("MaxHealth"):Connect(update)
+
+	local function tryAdopt(candidate: Instance)
+		if candidate.Name == "Fill" and candidate:IsA("GuiObject") and candidate:FindFirstAncestor("HealthBar") then
+			fill = candidate
+			update()
+		end
+	end
+
+	local bar = model:FindFirstChild("HealthBar", true)
+	local existing = bar and bar:FindFirstChild("Fill", true)
+	if existing then
+		tryAdopt(existing)
+	end
+	trove:Connect(model.DescendantAdded, tryAdopt)
+	trove:Connect(model:GetAttributeChangedSignal("Health"), update)
+	trove:Connect(model:GetAttributeChangedSignal("MaxHealth"), update)
+	-- Destruído sem passar pela remoção da tag: limpa também.
+	trove:Connect(model.Destroying, function()
+		unbindHealthBar(model)
+	end)
 end
 
 local function showTelegraph(payload: Remotes.MonsterTelegraphPayload)
@@ -158,18 +200,20 @@ end
 
 function CombatFeedbackController:init(context)
 	ctx = context
-	ctx.net.onClient("DamageDealt", function(payload: Remotes.DamageDealtPayload)
+	ctx.net.onClient(Remotes.events.DamageDealt, function(payload: Remotes.DamageDealtPayload)
 		showDamageNumber(payload)
 		local model = findCombatant(payload.targetId)
 		if model then
 			flash(model)
 		end
 	end)
-	ctx.net.onClient("MonsterTelegraph", showTelegraph)
+	ctx.net.onClient(Remotes.events.MonsterTelegraph, showTelegraph)
 end
 
 function CombatFeedbackController:start()
 	CollectionService:GetInstanceAddedSignal(MONSTER_TAG):Connect(bindHealthBar)
+	-- A tag "some" no cliente quando o modelo é destruído ou sai pelo streaming.
+	CollectionService:GetInstanceRemovedSignal(MONSTER_TAG):Connect(unbindHealthBar)
 	for _, model in CollectionService:GetTagged(MONSTER_TAG) do
 		bindHealthBar(model)
 	end
