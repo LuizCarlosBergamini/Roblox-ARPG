@@ -138,7 +138,7 @@ local function onUseTechnique(player: Player, payload: Remotes.UseTechniquePaylo
 	local flat = Vector3.new(payload.direction.X, 0, payload.direction.Z)
 	local direction = if flat.Magnitude > 0.01 then flat.Unit else Vector3.new(caster.root.CFrame.LookVector.X, 0, caster.root.CFrame.LookVector.Z).Unit
 
-	local _, newEnergy = EnergyRules.spend(state.energy, def.energyCost)
+	local _, newEnergy = EnergyRules.spend(state.energy, TechniqueRules.energyCost(def))
 	state.energy = newEnergy
 	TechniqueRules.commitUse(state.cooldowns, slot, now, def.cooldown)
 	sendResources(player, state)

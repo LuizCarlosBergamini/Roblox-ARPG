@@ -168,6 +168,12 @@ local function bindButton(button: GuiButton, slot: number)
 		if active or not isPress(inputObject) or inputObject.UserInputState ~= Enum.UserInputState.Begin then
 			return
 		end
+		if not techniques.canAfford(slot) then
+			-- Botão desabilitado: não abre a mira; a tentativa vai pelo caminho normal, que recusa
+			-- com "Energy" e o HUD mostra o aviso.
+			input.action:fire("Technique", slot, nil, true)
+			return
+		end
 		local indicator = makeIndicator(slot)
 		local aim: Aim = {
 			input = inputObject,

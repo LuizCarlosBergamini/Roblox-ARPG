@@ -13,6 +13,7 @@ local strings: { [string]: string } = {
 
 	["hud.health"] = "Vida",
 	["hud.energy"] = "Energia",
+	["hud.notEnoughEnergy"] = "Energia insuficiente!",
 }
 
 return table.freeze(strings)

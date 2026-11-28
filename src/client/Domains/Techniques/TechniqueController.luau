@@ -30,6 +30,8 @@ local TechniqueController = {
 	name = "TechniqueController",
 	-- Disparado quando barra, energia ou recargas mudam (HUD e botões de toque escutam).
 	changed = Signal.new() :: Signal.Signal<>,
+	-- (slot, motivo) — o cliente recusou o uso antes de pedir ao servidor (HUD mostra o aviso).
+	rejected = Signal.new() :: Signal.Signal<number, TechniqueRules.UseResult>,
 	loadout = {} :: TechniqueTypes.Loadout,
 	cooldowns = TechniqueRules.newCooldowns(),
 	energy = 0,
@@ -44,6 +46,12 @@ local projectileTechnique: { [number]: string } = {}
 function TechniqueController.getDef(slot: number): TechniqueTypes.TechniqueDef?
 	local instance = TechniqueController.loadout[slot]
 	return instance and Techniques[instance.techniqueId]
+end
+
+-- Tem energia para o slot? Slot vazio conta como "pode" (não há o que desabilitar).
+function TechniqueController.canAfford(slot: number): boolean
+	local def = TechniqueController.getDef(slot)
+	return def == nil or TechniqueRules.canAfford(def, TechniqueController.energy)
 end
 
 local function getRoot(): (BasePart?, Humanoid?)
@@ -105,6 +113,8 @@ local function tryUse(slot: number, dragged: Vector3?, fromTouch: boolean)
 		Techniques
 	)
 	if result ~= "Ok" or not def then
+		-- A UI mostra o motivo (ex.: "Energy" → aviso de energia insuficiente no botão).
+		TechniqueController.rejected:fire(slot, result)
 		return
 	end
 	local direction = resolveDirection(root, def, dragged, fromTouch)
@@ -113,7 +123,7 @@ local function tryUse(slot: number, dragged: Vector3?, fromTouch: boolean)
 
 	-- Previsão só para a UI; TechniqueRejected desfaz.
 	TechniqueRules.commitUse(TechniqueController.cooldowns, slot, now, def.cooldown)
-	TechniqueController.energy = math.max(0, TechniqueController.energy - def.energyCost)
+	TechniqueController.energy = math.max(0, TechniqueController.energy - TechniqueRules.energyCost(def))
 	TechniqueController.changed:fire()
 
 	ctx.net.fireServer("UseTechnique", { slot = slot, direction = direction } :: Remotes.UseTechniquePayload)

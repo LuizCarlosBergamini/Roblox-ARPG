@@ -175,6 +175,31 @@ return function(t: any)
 		expectNoProblems(stick, TouchAimController.STICK_SPEC)
 	end)
 
+	-- Todo slot do PC e todo botão de técnica do toque tem custo, véu de desabilitado,
+	-- brilho de clique e aviso; a config dos tempos existe e é válida.
+	t.test("technique slots and touch buttons have the energy cost widgets", function()
+		local function expectParts(root: Instance)
+			for partName, className in HUDController.COST_WIDGET_PARTS do
+				expectChild(root, partName, className)
+			end
+		end
+		local hud = StarterGui:FindFirstChild("HUD") :: Instance
+		local techniqueBar = expectChild(hud, "TechniqueBar", "GuiObject")
+		for _, slotName in HUDController.SLOT_NAMES do
+			expectParts(expectChild(techniqueBar, slotName, "GuiObject"))
+		end
+		local mobile = StarterGui:FindFirstChild("MobileControls") :: Instance
+		for buttonName in TouchAimController.TECH_BUTTONS do
+			expectParts(expectChild(mobile, buttonName, "GuiButton"))
+		end
+		local config = find(ReplicatedStorage, { "Config", "TechniqueButtons" })
+		if not config then
+			error("falta ReplicatedStorage.Config.TechniqueButtons")
+		end
+		expectNoProblems(config :: Instance, HUDController.BUTTON_FEEDBACK_SPEC)
+		expect.truthy(ptBR["hud.notEnoughEnergy"])
+	end)
+
 	-- Todo ponto de spawn é uma Part com MonsterId conhecido; existe pelo menos um.
 	t.test("every MonsterSpawn is a part with a valid MonsterId", function()
 		local points = CollectionService:GetTagged(Spawner.TAG)
