@@ -1,0 +1,34 @@
+--!strict
+-- Invariantes dos dados de movimento: protegem contra um ajuste de balanceamento que quebre as regras.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local MovementConfig = require(ReplicatedStorage.Shared.Domains.Movement.Data.MovementConfig)
+
+return function(t: any)
+	local expect = t.expect
+	local dodge = MovementConfig.Dodge
+
+	-- Todos os valores são positivos.
+	t.test("all values are positive", function()
+		expect.truthy(MovementConfig.WALK_SPEED > 0)
+		for key, value in dodge :: any do
+			if value <= 0 then
+				error(`Dodge.{key} precisa ser > 0`)
+			end
+		end
+	end)
+
+	-- A janela perfeita cabe dentro do rolamento.
+	t.test("perfectWindow fits inside the roll", function()
+		expect.truthy(dodge.perfectWindow <= dodge.duration)
+	end)
+
+	-- A janela no servidor (com folga) também cabe dentro do rolamento.
+	t.test("perfectWindow plus latencyGrace fits inside the roll", function()
+		expect.truthy(dodge.perfectWindow + dodge.latencyGrace <= dodge.duration)
+	end)
+
+	-- Não dá para começar outro rolamento antes de o atual acabar.
+	t.test("cooldown is at least the roll duration", function()
+		expect.truthy(dodge.cooldown >= dodge.duration)
+	end)
+end

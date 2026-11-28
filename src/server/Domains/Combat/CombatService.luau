@@ -1,0 +1,223 @@
+--!strict
+-- Dono de quem luta (jogadores e monstros) e de todo dano (CLAUDE.md §9.1).
+-- Todo golpe passa por `dealHit`: DamageCalculator (fórmula única) → CombatRules → réplica.
+-- Golpes em jogadores passam antes por MovementService:resolveIncomingHit (esquiva perfeita).
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
+local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
+local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
+local Signal = require(ReplicatedStorage.Shared.Core.Signal)
+local Types = require(ReplicatedStorage.Shared.Core.Types)
+local CombatRules = require(ReplicatedStorage.Shared.Domains.Combat.CombatRules)
+local DamageCalculator = require(ReplicatedStorage.Shared.Domains.Combat.DamageCalculator)
+local ModifierStack = require(ReplicatedStorage.Shared.Domains.Combat.ModifierStack)
+local Classes = require(ReplicatedStorage.Shared.Domains.Progression.Data.Classes)
+
+export type Combatant = {
+	id: number,
+	team: CombatRules.Team,
+	model: Model,
+	root: BasePart,
+	humanoid: Humanoid,
+	health: number,
+	maxHealth: number,
+	stack: ModifierStack.ModifierStack,
+	mitigation: number,
+	hitRadius: number,
+	player: Player?,
+	alive: boolean,
+}
+
+export type HitSpec = {
+	baseDamage: number,
+	damageType: Types.DamageType,
+	tags: { Types.Tag },
+}
+
+local PLAYER_HIT_RADIUS = 1.5
+
+local CombatService = {
+	name = "CombatService",
+	-- (combatant, killer?) — Loot e XP se conectam aqui depois.
+	died = Signal.new() :: Signal.Signal<Combatant, Combatant?>,
+	-- (combatant) — um jogador entrou em combate (personagem novo).
+	playerRegistered = Signal.new() :: Signal.Signal<Combatant>,
+}
+
+local net: NetModule.Net
+local getModule: (name: string) -> any
+local movement: any
+local rng = Random.new()
+local nextId = 0
+local byId: { [number]: Combatant } = {}
+local byModel: { [Model]: Combatant } = {}
+local byPlayer: { [Player]: Combatant } = {}
+
+local function syncHealth(combatant: Combatant)
+	combatant.humanoid.MaxHealth = combatant.maxHealth
+	combatant.humanoid.Health = combatant.health
+	combatant.model:SetAttribute("Health", combatant.health)
+	combatant.model:SetAttribute("MaxHealth", combatant.maxHealth)
+end
+
+function CombatService.register(
+	model: Model,
+	info: { team: CombatRules.Team, maxHealth: number, mitigation: number, stack: ModifierStack.ModifierStack?, hitRadius: number?, player: Player? }
+): Combatant
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	local root = model:FindFirstChild("HumanoidRootPart")
+	assert(humanoid and root and root:IsA("BasePart"), `[CombatService] {model:GetFullName()} precisa de Humanoid e HumanoidRootPart`)
+	nextId += 1
+	local combatant: Combatant = {
+		id = nextId,
+		team = info.team,
+		model = model,
+		root = root,
+		humanoid = humanoid,
+		health = info.maxHealth,
+		maxHealth = info.maxHealth,
+		stack = info.stack or ModifierStack.new(),
+		mitigation = info.mitigation,
+		hitRadius = info.hitRadius or PLAYER_HIT_RADIUS,
+		player = info.player,
+		alive = true,
+	}
+	byId[combatant.id] = combatant
+	byModel[model] = combatant
+	if info.player then
+		byPlayer[info.player] = combatant
+	end
+	model:SetAttribute("CombatantId", combatant.id)
+	syncHealth(combatant)
+	return combatant
+end
+
+function CombatService.unregister(combatant: Combatant)
+	combatant.alive = false
+	byId[combatant.id] = nil
+	if byModel[combatant.model] == combatant then
+		byModel[combatant.model] = nil
+	end
+	local player = combatant.player
+	if player and byPlayer[player] == combatant then
+		byPlayer[player] = nil
+	end
+end
+
+function CombatService.get(id: number): Combatant?
+	return byId[id]
+end
+
+function CombatService.getByModel(model: Model): Combatant?
+	return byModel[model]
+end
+
+function CombatService.getByPlayer(player: Player): Combatant?
+	return byPlayer[player]
+end
+
+-- Todos os vivos que `team` pode acertar.
+function CombatService.hostilesOf(team: CombatRules.Team): { Combatant }
+	local list = {}
+	for _, combatant in byId do
+		if combatant.alive and CombatRules.canHit(team, combatant.team) then
+			table.insert(list, combatant)
+		end
+	end
+	return list
+end
+
+-- Aplica um golpe. Devolve o dano causado (0 se esquivado/bloqueado).
+function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitSpec): number
+	if not target.alive or not CombatRules.canHit(attacker.team, target.team) then
+		return 0
+	end
+	local player = target.player
+	if player and movement:resolveIncomingHit(player) == "PerfectDodge" then
+		return 0
+	end
+
+	local result = DamageCalculator.compute({
+		baseDamage = hit.baseDamage,
+		damageType = hit.damageType,
+		tags = hit.tags,
+		attackerStack = attacker.stack,
+		mitigation = target.mitigation,
+	}, rng)
+
+	local newHealth, died = CombatRules.applyDamage(target.health, result.amount)
+	target.health = newHealth
+	syncHealth(target)
+
+	net.fireAllClients("DamageDealt", {
+		targetId = target.id,
+		position = target.root.Position,
+		amount = result.amount,
+		isCrit = result.isCrit,
+		damageType = hit.damageType,
+	} :: Remotes.DamageDealtPayload)
+
+	if died then
+		target.alive = false
+		CombatService.died:fire(target, attacker)
+	end
+	return result.amount
+end
+
+local function onCharacterAdded(player: Player, character: Model)
+	local old = byPlayer[player]
+	if old then
+		CombatService.unregister(old)
+	end
+	character:WaitForChild("HumanoidRootPart")
+	character:WaitForChild("Humanoid")
+	local classDef = Classes.defs[Classes.DEFAULT_CLASS]
+	-- Stack do jogador vazio por enquanto; StatAggregator (itens/passivas) entra depois.
+	local stack = ModifierStack.new()
+	local maxHealth = stack:evaluate({ "MaxHealth" }, {}, classDef.baseStats.MaxHealth)
+	local combatant = CombatService.register(character, {
+		team = "Players",
+		maxHealth = maxHealth,
+		mitigation = 0,
+		stack = stack,
+		player = player,
+	})
+	CombatService.playerRegistered:fire(combatant)
+	character.AncestryChanged:Connect(function(_, parent)
+		if parent == nil then
+			CombatService.unregister(combatant)
+		end
+	end)
+end
+
+local function onPlayerAdded(player: Player)
+	player.CharacterAdded:Connect(function(character)
+		onCharacterAdded(player, character)
+	end)
+	if player.Character then
+		task.spawn(onCharacterAdded, player, player.Character)
+	end
+end
+
+function CombatService:init(ctx: Lifecycle.Context)
+	net = ctx.net
+	getModule = ctx.get -- usado só no start (não chamar outros módulos no init)
+end
+
+function CombatService:start()
+	movement = getModule("MovementService")
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	Players.PlayerRemoving:Connect(function(player)
+		local combatant = byPlayer[player]
+		if combatant then
+			CombatService.unregister(combatant)
+		end
+	end)
+	for _, player in Players:GetPlayers() do
+		onPlayerAdded(player)
+	end
+end
+
+return CombatService

@@ -1,0 +1,3 @@
+--!strict
+-- Vazio de propósito: substitui o script "Health" padrão do Roblox, que regenera vida
+-- sozinho e brigaria com a vida controlada pelo CombatService. Regeneração vira stat depois.

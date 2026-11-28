@@ -1,0 +1,138 @@
+--!strict
+-- Rolamento com predição local: o cliente rola na hora (sem esperar o servidor) e avisa
+-- o servidor, que é quem decide a esquiva perfeita. As duas pontas usam as mesmas DodgeRules.
+-- O feedback visual é um asset do Studio: ReplicatedStorage.Assets.VFX.PerfectDodge
+-- (Highlight "Flash" + BillboardGui "Text"); aqui só clonamos e posicionamos.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
+local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
+local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
+local MovementConfig = require(ReplicatedStorage.Shared.Domains.Movement.Data.MovementConfig)
+local DodgeRules = require(ReplicatedStorage.Shared.Domains.Movement.DodgeRules)
+
+local MovementController = {
+	name = "MovementController",
+	-- Attributes esperados no template PerfectDodge.
+	FEEDBACK_SPEC = table.freeze({
+		FlashTime = { default = 0.3, min = 0 },
+		TextTime = { default = 0.8, min = 0 },
+		StringKey = { default = "movement.perfectDodge" },
+	}) :: Attributes.Spec,
+}
+
+local ctx: any
+local localState = DodgeRules.newState()
+local feedbackTemplate: Instance
+
+local function getCharacterParts(): (Humanoid?, BasePart?)
+	local character = Players.LocalPlayer.Character
+	if not character then
+		return nil, nil
+	end
+	return character:FindFirstChildOfClass("Humanoid"), character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+-- O LinearVelocity é física invisível de runtime, não um asset visual: fica no código.
+local function performRoll(humanoid: Humanoid, root: BasePart, direction: Vector3)
+	local cfg = MovementConfig.Dodge
+	local speed = cfg.distance / cfg.duration
+
+	local attachment = Instance.new("Attachment")
+	attachment.Parent = root
+
+	-- Velocidade só no plano XZ: a gravidade continua agindo normalmente.
+	local velocity = Instance.new("LinearVelocity")
+	velocity.Attachment0 = attachment
+	velocity.RelativeTo = Enum.ActuatorRelativeTo.World
+	velocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
+	velocity.PrimaryTangentAxis = Vector3.xAxis
+	velocity.SecondaryTangentAxis = Vector3.zAxis
+	velocity.PlaneVelocity = Vector2.new(direction.X, direction.Z) * speed
+	velocity.MaxForce = math.huge
+	velocity.Parent = root
+
+	humanoid.AutoRotate = false
+	root.CFrame = CFrame.lookAt(root.Position, root.Position + direction)
+
+	task.delay(cfg.duration, function()
+		velocity:Destroy()
+		attachment:Destroy()
+		if humanoid.Parent then
+			humanoid.AutoRotate = true
+		end
+	end)
+end
+
+local function tryDodge()
+	local humanoid, root = getCharacterParts()
+	if not humanoid or not root or humanoid.Health <= 0 then
+		return
+	end
+	local now = os.clock()
+	if not DodgeRules.canStart(localState, now, MovementConfig.Dodge) then
+		return
+	end
+	local direction = DodgeRules.resolveDirection(humanoid.MoveDirection, root.CFrame.LookVector)
+	DodgeRules.start(localState, now)
+	ctx.net.fireServer("Dodge", { direction = direction } :: Remotes.DodgePayload)
+	performRoll(humanoid, root, direction)
+end
+
+local function showPerfectDodge()
+	local character = Players.LocalPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not character or not root or not feedbackTemplate then
+		return
+	end
+	local values = Attributes.read(feedbackTemplate, MovementController.FEEDBACK_SPEC)
+
+	local flashTemplate = feedbackTemplate:FindFirstChild("Flash")
+	if flashTemplate then
+		local flash = flashTemplate:Clone()
+		flash.Parent = character -- Highlight sem Adornee destaca o pai
+		task.delay(values.FlashTime, function()
+			flash:Destroy()
+		end)
+	end
+
+	local textTemplate = feedbackTemplate:FindFirstChild("Text")
+	if textTemplate and textTemplate:IsA("BillboardGui") then
+		local billboard = textTemplate:Clone()
+		billboard.Adornee = root
+		local label = billboard:FindFirstChild("Label")
+		if label and label:IsA("TextLabel") then
+			label.Text = Strings.get(values.StringKey)
+		end
+		billboard.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+		task.delay(values.TextTime, function()
+			billboard:Destroy()
+		end)
+	end
+end
+
+-- Previsão local: técnicas ficam bloqueadas enquanto rola (o servidor confirma).
+function MovementController.isRolling(): boolean
+	return DodgeRules.isRolling(localState, os.clock(), MovementConfig.Dodge)
+end
+
+function MovementController:init(context)
+	ctx = context
+	ctx.net.onClient("PerfectDodge", function(_payload: Remotes.PerfectDodgePayload)
+		showPerfectDodge()
+	end)
+end
+
+function MovementController:start()
+	feedbackTemplate = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("VFX"):WaitForChild("PerfectDodge")
+
+	local input = ctx.get("InputController")
+	input.action:connect(function(action: string)
+		if action == "Dodge" then
+			tryDodge()
+		end
+	end)
+end
+
+return MovementController

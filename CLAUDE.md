@@ -1,0 +1,345 @@
+# CLAUDE.md — ARPG de Anime (Roblox)
+
+Guia para o Claude Code trabalhar neste repositório. Leia antes de qualquer tarefa.
+Fonte de verdade de design: o GDD "GDD — ARPG Roblox (PoE + Last Epoch)". Se este arquivo e o GDD divergirem, pergunte antes de seguir.
+
+## 0. Como ler este arquivo
+
+Existem dois escopos, e os dois importam:
+
+- **Escopo do MVP (seção 2):** é o que você vai CONSTRUIR agora. Prazo: **no máximo 2 semanas** de desenvolvimento, até um jogo jogável que testa se a ideia é divertida.
+- **Escopo completo (seção 3):** é o que o jogo VAI SER. Você não implementa isso agora, mas a **arquitetura do MVP precisa já suportar tudo isso** sem reescrita. Nada de soluções "só para o MVP" que depois precisem ser jogadas fora.
+
+Regra prática: **implemente pouco, modele para o todo.** Os tipos, os dados e as fronteiras entre módulos seguem o escopo completo; o conteúdo e as telas seguem o MVP.
+
+## 1. O jogo em uma frase
+
+ARPG isométrico de anime para Roblox (público: adolescentes fãs de anime/Roblox). O jogador combina **técnicas** de anime (raio carregado, esfera giratória, clones...) com **suportes** que mudam o comportamento delas (inspirado no Path of Exile) e melhora itens num **forge** previsível (inspirado no Last Epoch). Estilo visual: shonen colorido, arte original.
+
+## 2. Escopo do MVP (2 semanas)
+
+Objetivo do MVP: **testar se a interação entre as técnicas e os suportes é divertida**, com o mínimo de RPG em volta (inimigos, loot, progressão, crafting básico). Prioridades:
+
+- **P0 — obrigatório.** Sem isso não há MVP.
+- **P1 — se der tempo.** Entra se o P0 estiver pronto e estável.
+
+### 2.1 Técnicas do MVP (o coração do teste)
+
+| Técnica (nome provisório) | Arquétipo | Tags | Prioridade |
+| --- | --- | --- | --- |
+| Canhão Celeste (`CelestialCannon`) | Raio de energia carregado | Energy, Channelled, Beam | P0 |
+| Núcleo Espiral (`SpiralCore`) | Esfera giratória na mão | Melee, Area | P0 |
+| Eco Fantasma (`PhantomEcho`) | Clones que repetem suas técnicas | Minion, Duration | P0 |
+| Corte Vendaval (`GaleSlash`) | Cortes de espada à distância | Projectile | P0 |
+| Passo Relâmpago (`FlashStep`) | Teleporte com golpe | Movement, Melee | P0 |
+| Postura das Chamas (`FlameStance`) | Respiração elemental | Buff, Conversion | P1 |
+| Guardião Ancestral (`AncestralGuardian`) | Avatar espiritual / armadura de energia | Buff, Defense | P1 |
+| Despertar (`Awakening`) | Transformação de poder | Transformation, Duration | P1 |
+| Território Absoluto (`AbsoluteDomain`) | Zona de domínio | Area, Zone | Pós-MVP (P1 se sobrar tempo) |
+| Corpo de Magma (`MagmaBody`) | Corpo elemental | Keystone passivo | Pós-MVP |
+
+**Suportes do MVP (P0, mínimo 6; meta 10):** Espiral (projéteis/feixes giram e perfuram), Selo Elemental (converte o elemento), Sobrecarga (mais custo, muito mais dano), Carga Dupla (canalizadas disparam duas vezes), Multiplicar (projéteis extras), Área Ampliada. A combinação de referência que **tem que funcionar no MVP**: *Eco Fantasma + Canhão Celeste* = cada clone também dispara o feixe.
+
+### 2.2 Resto do MVP
+
+**P0**
+- 1 classe jogável no início (Lutador, Espadachim ou Místico); o sistema de classes já é data-driven para as 3.
+- Barra de 5 técnicas; cada técnica com 2 slots de suporte; cada suporte ativo só uma vez na build; UI mostrando quais técnicas cada suporte afeta.
+- Técnicas e suportes desbloqueados por pontos (1 ponto por nível, configurável).
+- Combate: fórmula de dano (seção 9), 5 tipos de dano, tags, crítico.
+- Rolamento com **esquiva perfeita** (timing certo = invulnerável durante a janela).
+- 3 a 4 tipos de inimigo (corpo a corpo, à distância, rápido, raro com modificador) + 1 chefe com ataques telegrafados.
+- Loot: itens com raridade (Normal, Magic, Rare) e 4 affixes (2 prefixos, 2 sufixos); 5 slots (Weapon, Helmet, Chest, Gloves, Boots); ~15 affixes.
+- Forge básico: shards de affix, potencial de forja (15–40), adicionar/subir affix.
+- Hub simples + 1 área de combate (ou 1 ato curto) com o chefe no final.
+- Save/load (ProfileStore) e respec gratuito.
+- Controles de PC e mobile (analógico à esquerda, técnicas + rolamento à direita).
+
+**P1**
+- As outras 2 classes.
+- Mais 3 técnicas (Postura das Chamas, Guardião Ancestral, Despertar), mais suportes até 10.
+- Árvore passiva pequena por classe (~25 nós, 2 keystones).
+- Raridade Exalted e Unique; 2 glyphs e 3 runes no forge; filtro de loot.
+- Ato completo (3 áreas) e party até 4 com loot individual.
+- Controles de console.
+
+### 2.3 Fora do MVP
+
+Não implemente sem pedido explícito: tudo da seção 3 que não está acima.
+
+## 3. Escopo completo (a arquitetura já deve suportar)
+
+| Feature futura | O que precisa existir na arquitetura desde já |
+| --- | --- |
+| **Mini-árvore por técnica** (opção C): técnica ganha XP e pontos numa árvore própria de 8–12 nós | `TechniqueInstance` (do jogador) separado de `TechniqueDef` (dado), já com `level`, `xp` e `allocatedNodes` (vazio no MVP). `SupportResolver` aplica modificadores vindos de qualquer fonte (suporte, nó, passiva, item) numa lista única. |
+| **Slots de suporte variáveis** (2 a 4) | Número de slots vem do `TechniqueInstance`, nunca fixo no código ou na UI. |
+| **3+ classes e Subclasses/Despertares** (estilo ascendência) | `ClassDef` com stats base, visual inicial, `passiveTreeId` e campo `awakenings` (vazio no MVP). |
+| **Árvore passiva por classe** com keystones | Árvore como grafo em dados (`nodes`, `edges`, `modifiers`, `keystone`), genérica para qualquer árvore (passiva, técnica, mini-árvore). |
+| **Lendários** (único + affixes de exaltado), selamento de affix, LP | `ItemInstance` com `uniqueId?`, `sealedAffix?`, `legendaryPotential?` opcionais desde o schema 1. |
+| **Exaltados, tiers 6–7, runes e glyphs extras** | Operações do forge como estratégias registráveis (`ForgeOps`), não um `if` gigante. |
+| **Mais slots de equipamento** (offhand, cinto, amuleto, 2 anéis) | Slots definidos em dados (`EquipmentSlots`); UI e stats iteram a lista. |
+| **Endgame**: mapas com tier e modificadores, chefes pináculo, dungeon de lendário | Áreas como dados (`AreaDef`: monstros, nível, modificadores, recompensas). Modificadores de área usam o mesmo `Modifier`. Instanciação via TeleportService/servidores reservados isolada no `World/Server/InstanceService`. |
+| **Party até 4** | Combate, loot e escalonamento já pensados por jogador desde o MVP (loot individual por `player.UserId`). |
+| **Trade só de itens** | Todo item tem `uid` único gerado no servidor; materiais de crafting ficam numa estrutura separada do inventário de itens (nunca negociáveis). |
+| **Temporadas com reset** | Perfil com `realm`/`seasonId` (MVP usa `"permanent"`); dados do personagem agrupados por realm. |
+| **Monetização cosmética, transmog** | Aparência separada dos stats do item (`appearanceId` no item + override de transmog no perfil). |
+| **Localização** | Todo texto de UI em tabelas de strings, nunca hardcoded. |
+| **Atos 2+ (campanha de 3 a 6 h), nível 100** | Curva de XP e scaling de monstros por nível em dados, até 100. |
+
+Se, ao implementar algo do MVP, a forma mais rápida bloquear uma linha dessa tabela, **escolha a forma que não bloqueia** e explique em 1 frase.
+
+## 4. Regra de direitos autorais (obrigatória)
+
+- NUNCA use nomes, personagens, símbolos, roupas ou visuais reconhecíveis de animes existentes — nem em código, comentários, IDs, assets ou strings de UI.
+- Use arquétipos genéricos com nomes originais (tabela 2.1).
+- Se pedirem algo que copie uma obra específica, sugira uma versão original.
+
+## 5. Stack e comandos
+
+- **Rojo** (arquivos ↔ Studio), **Rokit** (versões das ferramentas), **Luau `--!strict`**.
+- **Sem framework.** Não use frameworks de jogo de terceiros. A arquitetura é própria: bootstrap único, módulos com ciclo de vida `init`/`start` e um módulo `Net` próprio (seções 6 a 8).
+- **Sem dependências externas no MVP.** Wally só entra se um pacote for realmente necessário; pergunte antes de adicionar qualquer dependência.
+- **ProfileStore** para persistência: o arquivo é copiado para `src/server/Vendor/ProfileStore.luau` (código de terceiros, não editar).
+
+```bash
+rokit install              # instala o rojo na versão do rokit.toml
+rojo serve                 # sincroniza com o Studio (plugin Rojo → Connect)
+rojo build -o build.rbxl   # gera um place local
+```
+
+Configuração completa: `SETUP.md`.
+
+## 6. Arquitetura
+
+O código é organizado **por domínio do jogo** (Combat, Techniques, Items...), não por tipo de arquivo. Cada domínio tem até três partes:
+
+| Parte | Onde | O que contém | Regras |
+| --- | --- | --- | --- |
+| **Shared** | `src/shared/Domains/<Domínio>/` | Dados (`Data/`), tipos e lógica pura | Sem rede, sem Instances, sem serviços do Roblox. Testável. Usado pelo servidor E pela UI (ex.: tooltips usam a mesma conta do servidor). |
+| **Server** | `src/server/Domains/<Domínio>/` | Serviço do domínio (`<Nome>Service`) e sistemas de runtime | Dono do estado e das regras. Valida tudo que vem do cliente. |
+| **Client** | `src/client/Domains/<Domínio>/` | Controlador (`<Nome>Controller`), UI e VFX do domínio | Só envia intenções e desenha o resultado. |
+
+### Estrutura de pastas
+
+```
+src/
+  shared/                          -> ReplicatedStorage.Shared
+    Core/
+      Types.luau                   # tipos globais (Modifier, Tag, DamageType...)
+      Constants.luau               # balanceamento global (curva de XP até 100...)
+      Signal.luau                  # evento simples (sem dependências)
+      Lifecycle.luau               # carrega módulos, chama init() e start() (usado pelos dois lados)
+      Net/
+        Net.luau                   # wrapper de RemoteEvents/RemoteFunctions
+        Remotes.luau               # ÚNICA lista de eventos e seus payloads
+      Strings/Strings.luau, Strings/pt-BR.luau
+      Attributes.luau              # leitura segura de Attributes do Studio (seção 16)
+    Domains/
+      Combat/        DamageCalculator.luau, ModifierStack.luau, TagMatcher.luau, HitShapes.luau, ProjectileRules.luau, CombatRules.luau, Ailments.luau
+      Techniques/    Data/Techniques.luau, Data/Supports.luau, SupportResolver.luau, TechniqueTypes.luau, TechniqueRules.luau, EnergyRules.luau
+      Progression/   Data/Classes.luau, Data/Trees/*.luau, TreeRules.luau, StatAggregator.luau, XpCurve.luau
+      Items/         Data/ItemBases.luau, Data/Affixes.luau, Data/EquipmentSlots.luau, ItemTypes.luau, ItemFactory.luau
+      Forge/         ForgeRules.luau, ForgeOps/*.luau
+      Loot/          Data/LootTables.luau, LootRoller.luau
+      World/         Data/Areas.luau, Data/Monsters.luau, WorldTypes.luau, MonsterAI.luau (IA pura)
+      Movement/      Data/MovementConfig.luau, DodgeRules.luau (rolamento, esquiva perfeita)
+  server/                          -> ServerScriptService.Server
+    Bootstrap.server.luau          # único Script do servidor
+    Core/
+      RateLimiter.luau
+      Validate.luau                # checagem de tipos/valores vindos do cliente
+    Vendor/ProfileStore.luau
+    Domains/
+      Player/        PlayerDataService.luau (ProfileStore, schema, migrações, realm)
+      Progression/   ProgressionService.luau (XP, níveis, pontos, árvores, respec)
+      Techniques/    TechniqueService.luau (barra, slots de suporte, uso de técnica)
+      Combat/        CombatService.luau (registro de combatentes, dealHit), ProjectileSim.luau, Effects/<EffectKind>.luau (estratégias)
+      Items/         InventoryService.luau
+      Forge/         ForgeService.luau
+      Loot/          LootService.luau
+      World/         AreaService.luau, MonsterService.luau, MonsterAI.luau, Spawner.luau, (futuro) InstanceService.luau
+      Party/         PartyService.luau (P1)
+      Movement/      MovementService.luau (autoridade do rolamento; resolveIncomingHit, isRolling)
+  client/                          -> StarterPlayer.StarterPlayerScripts.Client
+    Bootstrap.client.luau          # único LocalScript do cliente
+    Core/
+      State.luau                   # espelho local do estado replicado (somente leitura)
+      VfxTemplates.luau            # acha templates em ReplicatedStorage.Assets.VFX
+    Domains/
+      Input/         InputController.luau (teclado, mouse, gamepad -> ações), TouchAimController.luau (mira por arrasto no mobile)
+      Camera/        CameraController.luau, CameraConfig.luau, CameraMath.luau (contas puras)
+      Movement/      MovementController.luau (rolamento, predição local)
+      Techniques/    TechniqueController.luau, AimMath.luau (contas puras de mira), VFX/<TechniqueId>.luau
+      Combat/        CombatFeedbackController.luau (números de dano, hit flash)
+      Items/         InventoryController.luau, UI/
+      Forge/         ForgeController.luau, UI/
+      HUD/           HUDController.luau, UI/
+      Audio/         AudioController.luau
+  character/Health.server.luau     # -> StarterCharacterScripts.Health (vazio: desliga a regen padrão do Roblox)
+tests/                             # -> ServerStorage.Tests; specs de toda regra importante (seção 9, regra 11)
+  TestRunner.luau                  # roda todos os *.spec no Play (só no Studio)
+  shared/ server/ client/          # espelham src/ (ex.: tests/shared/Domains/Combat/DamageCalculator.spec.luau)
+  studio/StudioAssets.spec.luau    # contrato com os assets do Studio (seção 16)
+
+# Fora do Rojo (feito no Studio, salvo no place): ReplicatedStorage.Config, ReplicatedStorage.Assets,
+# ServerStorage.Assets, Workspace, StarterGui — ver seção 16.
+```
+
+## 7. Ciclo de vida (bootstrap próprio)
+
+- Cada serviço/controlador é um ModuleScript que retorna uma tabela com este contrato:
+
+```lua
+--!strict
+export type Module = {
+	name: string,
+	init: (self: Module, ctx: Context) -> (),  -- criar estado, registrar remotes; NÃO chamar outros módulos aqui
+	start: (self: Module) -> (),                -- começar a rodar; pode usar outros módulos
+}
+```
+
+- `Bootstrap` lista os módulos **explicitamente, em ordem** (nada de varrer pastas por mágica), chama `init` em todos e depois `start` em todos.
+- `ctx` dá acesso a `ctx.net` e a `ctx.get("TechniqueService")` para pegar outro módulo. Dependências ficam explícitas no topo do `start`.
+- Erro em um módulo deve aparecer claramente no Output com o nome do módulo; o bootstrap não engole erros.
+
+## 8. Rede (módulo `Net` próprio)
+
+- **Todos os eventos estão declarados em `shared/Core/Net/Remotes.luau`**, com nome, direção, tipo do payload e se é confiável ou não. Nada de criar RemoteEvent solto em outro lugar.
+- O servidor cria as instâncias numa pasta `ReplicatedStorage.Remotes` no `init`; o cliente espera por elas.
+- API sugerida: `net.onServer(name, handler)`, `net.fireClient(player, name, payload)`, `net.fireAllClients(name, payload)`, `net.fireServer(name, payload)`, `net.onClient(name, handler)`.
+- Todo handler do servidor passa por `Validate` (tipos e limites) e `RateLimiter` antes de chegar ao serviço.
+- Eventos só visuais (VFX, números de dano) usam `UnreliableRemoteEvent`. Estado importante (inventário, nível, resultado de craft) usa RemoteEvent confiável.
+- Preferir eventos a RemoteFunctions; RemoteFunction só cliente → servidor, nunca servidor → cliente.
+
+## 9. Regras de arquitetura
+
+1. **Servidor é a autoridade.** Cliente envia intenções (`UseTechnique(slot, direction)`, `Dodge(direction)`, `ForgeCraft(itemUid, op)`). O servidor valida recarga, energia, alcance, posse do item, potencial restante e taxa de chamadas. Nunca confie em dano, acerto ou resultado de craft vindos do cliente.
+2. **RNG só no servidor**, via `Random.new(seed)` injetado na lógica pura. Registre a seed de cada craft.
+3. **Data-driven.** Nenhum número de balanceamento solto no código. Adicionar técnica/suporte/affix/monstro/área = mexer em `Data/` (e no asset do Studio, se for visual novo). Valores visuais/de apresentação ficam em Attributes no Studio (§16).
+4. **Lógica pura em `shared/Domains`.** Serviços são finos: validam, chamam a lógica pura, salvam estado e replicam.
+5. **Domínios conversam por funções públicas do serviço**, nunca acessando o estado interno de outro domínio.
+6. **Um único sistema de modificadores.** Suportes, passivas, itens, nós de mini-árvore e modificadores de área produzem `Modifier`s e passam pelo mesmo `ModifierStack`. Nunca crie um caminho de cálculo paralelo.
+7. **VFX no cliente**, em módulos por técnica (`client/Domains/Techniques/VFX/<TechniqueId>.luau`) que **clonam templates feitos no Studio** (`ReplicatedStorage.Assets.VFX.<TechniqueId>`), nunca montam o visual em código (§16). O servidor replica eventos de combate; o cliente desenha.
+8. **Performance:** pooling, projéteis no servidor via raycast/shapecast simplificado, `RunService.Heartbeat` com delta (nada de `while true do wait()`).
+9. **Persistência:** ProfileStore com session lock. `dataVersion` desde o schema 1 e migrações ao mudar. Itens compactos: `{ uid, baseId, rarity, affixes = { {id, tier, roll} }, forgePotential, seed, uniqueId?, sealedAffix?, legendaryPotential?, appearanceId? }`.
+10. **`--!strict` em todo arquivo**, tipos explícitos em funções públicas.
+11. **Toda regra importante tem teste unitário — sem exceção.** Nenhuma regra de jogo é criada ou alterada sem um spec em `tests/` que a cubra, **na mesma mudança**. Código sem o teste da regra não está pronto.
+    - **Regra importante** = tudo que decide resultado de jogo, economia ou segurança: fórmulas (dano, stats, XP, scaling), modificadores, tags/compatibilidade de suporte, recargas, custos e janelas de tempo (ex.: esquiva perfeita), validação e rate limit de rede, RNG, forge, loot, progressão/pontos/respec, migrações de save e invariantes dos dados em `Data/` (ex.: tiers em ordem, janelas menores que a duração).
+    - **Para ser testável, a regra vive numa função pura** (`shared/Domains` ou extraída do serviço/controlador). Tempo (`now`) e RNG (`Random.new(seed)`) são sempre injetados; nunca chame `os.clock()`/`math.random` dentro da regra.
+    - Teste os casos de borda (limites de janela, caps, zero, negativo, lista vazia), não só o caminho feliz.
+    - **Bug corrigido ganha um teste** que reproduz o bug antes da correção.
+    - Fica de fora do teste unitário só a "cola" de runtime (VFX, layout de UI, bind de input, física aplicada), e qualquer conta dentro dela (ex.: clamp de zoom) vai para uma função pura testada.
+    - Os testes rodam no Studio ao apertar Play (`tests/TestRunner.luau`, só em `RunService:IsStudio()`); a saída deve ser `[Tests] N passed, 0 failed`.
+
+### Fórmula de dano (fonte única: `Combat/DamageCalculator.luau`)
+
+```
+dano = (base + adicionado) × (1 + Σ aumentado) × Π(1 + mais) × crítico × (1 − mitigação)
+```
+"Increased" soma entre si; "More" multiplica. Nunca duplique essa fórmula.
+
+### Compatibilidade de suporte
+
+`Combat/TagMatcher` decide se um suporte afeta uma técnica. A UI usa a MESMA função para mostrar quais técnicas cada suporte afeta.
+
+## 10. Modelo de domínio (resumo)
+
+- **Tags**: `Projectile`, `Area`, `Melee`, `Energy`, `Minion`, `Duration`, `Channelled`, `Beam`, `Movement`, `Buff`, `Defense`, `Conversion`, `Transformation`, `Zone`.
+- **DamageType**: `Physical`, `Fire`, `Ice`, `Lightning`, `Shadow`. Efeitos: Bleed, Burn, Chill/Freeze, Shock, Corrosion.
+- **TechniqueDef** (dado): `id`, `displayNameKey`, `tags`, `damageType`, `baseDamage`, `energyCost`, `cooldown`, `range`, `castType` (Instant/Channel/Charge), `miniTreeId?` (futuro).
+- **TechniqueInstance** (do jogador): `techniqueId`, `level`, `xp`, `supportSlots: {SupportId?}`, `allocatedNodes: {NodeId}`.
+- **SupportDef**: `id`, `displayNameKey`, `requiredTags`, `modifiers`, `costMultiplier`.
+- **Modifier**: `{ stat, kind = "Flat" | "Increased" | "More", value, conditionTags?, source }`.
+- **AffixDef**: `id`, `slotType` ("Prefix" | "Suffix"), `allowedBases`, `tiers = { {min, max, levelReq} }` (tiers 6–7 marcados `dropOnly`).
+- **TreeDef**: `nodes = { [id] = { modifiers, cost, keystone?, unlocks? } }`, `edges`, `root`.
+- **AreaDef**: `id`, `level`, `monsterPool`, `modifiers`, `boss?`, `rewards`.
+
+## 11. Glossário (jogo → código)
+
+| No jogo | No código |
+| --- | --- |
+| Técnica | Technique |
+| Suporte | Support |
+| Árvore de técnicas | TechniqueTree |
+| Árvore passiva | PassiveTree |
+| Mini-árvore da técnica | TechniqueMiniTree |
+| Despertar (subclasse) | Awakening |
+| Energia | Energy |
+| Potencial de forja | ForgePotential |
+| Shard de affix | AffixShard |
+| Glyph / Rune | Glyph / Rune |
+| Esquiva perfeita | PerfectDodge |
+| Baú | Stash |
+
+Código em **inglês**; textos para o jogador em **português**, em tabelas de strings.
+
+## 12. Estilo de código
+
+- PascalCase para módulos/tipos, camelCase para variáveis e funções locais, UPPER_SNAKE para constantes.
+- Funções pequenas, sem efeitos colaterais escondidos. Comentários explicam o *porquê*.
+- Formatação com StyLua quando configurado.
+
+## 13. Como trabalhar neste repo
+
+- Prazo curto: prefira a solução mais simples **que não bloqueie a seção 3**. Não faça polimento antes de o P0 estar jogável.
+- Antes de implementar algo grande, apresente um plano curto e espere confirmação.
+- Mudanças pequenas e testáveis; uma feature por vez seguindo o plano abaixo.
+- Toda regra importante nova ou alterada ganha teste unitário em `tests/` na mesma mudança (seção 9, regra 11). Ao apresentar um plano, liste os testes que serão escritos.
+- Não edite `src/server/Vendor/`.
+- Não adicione frameworks nem dependências sem perguntar.
+- Decisão de design em aberto no GDD: pergunte em vez de inventar.
+
+## 14. Plano de 2 semanas (MVP)
+
+| Dias | Entrega (P0) | Resultado jogável |
+| --- | --- | --- |
+| 1–2 | `Bootstrap` + `Lifecycle` + `Net`, `Core/Types`, `ModifierStack`, `DamageCalculator`, movimento, câmera isométrica, rolamento com esquiva perfeita | Personagem anda e rola |
+| 3–4 | 1 inimigo com IA simples, `CombatService`, primeiras técnicas (Corte Vendaval, Núcleo Espiral), barra de técnicas, energia | Dá para lutar |
+| 5–6 | `SupportResolver`, `TagMatcher`, slots de suporte, Canhão Celeste, Eco Fantasma, Passo Relâmpago, 6 suportes | **Combinações funcionando (teste principal)** |
+| 7–8 | Mais inimigos (3–4 tipos), chefe, área de combate, XP e níveis, pontos para desbloquear técnicas/suportes | Loop de progressão |
+| 9–10 | `LootRoller`, itens com affixes, inventário e equipamento (5 slots), save/load | Loot e equipamento |
+| 11–12 | Forge básico (shards + potencial), hub, controles mobile | Crafting e mobile |
+| 13–14 | Balanceamento, bugs, tooltips com números e compatibilidade de suporte, teste com jogadores | **MVP pronto para teste** |
+
+Itens P1 entram no lugar de polimento só se o P0 do bloco estiver pronto.
+
+## 15. Em aberto (use placeholders)
+
+- Nome do jogo, do mundo e da energia → `Energy` + strings placeholder.
+- Nomes dos materiais de crafting → `AffixShard`, `Glyph`, `Rune`.
+- Pontos da árvore de técnicas → 1 por nível (configurável em `Constants`).
+- Se suportes também dropam → por enquanto não; manter possível via `LootRoller`.
+- Biblioteca de UI (Instances puras, Vide, Fusion ou React) → MVP com Instances e componentes simples por domínio; decidir antes de crescer a UI.
+
+## 16. Assets e configuração no Studio (obrigatório)
+
+Objetivo: tudo que é visível ou ajustável por um designer pode ser visto e alterado **no Studio, sem mexer no código**.
+
+**Assets visíveis são feitos no Studio, nunca por código.**
+- Parts, Models, VFX (Highlight, partículas, beams), UI (ScreenGui, botões, BillboardGui), luzes, sons e animações são criados **no Studio, pelo MCP do Roblox Studio** (ou à mão), para que o usuário veja e edite.
+- O código **nunca** cria asset visível com `Instance.new`. Ele só **clona templates** (`Assets.X:Clone()`), **encontra objetos posicionados** pela tag do CollectionService ou **liga eventos** na UI que já existe.
+- Exceções (invisíveis, de infraestrutura): constraints de física em runtime (ex.: `LinearVelocity` do rolamento), `RemoteEvent`s/pasta `Remotes`, pastas vazias de organização.
+- Ao criar ou alterar assets pelo MCP: agrupe numa gravação do `ChangeHistoryService` (o usuário pode desfazer), reuse o que já existe em vez de duplicar e diga ao usuário onde cada asset ficou.
+
+**Valores ajustáveis são Attributes** (o equivalente às variáveis públicas do Unity: aparecem em Properties → Attributes e podem ser mudados até durante o Play).
+- Todo Attribute é lido por `shared/Core/Attributes.luau` com um `SPEC` (tipo, faixa, valores permitidos, reserva). O valor do Studio sempre vence; o `default` do SPEC só cobre asset faltando ou inválido e gera aviso no Output.
+- Quando faz sentido, o código escuta `AttributeChanged` para o ajuste valer ao vivo no Play.
+- Texto em asset não é fixo: o asset tem um Attribute `StringKey` e o código preenche com `Strings.get` (localização, §3).
+
+**Divisão Studio × código**
+| No Studio (Attributes/instâncias) | No código (`Data/`, versionado e testado) |
+| --- | --- |
+| Visual e apresentação: câmera, VFX (cores, durações), UI, sons, luz, objetos posicionados no mapa (posição, tamanho, timing de um perigo) | Regras e balanceamento: técnicas, suportes, dano, crítico, janelas de tempo (rolamento, esquiva perfeita), affixes, loot, XP |
+
+**Onde ficam** (sempre FORA das pastas do Rojo — `Shared`, `Server`, `Client`, `Tests` são sobrescritas pelo Rojo e apagariam o asset):
+```
+ReplicatedStorage.Config/<Nome> (Configuration)   # Attributes de configuração (ex.: Config.Camera)
+ReplicatedStorage.Assets/<Domínio>/...            # templates que o cliente e o servidor clonam (ex.: Assets.VFX.PerfectDodge)
+ServerStorage.Assets/...                          # templates só do servidor (ex.: Assets.Monsters.Grunt)
+Workspace/<Área>/...                              # objetos posicionados, achados por tag (ex.: Workspace.Arena.MonsterSpawn1, tag "MonsterSpawn")
+StarterGui/<Tela>                                 # UI (ex.: StarterGui.MobileControls)
+```
+
+**Contrato testado:** `tests/studio/StudioAssets.spec.luau` verifica que todo asset que o código espera existe, tem os filhos certos e Attributes válidos. Ao criar um asset novo usado pelo código, adicione o caso nesse spec (§9, regra 11).
+
+**Versionamento:** esses assets vivem no **place** (salvo na nuvem do Roblox, com histórico de versões em Asset Manager/Version History), não no git. Depois de criar/alterar assets, salve o place (File → Save to Roblox ou `save_place` pelo MCP).

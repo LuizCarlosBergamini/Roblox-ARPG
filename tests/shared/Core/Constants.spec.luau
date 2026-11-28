@@ -1,0 +1,67 @@
+--!strict
+-- Invariantes das constantes globais (CLAUDE.md §10).
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Constants = require(ReplicatedStorage.Shared.Core.Constants)
+
+local EXPECTED_TAGS = {
+	"Projectile",
+	"Area",
+	"Melee",
+	"Energy",
+	"Minion",
+	"Duration",
+	"Channelled",
+	"Beam",
+	"Movement",
+	"Buff",
+	"Defense",
+	"Conversion",
+	"Transformation",
+	"Zone",
+}
+local EXPECTED_DAMAGE_TYPES = { "Physical", "Fire", "Ice", "Lightning", "Shadow" }
+
+return function(t: any)
+	local expect = t.expect
+
+	local function hasNoDuplicates(list: { string }): boolean
+		local seen = {}
+		for _, value in list do
+			if seen[value] then
+				return false
+			end
+			seen[value] = true
+		end
+		return true
+	end
+
+	-- As 14 tags do §10 existem, sem duplicatas.
+	t.test("TAGS has exactly the 14 tags from the design", function()
+		expect.equal(#Constants.TAGS, #EXPECTED_TAGS)
+		for _, tag in EXPECTED_TAGS do
+			expect.truthy(table.find(Constants.TAGS, tag :: any))
+		end
+		expect.truthy(hasNoDuplicates(Constants.TAGS :: any))
+	end)
+
+	-- Os 5 tipos de dano existem, sem duplicatas.
+	t.test("DAMAGE_TYPES has exactly the 5 damage types", function()
+		expect.equal(#Constants.DAMAGE_TYPES, #EXPECTED_DAMAGE_TYPES)
+		for _, damageType in EXPECTED_DAMAGE_TYPES do
+			expect.truthy(table.find(Constants.DAMAGE_TYPES, damageType :: any))
+		end
+		expect.truthy(hasNoDuplicates(Constants.DAMAGE_TYPES :: any))
+	end)
+
+	-- Constantes de crítico e mitigação em faixas válidas.
+	t.test("crit and mitigation constants are in valid ranges", function()
+		expect.truthy(Constants.BASE_CRIT_CHANCE >= 0 and Constants.BASE_CRIT_CHANCE <= 1)
+		expect.truthy(Constants.BASE_CRIT_MULTIPLIER >= 1)
+		expect.truthy(Constants.MITIGATION_CAP > 0 and Constants.MITIGATION_CAP < 1)
+	end)
+
+	-- Nível máximo do escopo completo.
+	t.test("MAX_LEVEL is 100", function()
+		expect.equal(Constants.MAX_LEVEL, 100)
+	end)
+end
