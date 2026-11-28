@@ -13,6 +13,11 @@
       }
     },
     "ServerScriptService": {
+      "ServerPackages": {
+        "$path": {
+          "optional": "roblox_server_packages"
+        }
+      },
       "Server": {
         "$path": "src/server"
       }

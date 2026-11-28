@@ -38,8 +38,14 @@ return function(t: any)
 
 		-- Segmento que passa longe, ou que para antes.
 		t.test("a missing or short segment returns nil", function()
-			expect.equal(HitShapes.segmentHitsSphere(Vector3.new(-10, 0, 3), Vector3.new(10, 0, 3), Vector3.zero, 2), nil)
-			expect.equal(HitShapes.segmentHitsSphere(Vector3.new(-10, 0, 0), Vector3.new(-5, 0, 0), Vector3.zero, 2), nil)
+			expect.equal(
+				HitShapes.segmentHitsSphere(Vector3.new(-10, 0, 3), Vector3.new(10, 0, 3), Vector3.zero, 2),
+				nil
+			)
+			expect.equal(
+				HitShapes.segmentHitsSphere(Vector3.new(-10, 0, 0), Vector3.new(-5, 0, 0), Vector3.zero, 2),
+				nil
+			)
 		end)
 
 		-- Começando dentro: contato imediato.

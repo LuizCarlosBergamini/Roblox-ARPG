@@ -12,6 +12,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local TweenService = game:GetService("TweenService")
 
+local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
 local CombatRules = require(ReplicatedStorage.Shared.Domains.Combat.CombatRules)
@@ -49,14 +50,14 @@ local HUDController = {
 		PressTransparency = { default = 0.45, min = 0, max = 1 },
 		MessageDuration = { default = 1.2, min = 0.1, max = 5 },
 		MessageRise = { default = 14, min = 0, max = 200 },
-	}) :: Attributes.Spec,
+	} :: Attributes.Spec),
 	-- Peças que cada slot/botão de técnica precisa ter (StudioAssets.spec usa).
 	COST_WIDGET_PARTS = table.freeze({
 		CostLabel = "TextLabel",
 		DisabledOverlay = "GuiObject",
 		PressHighlight = "GuiObject",
 		Message = "TextLabel",
-	}),
+	} :: { [string]: string }),
 	SLOT_NAMES = (function()
 		local names = {}
 		for slot = 1, TechniqueTypes.BAR_SIZE do
@@ -66,9 +67,11 @@ local HUDController = {
 	end)(),
 }
 
-local ctx: any
-local input: any
-local techniques: any
+local ctx: Lifecycle.Context
+type InputController = typeof(require(script.Parent.Parent.Input.InputController))
+type TechniqueController = typeof(require(script.Parent.Parent.Techniques.TechniqueController))
+local input: InputController
+local techniques: TechniqueController
 local healthBar: Bar
 local energyBar: Bar
 local slots: { [number]: Slot } = {}
@@ -203,7 +206,8 @@ local function playNotEnoughEnergy(slot: number)
 		if press then
 			press.BackgroundTransparency = config.PressTransparency
 			press.Visible = true
-			local tween = TweenService:Create(press, TweenInfo.new(config.PressDuration), { BackgroundTransparency = 1 })
+			local tween =
+				TweenService:Create(press, TweenInfo.new(config.PressDuration), { BackgroundTransparency = 1 })
 			tween.Completed:Connect(function(state)
 				if state == Enum.PlaybackState.Completed then
 					press.Visible = false

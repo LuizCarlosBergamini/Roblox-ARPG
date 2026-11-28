@@ -24,7 +24,14 @@ local EPSILON = 1e-6
 
 local ProjectileRules = {}
 
-function ProjectileRules.new(origin: Vector3, direction: Vector3, speed: number, range: number, radius: number, pierce: number): Projectile
+function ProjectileRules.new(
+	origin: Vector3,
+	direction: Vector3,
+	speed: number,
+	range: number,
+	radius: number,
+	pierce: number
+): Projectile
 	return {
 		position = origin,
 		direction = direction.Unit,
@@ -39,7 +46,12 @@ end
 
 -- Avança `dt`. `wallDistance` (opcional): distância, a partir da posição atual, até uma parede
 -- no caminho deste passo. Devolve (ids acertados neste passo, em ordem; terminou?).
-function ProjectileRules.step(projectile: Projectile, dt: number, targets: { Target }, wallDistance: number?): ({ number }, boolean)
+function ProjectileRules.step(
+	projectile: Projectile,
+	dt: number,
+	targets: { Target },
+	wallDistance: number?
+): ({ number }, boolean)
 	local remaining = projectile.range - projectile.traveled
 	local distance = math.min(projectile.speed * math.max(0, dt), remaining)
 	local blocked = false

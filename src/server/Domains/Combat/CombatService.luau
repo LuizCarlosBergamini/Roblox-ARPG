@@ -1,10 +1,11 @@
 --!strict
 -- Dono de quem luta (jogadores e monstros) e de todo dano (CLAUDE.md §9.1).
 -- Todo golpe passa por `dealHit`: DamageCalculator (fórmula única) → CombatRules → réplica.
--- Golpes em jogadores passam antes por MovementService:resolveIncomingHit (esquiva perfeita).
+-- Golpes em jogadores passam antes por MovementService.resolveIncomingHit (esquiva perfeita).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Trove = require(ReplicatedStorage.Packages.trove)
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
@@ -13,7 +14,11 @@ local Types = require(ReplicatedStorage.Shared.Core.Types)
 local CombatRules = require(ReplicatedStorage.Shared.Domains.Combat.CombatRules)
 local DamageCalculator = require(ReplicatedStorage.Shared.Domains.Combat.DamageCalculator)
 local ModifierStack = require(ReplicatedStorage.Shared.Domains.Combat.ModifierStack)
+local TeamIndex = require(ReplicatedStorage.Shared.Domains.Combat.TeamIndex)
 local Classes = require(ReplicatedStorage.Shared.Domains.Progression.Data.Classes)
+
+-- O pacote do Wally não reexporta o tipo; derivamos do construtor.
+type TroveObject = typeof(Trove.new())
 
 export type Combatant = {
 	id: number,
@@ -48,12 +53,18 @@ local CombatService = {
 
 local net: NetModule.Net
 local getModule: (name: string) -> any
-local movement: any
+-- Tipo só para o checador (typeof em tipo não executa o require).
+type MovementService = typeof(require(script.Parent.Parent.Movement.MovementService))
+local movement: MovementService
 local rng = Random.new()
 local nextId = 0
 local byId: { [number]: Combatant } = {}
 local byModel: { [Model]: Combatant } = {}
 local byPlayer: { [Player]: Combatant } = {}
+-- Conexões de cada jogador (personagem entrando/saindo), limpas de uma vez quando ele sai.
+local playerTroves: { [Player]: TroveObject } = {}
+-- Vivos por time, com listas de hostis em cache (sem alocar por consulta).
+local roster = TeamIndex.new() :: TeamIndex.TeamIndex<Combatant>
 
 local function syncHealth(combatant: Combatant)
 	combatant.humanoid.MaxHealth = combatant.maxHealth
@@ -64,11 +75,21 @@ end
 
 function CombatService.register(
 	model: Model,
-	info: { team: CombatRules.Team, maxHealth: number, mitigation: number, stack: ModifierStack.ModifierStack?, hitRadius: number?, player: Player? }
+	info: {
+		team: CombatRules.Team,
+		maxHealth: number,
+		mitigation: number,
+		stack: ModifierStack.ModifierStack?,
+		hitRadius: number?,
+		player: Player?,
+	}
 ): Combatant
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	local root = model:FindFirstChild("HumanoidRootPart")
-	assert(humanoid and root and root:IsA("BasePart"), `[CombatService] {model:GetFullName()} precisa de Humanoid e HumanoidRootPart`)
+	assert(
+		humanoid and root and root:IsA("BasePart"),
+		`[CombatService] {model:GetFullName()} precisa de Humanoid e HumanoidRootPart`
+	)
 	nextId += 1
 	local combatant: Combatant = {
 		id = nextId,
@@ -89,6 +110,7 @@ function CombatService.register(
 	if info.player then
 		byPlayer[info.player] = combatant
 	end
+	roster:add(combatant, combatant.team)
 	model:SetAttribute("CombatantId", combatant.id)
 	syncHealth(combatant)
 	return combatant
@@ -96,6 +118,7 @@ end
 
 function CombatService.unregister(combatant: Combatant)
 	combatant.alive = false
+	roster:remove(combatant)
 	byId[combatant.id] = nil
 	if byModel[combatant.model] == combatant then
 		byModel[combatant.model] = nil
@@ -118,15 +141,20 @@ function CombatService.getByPlayer(player: Player): Combatant?
 	return byPlayer[player]
 end
 
--- Todos os vivos que `team` pode acertar.
+-- Todos os vivos que `team` pode acertar. A lista é compartilhada e congelada: não altere;
+-- ela continua válida (e igual) mesmo se alguém morrer durante a iteração.
 function CombatService.hostilesOf(team: CombatRules.Team): { Combatant }
-	local list = {}
-	for _, combatant in byId do
-		if combatant.alive and CombatRules.canHit(team, combatant.team) then
-			table.insert(list, combatant)
-		end
-	end
-	return list
+	return roster:hostilesOf(team)
+end
+
+-- Todos os vivos (mesmas regras da lista acima) e o contador de mudanças do conjunto, para
+-- quem guarda algo derivado dele (ex.: o filtro de raycast dos projéteis).
+function CombatService.alive(): { Combatant }
+	return roster:all()
+end
+
+function CombatService.rosterVersion(): number
+	return roster.version
 end
 
 -- Aplica um golpe. Devolve o dano causado (0 se esquivado/bloqueado).
@@ -135,7 +163,7 @@ function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitS
 		return 0
 	end
 	local player = target.player
-	if player and movement:resolveIncomingHit(player) == "PerfectDodge" then
+	if player and movement.resolveIncomingHit(player) == "PerfectDodge" then
 		return 0
 	end
 
@@ -151,16 +179,17 @@ function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitS
 	target.health = newHealth
 	syncHealth(target)
 
-	net.fireAllClients("DamageDealt", {
+	net.fireNear(target.root.Position, Remotes.events.DamageDealt, {
 		targetId = target.id,
 		position = target.root.Position,
 		amount = result.amount,
 		isCrit = result.isCrit,
 		damageType = hit.damageType,
-	} :: Remotes.DamageDealtPayload)
+	})
 
 	if died then
 		target.alive = false
+		roster:remove(target)
 		CombatService.died:fire(target, attacker)
 	end
 	return result.amount
@@ -185,19 +214,39 @@ local function onCharacterAdded(player: Player, character: Model)
 		player = player,
 	})
 	CombatService.playerRegistered:fire(combatant)
-	character.AncestryChanged:Connect(function(_, parent)
-		if parent == nil then
-			CombatService.unregister(combatant)
-		end
-	end)
+end
+
+-- O personagem saiu (morreu e vai renascer, ou o jogador saiu): deixa de ser alvo.
+local function onCharacterRemoving(player: Player, character: Model)
+	local combatant = byPlayer[player]
+	if combatant and combatant.model == character then
+		CombatService.unregister(combatant)
+	end
 end
 
 local function onPlayerAdded(player: Player)
-	player.CharacterAdded:Connect(function(character)
+	local trove = Trove.new()
+	playerTroves[player] = trove
+	trove:Connect(player.CharacterAdded, function(character: Model)
 		onCharacterAdded(player, character)
+	end)
+	trove:Connect(player.CharacterRemoving, function(character: Model)
+		onCharacterRemoving(player, character)
 	end)
 	if player.Character then
 		task.spawn(onCharacterAdded, player, player.Character)
+	end
+end
+
+local function onPlayerRemoving(player: Player)
+	local combatant = byPlayer[player]
+	if combatant then
+		CombatService.unregister(combatant)
+	end
+	local trove = playerTroves[player]
+	if trove then
+		trove:Destroy()
+		playerTroves[player] = nil
 	end
 end
 
@@ -209,12 +258,7 @@ end
 function CombatService:start()
 	movement = getModule("MovementService")
 	Players.PlayerAdded:Connect(onPlayerAdded)
-	Players.PlayerRemoving:Connect(function(player)
-		local combatant = byPlayer[player]
-		if combatant then
-			CombatService.unregister(combatant)
-		end
-	end)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
 	for _, player in Players:GetPlayers() do
 		onPlayerAdded(player)
 	end

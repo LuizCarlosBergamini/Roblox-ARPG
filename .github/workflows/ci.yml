@@ -1,0 +1,28 @@
+# Checagens automáticas em todo push/PR: formato, lint e tipos (mesmo que scripts/check.sh).
+# Os testes de regra (tests/) precisam do Roblox e rodam no Studio ao apertar Play.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Rokit e as ferramentas do rokit.toml
+        run: |
+          curl -sSf https://raw.githubusercontent.com/rojo-rbx/rokit/main/scripts/install.sh | bash
+          echo "$HOME/.rokit/bin" >> "$GITHUB_PATH"
+          "$HOME/.rokit/bin/rokit" install --no-trust-check
+
+      - name: Instalar pacotes (pesde)
+        run: pesde install
+
+      - name: Checar formato, lint e tipos
+        run: bash scripts/check.sh

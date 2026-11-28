@@ -8,16 +8,16 @@ return function(t: any)
 
 	-- fire entrega os argumentos a todas as conexões.
 	t.test("fire reaches every connection with its arguments", function()
-		local signal = Signal.new()
+		local signal = Signal.new() :: Signal.Signal<string, number>
 		local received: { any } = {}
 		signal:connect(function(a, b)
-			table.insert(received, { a, b })
+			table.insert(received, { a, b } :: { any })
 		end)
 		signal:connect(function(a, b)
-			table.insert(received, { a, b })
+			table.insert(received, { a, b } :: { any })
 		end)
 		signal:fire("x", 2)
-		expect.deepEqual(received, { { "x", 2 }, { "x", 2 } })
+		expect.deepEqual(received, { { "x", 2 } :: { any }, { "x", 2 } :: { any } })
 	end)
 
 	-- Depois de disconnect, o handler não recebe mais nada.

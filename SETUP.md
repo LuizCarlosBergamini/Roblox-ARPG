@@ -1,7 +1,7 @@
 # SETUP.md — Configurando o ambiente (Rojo + arquitetura própria + Claude Code)
 
 Passo a passo para sair do zero até ter o projeto sincronizando com o Roblox Studio e pronto para o Claude Code.
-Pacotes de terceiros (frameworks e bibliotecas) são gerenciados pelo **pesde** (instalado pelo Rokit): depois de `rokit install`, rode `pesde install` para baixar o que está no `pesde.toml`. O ProfileStore continua copiado para dentro do repositório.
+Pacotes de terceiros (frameworks e bibliotecas) são gerenciados pelo **pesde** (instalado pelo Rokit): depois de `rokit install`, rode `pesde install` para baixar o que está no `pesde.toml`. O ProfileStore também vem pelo pesde (pacote só de servidor). Formatação, lint e tipos: StyLua, selene e luau-lsp, todos instalados pelo Rokit.
 Versão de referência (doc oficial do Roblox): Rojo 7.6.1.
 
 ---
@@ -47,12 +47,7 @@ rokit add rojo-rbx/rojo@7.6.1
 rokit install
 ```
 
-O `rokit.toml` fica assim:
-
-```toml
-[tools]
-rojo = "rojo-rbx/rojo@7.6.1"
-```
+O `rokit.toml` do projeto já traz todas as ferramentas (Rojo, pesde, StyLua, selene, luau-lsp); num clone, basta `rokit install`. Ferramenta nova precisa de `rokit trust <autor/ferramenta>` antes do `rokit add`.
 
 ---
 
@@ -69,7 +64,6 @@ src/
     Domains/
   server/
     Core/
-    Vendor/
     Domains/
   client/
     Core/
@@ -81,7 +75,7 @@ No terminal (macOS/Linux ou Git Bash no Windows):
 
 ```bash
 mkdir -p src/shared/Core/Net src/shared/Core/Strings src/shared/Domains \
-         src/server/Core src/server/Vendor src/server/Domains/Hello \
+         src/server/Core src/server/Domains/Hello \
          src/client/Core src/client/Domains tests
 ```
 
@@ -113,11 +107,14 @@ Crie (ou substitua) o `default.project.json` na raiz:
 
 ---
 
-## 6. Adicione o ProfileStore (persistência)
+## 6. Pacotes (pesde) e checagens
 
-1. Baixe o arquivo `ProfileStore.luau` do repositório oficial do ProfileStore (autor: loleris) no GitHub.
-2. Salve em `src/server/Vendor/ProfileStore.luau`.
-3. Não edite esse arquivo; atualizações são feitas substituindo-o pela versão nova.
+1. `pesde install` baixa os pacotes do `pesde.toml`:
+   - `trove` → `ReplicatedStorage.Packages.trove` (limpeza de conexões);
+   - `profilestore` → `ServerScriptService.ServerPackages.profilestore` (persistência, só servidor).
+2. O `default.project.json` mapeia `roblox_packages/` e `roblox_server_packages/` (opcionais: o Rojo funciona antes do `pesde install`). Depois de mudar o project file, reinicie o `rojo serve`.
+3. Antes de dar uma mudança por pronta, rode `bash scripts/check.sh` (StyLua, selene e luau-lsp; na primeira vez ele baixa as definições de tipo do Roblox para `.luau-lsp/`). O GitHub Actions roda o mesmo script em cada push para `main` e em PRs.
+4. Não edite os pacotes; para atualizar, mude a versão no `pesde.toml` e rode `pesde install`.
 
 ---
 
@@ -270,6 +267,11 @@ Crie o `.gitignore`:
 *.rbxlx
 *.rbxl.lock
 sourcemap.json
+roblox_packages/
+roblox_server_packages/
+.pesde/
+roblox.yml
+.luau-lsp/
 ```
 
 Primeiro commit:

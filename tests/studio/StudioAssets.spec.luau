@@ -12,7 +12,7 @@ local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local ptBR: { [string]: string } = require(ReplicatedStorage.Shared.Core.Strings["pt-BR"]) :: any
 local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
-local ClientDomains = (StarterPlayer :: any).StarterPlayerScripts.Client.Domains
+local ClientDomains = StarterPlayer.StarterPlayerScripts.Client.Domains
 local CameraConfig = require(ClientDomains.Camera.CameraConfig)
 local MovementController = require(ClientDomains.Movement.MovementController)
 local InputController = require(ClientDomains.Input.InputController)
@@ -123,6 +123,43 @@ return function(t: any)
 			-- não era ligada. Atomic faz o modelo chegar inteiro no cliente.
 			if model.ModelStreamingMode ~= Enum.ModelStreamingMode.Atomic then
 				error(`ServerStorage.Assets.Monsters.{def.templateName} precisa de ModelStreamingMode = Atomic`)
+			end
+		end
+	end)
+
+	-- Rig enxuto: o template não traz o que um inimigo não usa (scripts de avatar, ragdoll,
+	-- dados de roupa/rosto). Cada instância a mais é multiplicada por todo monstro no mapa.
+	-- Animações de locomoção ficam na pasta Animations (tocadas pelo servidor).
+	t.test("every monster template is lean and has Idle and Walk animations", function()
+		local FORBIDDEN = {
+			"LuaSourceContainer",
+			"BindableFunction",
+			"HumanoidDescription",
+			"BodyPartDescription",
+			"WrapTarget",
+			"FaceControls",
+			"BallSocketConstraint",
+			"NoCollisionConstraint",
+			"ValueBase",
+		}
+		for _, def in Monsters do
+			local model = find(ServerStorage, { "Assets", "Monsters", def.templateName }) :: Instance
+			for _, descendant in model:GetDescendants() do
+				for _, className in FORBIDDEN do
+					if descendant:IsA(className) then
+						error(`{descendant:GetFullName()} ({descendant.ClassName}) não deveria estar no template`)
+					end
+				end
+			end
+			local animations = model:FindFirstChild("Animations")
+			if not animations then
+				error(`{model:GetFullName()}: falta a pasta Animations`)
+			end
+			for _, name in { "Idle", "Walk" } do
+				local animation = animations:FindFirstChild(name)
+				if not (animation and animation:IsA("Animation") and animation.AnimationId ~= "") then
+					error(`{animations:GetFullName()}: falta a Animation {name}`)
+				end
 			end
 		end
 	end)

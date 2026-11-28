@@ -27,7 +27,10 @@ function Attributes.sanitize(raw: { [string]: any }, spec: Spec): ({ [string]: a
 			table.insert(problems, `{name}: faltando (usando {tostring(default)})`)
 			value = default
 		elseif typeof(value) ~= typeof(default) then
-			table.insert(problems, `{name}: esperado {typeof(default)}, veio {typeof(value)} (usando {tostring(default)})`)
+			table.insert(
+				problems,
+				`{name}: esperado {typeof(default)}, veio {typeof(value)} (usando {tostring(default)})`
+			)
 			value = default
 		elseif type(value) == "number" then
 			if value ~= value then
@@ -41,7 +44,10 @@ function Attributes.sanitize(raw: { [string]: any }, spec: Spec): ({ [string]: a
 				value = attributeSpec.max
 			end
 		elseif attributeSpec.oneOf and not table.find(attributeSpec.oneOf, value) then
-			table.insert(problems, `{name}: "{tostring(value)}" não é um valor permitido (usando {tostring(default)})`)
+			table.insert(
+				problems,
+				`{name}: "{tostring(value)}" não é um valor permitido (usando {tostring(default)})`
+			)
 			value = default
 		end
 

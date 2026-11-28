@@ -2,6 +2,11 @@
 -- ÚNICA lista de eventos de rede (CLAUDE.md §8).
 -- Todo evento ToServer precisa de `schema` (checado por server/Core/Validate)
 -- e `rateLimit` (checado por server/Core/RateLimiter). Remotes.spec garante isso.
+--
+-- Cada evento é declarado UMA vez com `define(nome, def) :: Event<Payload>`:
+--   • `Remotes.defs[nome]` guarda a definição (Net cria as instâncias, Validate usa o schema);
+--   • `Remotes.events.<Nome>` é o handle tipado que se passa ao Net. Assim o checador de tipos
+--     garante que o payload enviado/recebido é o do evento (campo errado = erro de tipo).
 
 export type Direction = "ToServer" | "ToClient"
 
@@ -28,6 +33,9 @@ export type RemoteDef = {
 	schema: Schema?,
 	rateLimit: RateLimit?,
 }
+
+-- Handle tipado de um evento. `__payload` só carrega o tipo (nunca é lido em runtime).
+export type Event<T> = { name: string, __payload: T }
 
 -- Payloads ------------------------------------------------------------------
 
@@ -64,26 +72,34 @@ export type MonsterTelegraphPayload = { position: Vector3, radius: number, durat
 
 -- Eventos -------------------------------------------------------------------
 
-local Remotes: { [string]: RemoteDef } = {
+local defs: { [string]: RemoteDef } = {}
+
+local function define(name: string, def: RemoteDef): any
+	assert(defs[name] == nil, `[Remotes] evento duplicado: {name}`)
+	defs[name] = table.freeze(def)
+	return table.freeze({ name = name })
+end
+
+local events = {
 	-- Intenção do cliente: rolar na direção dada. O servidor decide se aceita.
-	Dodge = {
+	Dodge = define("Dodge", {
 		direction = "ToServer",
 		reliable = true,
 		schema = {
 			direction = { type = "Vector3" },
 		},
 		rateLimit = { count = 4, window = 1 },
-	},
+	}) :: Event<DodgePayload>,
 
 	-- Feedback visual: um golpe foi evitado pela esquiva perfeita.
-	PerfectDodge = {
+	PerfectDodge = define("PerfectDodge", {
 		direction = "ToClient",
 		reliable = false,
-	},
+	}) :: Event<PerfectDodgePayload>,
 
 	-- Intenção do cliente: usar a técnica do slot na direção dada.
 	-- slot max = TechniqueTypes.BAR_SIZE (Remotes.spec garante que batem).
-	UseTechnique = {
+	UseTechnique = define("UseTechnique", {
 		direction = "ToServer",
 		reliable = true,
 		schema = {
@@ -91,53 +107,56 @@ local Remotes: { [string]: RemoteDef } = {
 			direction = { type = "Vector3", max = 1.01 },
 		},
 		rateLimit = { count = 12, window = 1 },
-	},
+	}) :: Event<UseTechniquePayload>,
 
 	-- Estado: a barra de técnicas do jogador (no join e quando muda).
-	Loadout = {
+	Loadout = define("Loadout", {
 		direction = "ToClient",
 		reliable = true,
-	},
+	}) :: Event<LoadoutPayload>,
 
 	-- O servidor recusou um uso; o cliente desfaz a recarga prevista.
-	TechniqueRejected = {
+	TechniqueRejected = define("TechniqueRejected", {
 		direction = "ToClient",
 		reliable = true,
-	},
+	}) :: Event<TechniqueRejectedPayload>,
 
 	-- Energia atual (só exibição; até 10 por segundo).
-	Resources = {
+	Resources = define("Resources", {
 		direction = "ToClient",
 		reliable = false,
-	},
+	}) :: Event<ResourcesPayload>,
 
-	-- Visual: alguém usou uma técnica (animação/área).
-	TechniqueCast = {
+	-- Visual: alguém usou uma técnica (animação/área). Só para jogadores perto (Net.fireNear).
+	TechniqueCast = define("TechniqueCast", {
 		direction = "ToClient",
 		reliable = false,
-	},
+	}) :: Event<TechniqueCastPayload>,
 
-	-- Visual: projétil criado / terminou.
-	ProjectileFired = {
+	-- Visual: projétil criado / terminou. Só para jogadores perto (Net.fireNear).
+	ProjectileFired = define("ProjectileFired", {
 		direction = "ToClient",
 		reliable = false,
-	},
-	ProjectileEnded = {
+	}) :: Event<ProjectileFiredPayload>,
+	ProjectileEnded = define("ProjectileEnded", {
 		direction = "ToClient",
 		reliable = false,
-	},
+	}) :: Event<ProjectileEndedPayload>,
 
-	-- Visual: número de dano.
-	DamageDealt = {
+	-- Visual: número de dano. Só para jogadores perto (Net.fireNear).
+	DamageDealt = define("DamageDealt", {
 		direction = "ToClient",
 		reliable = false,
-	},
+	}) :: Event<DamageDealtPayload>,
 
-	-- Visual: aviso do golpe de um monstro (disco vermelho).
-	MonsterTelegraph = {
+	-- Visual: aviso do golpe de um monstro (disco vermelho). Só para jogadores perto (Net.fireNear).
+	MonsterTelegraph = define("MonsterTelegraph", {
 		direction = "ToClient",
 		reliable = false,
-	},
+	}) :: Event<MonsterTelegraphPayload>,
 }
 
-return table.freeze(Remotes)
+return table.freeze({
+	defs = table.freeze(defs),
+	events = table.freeze(events),
+})

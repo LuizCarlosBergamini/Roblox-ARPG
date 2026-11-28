@@ -53,7 +53,12 @@ end
 
 -- Joystick de mira: deslocamento do dedo desde onde apertou, limitado ao anel.
 -- Devolve (deslocamento do knob em pixels, está mirando?). Dentro da zona morta = toque simples.
-function AimMath.stickVector(pressPosition: Vector2, currentPosition: Vector2, maxRadius: number, deadZone: number): (Vector2, boolean)
+function AimMath.stickVector(
+	pressPosition: Vector2,
+	currentPosition: Vector2,
+	maxRadius: number,
+	deadZone: number
+): (Vector2, boolean)
 	local offset = currentPosition - pressPosition
 	local length = offset.Magnitude
 	local aiming = length >= deadZone and length > 0

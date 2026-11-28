@@ -13,7 +13,7 @@ return function(t: any)
 
 	local function each(check: (id: string, def: any) -> ())
 		for id, def in Techniques do
-			local ok, err = pcall(check, id, def)
+			local ok, err = pcall(check :: (string, any) -> any, id, def)
 			if not ok then
 				error(`{id}: {err}`)
 			end

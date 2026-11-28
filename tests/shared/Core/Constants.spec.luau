@@ -64,4 +64,9 @@ return function(t: any)
 	t.test("MAX_LEVEL is 100", function()
 		expect.equal(Constants.MAX_LEVEL, 100)
 	end)
+
+	-- O raio de replicação visual cobre com folga tudo que a câmera mostra (zoom máximo ~100 studs).
+	t.test("VFX replication radius comfortably covers the camera view", function()
+		expect.truthy(Constants.VFX_REPLICATION_RADIUS >= 150)
+	end)
 end

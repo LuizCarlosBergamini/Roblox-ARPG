@@ -6,6 +6,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
@@ -19,10 +20,10 @@ local MovementController = {
 		FlashTime = { default = 0.3, min = 0 },
 		TextTime = { default = 0.8, min = 0 },
 		StringKey = { default = "movement.perfectDodge" },
-	}) :: Attributes.Spec,
+	} :: Attributes.Spec),
 }
 
-local ctx: any
+local ctx: Lifecycle.Context
 local localState = DodgeRules.newState()
 local feedbackTemplate: Instance
 
@@ -76,7 +77,7 @@ local function tryDodge()
 	end
 	local direction = DodgeRules.resolveDirection(humanoid.MoveDirection, root.CFrame.LookVector)
 	DodgeRules.start(localState, now)
-	ctx.net.fireServer("Dodge", { direction = direction } :: Remotes.DodgePayload)
+	ctx.net.fireServer(Remotes.events.Dodge, { direction = direction })
 	performRoll(humanoid, root, direction)
 end
 
@@ -119,7 +120,7 @@ end
 
 function MovementController:init(context)
 	ctx = context
-	ctx.net.onClient("PerfectDodge", function(_payload: Remotes.PerfectDodgePayload)
+	ctx.net.onClient(Remotes.events.PerfectDodge, function(_payload: Remotes.PerfectDodgePayload)
 		showPerfectDodge()
 	end)
 end

@@ -11,14 +11,14 @@ local RateLimiter = require(script.Parent.Core.RateLimiter)
 
 Net.initServer({
 	validate = Validate.check,
-	rateLimiter = RateLimiter.new(),
+	-- Net é compartilhado e não conhece o tipo do servidor; o formato é checado por Net.spec.
+	rateLimiter = RateLimiter.new() :: any,
 })
 
 if RunService:IsStudio() then
 	local tests = ServerStorage:FindFirstChild("Tests")
-	local runner = tests and tests:FindFirstChild("TestRunner")
-	if runner then
-		require(runner :: ModuleScript).run()
+	if tests and tests:FindFirstChild("TestRunner") then
+		require(ServerStorage.Tests.TestRunner).run()
 	end
 end
 

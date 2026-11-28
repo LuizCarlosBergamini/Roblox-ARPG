@@ -23,11 +23,12 @@ local Spawner = {
 	SPEC = table.freeze({
 		MonsterId = { default = "Grunt", oneOf = monsterIds },
 		RespawnDelay = { default = 5, min = 0 },
-	}) :: Attributes.Spec,
+	} :: Attributes.Spec),
 }
 
 local getModule: (name: string) -> any
-local monsterService: any
+type MonsterService = typeof(require(script.Parent.MonsterService))
+local monsterService: MonsterService
 local occupant: { [BasePart]: Model } = {}
 
 local function spawnAt(point: BasePart)
@@ -35,7 +36,7 @@ local function spawnAt(point: BasePart)
 		return
 	end
 	local values = Attributes.read(point, Spawner.SPEC)
-	local model = monsterService:spawn(values.MonsterId, point.CFrame + Vector3.new(0, 3, 0))
+	local model = monsterService.spawn(values.MonsterId, point.CFrame + Vector3.new(0, 3, 0))
 	if model then
 		occupant[point] = model
 	end

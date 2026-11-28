@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
+local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
@@ -29,7 +30,7 @@ local TouchAimController = {
 	STICK_SPEC = table.freeze({
 		MaxRadius = { default = 70, min = 1 },
 		DeadZone = { default = 12, min = 0 },
-	}) :: Attributes.Spec,
+	} :: Attributes.Spec),
 }
 
 type Aim = {
@@ -41,9 +42,11 @@ type Aim = {
 	indicatorTransparency: number, -- a do template (designer escolhe no Studio)
 }
 
-local ctx: any
-local input: any
-local techniques: any
+local ctx: Lifecycle.Context
+type InputController = typeof(require(script.Parent.InputController))
+type TechniqueController = typeof(require(script.Parent.Parent.Techniques.TechniqueController))
+local input: InputController
+local techniques: TechniqueController
 local gui: ScreenGui
 local stick: GuiObject?
 local knob: GuiObject?
@@ -238,7 +241,7 @@ function TouchAimController:start()
 	refreshLabels()
 	techniques.changed:connect(refreshLabels)
 
-	UserInputService.InputChanged:Connect(function(inputObject)
+	UserInputService.InputChanged:Connect(function(inputObject: InputObject)
 		local aim = active
 		if not aim then
 			return
@@ -250,9 +253,16 @@ function TouchAimController:start()
 			onMove(Vector2.new(inputObject.Position.X, inputObject.Position.Y))
 		end
 	end)
-	UserInputService.InputEnded:Connect(function(inputObject)
+	UserInputService.InputEnded:Connect(function(inputObject: InputObject)
 		local aim = active
-		if aim and (inputObject == aim.input or inputObject.UserInputType == aim.input.UserInputType and aim.input.UserInputType == Enum.UserInputType.MouseButton1) then
+		if
+			aim
+			and (
+				inputObject == aim.input
+				or inputObject.UserInputType == aim.input.UserInputType
+					and aim.input.UserInputType == Enum.UserInputType.MouseButton1
+			)
+		then
 			finish(false)
 		end
 	end)

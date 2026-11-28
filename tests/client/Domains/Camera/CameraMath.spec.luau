@@ -1,7 +1,7 @@
 --!strict
 -- Contas da câmera isométrica: zoom limitado e ângulos corretos.
 local StarterPlayer = game:GetService("StarterPlayer")
-local CameraFolder = (StarterPlayer :: any).StarterPlayerScripts.Client.Domains.Camera
+local CameraFolder = StarterPlayer.StarterPlayerScripts.Client.Domains.Camera
 local CameraMath = require(CameraFolder.CameraMath)
 
 local CFG = {

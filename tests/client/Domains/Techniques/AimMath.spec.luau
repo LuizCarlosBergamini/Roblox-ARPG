@@ -1,7 +1,7 @@
 --!strict
 -- Contas de mira: cursor no chão, auto-mira, joystick de mira do mobile.
 local StarterPlayer = game:GetService("StarterPlayer")
-local AimMath = require((StarterPlayer :: any).StarterPlayerScripts.Client.Domains.Techniques.AimMath)
+local AimMath = require(StarterPlayer.StarterPlayerScripts.Client.Domains.Techniques.AimMath)
 
 return function(t: any)
 	local expect = t.expect
@@ -46,7 +46,11 @@ return function(t: any)
 	t.describe("nearestInRange", function()
 		-- Escolhe o mais próximo dentro do alcance (borda incluída).
 		t.test("picks the closest within range, edge included", function()
-			local index, position = AimMath.nearestInRange(Vector3.zero, { Vector3.new(8, 0, 0), Vector3.new(0, 0, 5), Vector3.new(2, 0, 0) }, 10)
+			local index, position = AimMath.nearestInRange(
+				Vector3.zero,
+				{ Vector3.new(8, 0, 0), Vector3.new(0, 0, 5), Vector3.new(2, 0, 0) },
+				10
+			)
 			expect.equal(index, 3)
 			expect.near((position :: Vector3).X, 2)
 			expect.equal(AimMath.nearestInRange(Vector3.zero, { Vector3.new(10, 0, 0) }, 10), 1)

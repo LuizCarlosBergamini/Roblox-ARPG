@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local CameraConfig = require(script.Parent.CameraConfig)
 local CameraMath = require(script.Parent.CameraMath)
 
@@ -13,7 +14,7 @@ local CameraController = {
 	name = "CameraController",
 }
 
-local ctx: any
+local ctx: Lifecycle.Context
 local cfg: CameraConfig.CameraConfig
 local distance: number
 

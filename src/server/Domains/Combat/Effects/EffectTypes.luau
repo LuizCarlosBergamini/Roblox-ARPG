@@ -6,9 +6,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ModifierStack = require(ReplicatedStorage.Shared.Domains.Combat.ModifierStack)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
+local CombatService = require(script.Parent.Parent.CombatService)
 
 export type CastContext = {
-	caster: any, -- CombatService.Combatant (any para evitar require circular)
+	caster: CombatService.Combatant,
 	def: TechniqueTypes.TechniqueDef,
 	instance: TechniqueTypes.TechniqueInstance,
 	origin: Vector3,

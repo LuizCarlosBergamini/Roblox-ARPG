@@ -5,6 +5,9 @@ private = true
 [target]
 environment = "roblox"
 
+[engines]
+lune = "^0.10.0"
+
 [indices]
 default = "https://github.com/pesde-pkg/index"
 
@@ -15,5 +18,9 @@ default = "https://github.com/UpliftGames/wally-index"
 scripts_rojo = { name = "pesde/scripts_rojo", version = "^0.2.0", target = "lune" }
 
 [scripts]
-roblox_sync_config_generator = ".pesde/scripts_rojo/roblox_sync_config_generator.luau"
-sourcemap_generator = ".pesde/scripts_rojo/sourcemap_generator.luau"
+roblox_sync_config_generator = { runtime = "lune", path = ".pesde/scripts_rojo/roblox_sync_config_generator.luau" }
+sourcemap_generator = { runtime = "lune", path = ".pesde/scripts_rojo/sourcemap_generator.luau" }
+
+[dependencies]
+trove = { wally = "sleitnick/trove", version = "^1.8.0" }
+profilestore = { wally = "lm-loleris/profilestore", version = "^1.0.3" }

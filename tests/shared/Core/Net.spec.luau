@@ -83,4 +83,29 @@ return function(t: any)
 			Net.makeServerHandler("Test", { direction = "ToServer", reliable = true } :: any, guard, function() end)
 		end, "schema")
 	end)
+
+	t.describe("selectNear", function()
+		-- Dentro do raio (inclusive a borda) entra; fora, não.
+		t.test("keeps keys within the radius, edge included", function()
+			local positions = {
+				a = Vector3.new(0, 0, 0),
+				b = Vector3.new(10, 0, 0),
+				c = Vector3.new(10.01, 0, 0),
+			}
+			local selected = Net.selectNear(positions, Vector3.zero, 10)
+			table.sort(selected)
+			expect.deepEqual(selected, { "a", "b" })
+		end)
+
+		-- Distância é 3D (altura conta) e lista vazia devolve vazio.
+		t.test("uses 3D distance and handles empty input", function()
+			expect.deepEqual(Net.selectNear({ a = Vector3.new(0, 20, 0) }, Vector3.zero, 10), {})
+			expect.deepEqual(Net.selectNear({}, Vector3.zero, 10), {})
+		end)
+
+		-- Raio zero só pega quem está exatamente no centro.
+		t.test("radius zero only keeps the exact center", function()
+			expect.deepEqual(Net.selectNear({ a = Vector3.zero, b = Vector3.new(0.1, 0, 0) }, Vector3.zero, 0), { "a" })
+		end)
+	end)
 end

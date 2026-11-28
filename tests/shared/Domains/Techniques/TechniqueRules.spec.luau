@@ -114,7 +114,7 @@ return function(t: any)
 		-- Modifiers mudam o efeito (é assim que suportes vão agir).
 		t.test("Flat and More modifiers change the effect value", function()
 			local stack = ModifierStack.new({
-				{ stat = "ProjectileCount", kind = "Flat", value = 2, source = "test" },
+				{ stat = "ProjectileCount", kind = "Flat", value = 2, source = "test" } :: any,
 				{ stat = "AreaOfEffect", kind = "More", value = 0.5, source = "test" },
 			})
 			expect.equal(TechniqueRules.effectStat(stack, { "Projectile" }, "ProjectileCount", 1), 3)

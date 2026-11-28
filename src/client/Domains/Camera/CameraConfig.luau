@@ -28,7 +28,7 @@ CameraConfig.SPEC = table.freeze({
 	MaxDistance = { default = 100, min = 1 },
 	ZoomStep = { default = 5, min = 0 },
 	FieldOfView = { default = 30, min = 1, max = 120 },
-}) :: Attributes.Spec
+} :: Attributes.Spec)
 
 -- Pura: Attributes crus → config válida + problemas encontrados.
 function CameraConfig.fromAttributes(raw: { [string]: any }): (CameraConfig, { string })
