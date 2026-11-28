@@ -2,3 +2,9 @@
 *.rbxlx
 *.rbxl.lock
 sourcemap.json
+
+# pesde (gerados por `pesde install`; o pesde.lock É versionado)
+.pesde/
+roblox_packages/
+luau_packages/
+lune_packages/

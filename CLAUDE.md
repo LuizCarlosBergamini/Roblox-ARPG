@@ -97,12 +97,16 @@ Se, ao implementar algo do MVP, a forma mais rápida bloquear uma linha dessa ta
 ## 5. Stack e comandos
 
 - **Rojo** (arquivos ↔ Studio), **Rokit** (versões das ferramentas), **Luau `--!strict`**.
-- **Sem framework.** Não use frameworks de jogo de terceiros. A arquitetura é própria: bootstrap único, módulos com ciclo de vida `init`/`start` e um módulo `Net` próprio (seções 6 a 8).
-- **Sem dependências externas no MVP.** Wally só entra se um pacote for realmente necessário; pergunte antes de adicionar qualquer dependência.
+- **Frameworks e bibliotecas de terceiros são permitidos, gerenciados pelo [pesde](https://pesde.dev)** (`pesde.toml`, versão fixada no `rokit.toml`). Pacotes do registro do pesde e do índice do Wally (`pesde add wally#autor/pacote`) são instalados em `roblox_packages/` → `ReplicatedStorage.Packages`. Nunca copie código de pacote para dentro de `src/`.
+  - **Pergunte antes de adicionar** um pacote novo: diga o que ele resolve, a alternativa sem ele e o impacto na arquitetura.
+  - A base atual (bootstrap único, módulos `init`/`start`, `Net` próprio — seções 6 a 8) continua valendo até o usuário decidir trocar; um framework que substitua essas peças é uma mudança de arquitetura e precisa de plano aprovado.
+  - Pacotes entram pelas fronteiras certas (§6): o que é lógica pura continua testável em `shared/Domains`; não espalhe chamadas de biblioteca pela lógica de jogo sem necessidade.
 - **ProfileStore** para persistência: o arquivo é copiado para `src/server/Vendor/ProfileStore.luau` (código de terceiros, não editar).
 
 ```bash
-rokit install              # instala o rojo na versão do rokit.toml
+rokit install              # instala rojo e pesde nas versões do rokit.toml
+pesde install              # instala os pacotes do pesde.toml (gera roblox_packages/, .pesde/; pesde.lock é versionado)
+pesde add <escopo/pacote>  # adiciona pacote do registro do pesde (wally#autor/pacote para o Wally)
 rojo serve                 # sincroniza com o Studio (plugin Rojo → Connect)
 rojo build -o build.rbxl   # gera um place local
 ```
@@ -176,6 +180,7 @@ src/
       HUD/           HUDController.luau, UI/
       Audio/         AudioController.luau
   character/Health.server.luau     # -> StarterCharacterScripts.Health (vazio: desliga a regen padrão do Roblox)
+roblox_packages/                   # -> ReplicatedStorage.Packages; gerado por `pesde install` (não versionado, não editar)
 tests/                             # -> ServerStorage.Tests; specs de toda regra importante (seção 9, regra 11)
   TestRunner.luau                  # roda todos os *.spec no Play (só no Studio)
   shared/ server/ client/          # espelham src/ (ex.: tests/shared/Domains/Combat/DamageCalculator.spec.luau)
@@ -286,7 +291,7 @@ Código em **inglês**; textos para o jogador em **português**, em tabelas de s
 - Mudanças pequenas e testáveis; uma feature por vez seguindo o plano abaixo.
 - Toda regra importante nova ou alterada ganha teste unitário em `tests/` na mesma mudança (seção 9, regra 11). Ao apresentar um plano, liste os testes que serão escritos.
 - Não edite `src/server/Vendor/`.
-- Não adicione frameworks nem dependências sem perguntar.
+- Frameworks e bibliotecas entram só pelo pesde e só depois de perguntar (§5).
 - Decisão de design em aberto no GDD: pergunte em vez de inventar.
 
 ## 14. Plano de 2 semanas (MVP)

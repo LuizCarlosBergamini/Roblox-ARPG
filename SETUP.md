@@ -1,7 +1,7 @@
 # SETUP.md — Configurando o ambiente (Rojo + arquitetura própria + Claude Code)
 
 Passo a passo para sair do zero até ter o projeto sincronizando com o Roblox Studio e pronto para o Claude Code.
-O projeto **não usa framework de jogo** e **não tem dependências externas** no MVP, além do ProfileStore copiado para dentro do repositório.
+Pacotes de terceiros (frameworks e bibliotecas) são gerenciados pelo **pesde** (instalado pelo Rokit): depois de `rokit install`, rode `pesde install` para baixar o que está no `pesde.toml`. O ProfileStore continua copiado para dentro do repositório.
 Versão de referência (doc oficial do Roblox): Rojo 7.6.1.
 
 ---
