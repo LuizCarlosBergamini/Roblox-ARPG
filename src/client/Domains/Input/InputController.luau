@@ -1,0 +1,145 @@
+--!strict
+-- Traduz teclado, mouse, toque e gamepad em ações do jogo. Outros controladores
+-- escutam `action` e nunca leem input cru, para que trocar controles seja só aqui.
+-- Os botões de toque são UI do Studio (StarterGui.MobileControls); aqui só ligamos os eventos.
+local ContextActionService = game:GetService("ContextActionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local Signal = require(ReplicatedStorage.Shared.Core.Signal)
+local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
+
+export type ActionName = "Dodge" | "Zoom" | "Technique"
+
+-- Botões simples (toque = ação) de StarterGui.MobileControls. Os botões de técnica
+-- (Tech1..Tech5) têm mira por arrasto e ficam no TouchAimController.
+local TOUCH_BUTTONS: { [string]: ActionName } = {
+	DodgeButton = "Dodge",
+}
+
+-- Teclas da barra de técnicas (slot = índice). Mudar controles = mudar só aqui.
+local TECHNIQUE_KEYS: { Enum.KeyCode } = {
+	Enum.KeyCode.Q,
+	Enum.KeyCode.E,
+	Enum.KeyCode.R,
+	Enum.KeyCode.F,
+	Enum.KeyCode.T,
+}
+local TECHNIQUE_GAMEPAD: { Enum.KeyCode } = {
+	Enum.KeyCode.ButtonX,
+	Enum.KeyCode.ButtonY,
+	Enum.KeyCode.ButtonR1,
+	Enum.KeyCode.ButtonL1,
+	Enum.KeyCode.ButtonR2,
+}
+
+local InputController = {
+	name = "InputController",
+	TOUCH_BUTTONS = TOUCH_BUTTONS,
+	TECHNIQUE_KEYS = TECHNIQUE_KEYS,
+	-- (action, value, direction?):
+	--   Dodge → 1; Zoom → +1 aproxima, −1 afasta;
+	--   Technique → slot (1..5); direction só quando o jogador mirou (arrasto no mobile);
+	--   fromTouch = veio de um botão de toque (sem direção → auto-mira no inimigo mais próximo).
+	action = Signal.new() :: Signal.Signal<ActionName, number, Vector3?, boolean?>,
+}
+
+-- Último tipo de input relevante: decide como mirar (cursor, auto-mira no toque, frente no gamepad).
+export type InputMode = "MouseKeyboard" | "Touch" | "Gamepad"
+
+function InputController.getMode(): InputMode
+	local last = UserInputService:GetLastInputType()
+	if string.find(last.Name, "Gamepad") then
+		return "Gamepad"
+	elseif last == Enum.UserInputType.Keyboard then
+		return "MouseKeyboard"
+	elseif UserInputService.TouchEnabled then
+		-- Aparelho de toque (inclui o Device Emulator, onde o mouse faz papel de dedo):
+		-- é sessão mobile até o jogador usar teclado ou gamepad.
+		return "Touch"
+	end
+	return "MouseKeyboard"
+end
+
+local function onTechniqueAction(_name: string, state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
+	if state == Enum.UserInputState.Begin then
+		local slot = table.find(TECHNIQUE_KEYS, input.KeyCode) or table.find(TECHNIQUE_GAMEPAD, input.KeyCode)
+		if slot then
+			InputController.action:fire("Technique", slot, nil, false)
+		end
+	end
+	return Enum.ContextActionResult.Sink
+end
+
+local function onDodgeAction(_name: string, state: Enum.UserInputState, _input: InputObject): Enum.ContextActionResult
+	if state == Enum.UserInputState.Begin then
+		InputController.action:fire("Dodge", 1, nil, false)
+	end
+	-- Sink: impede que o Espaço também acione o pulo padrão.
+	return Enum.ContextActionResult.Sink
+end
+
+local function bindTouchControls()
+	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+	local gui = playerGui:WaitForChild("MobileControls", 10)
+	if not gui or not gui:IsA("ScreenGui") then
+		warn("[InputController] StarterGui.MobileControls não encontrado; sem controles de toque")
+		return
+	end
+	-- Só aparece em aparelhos de toque (o Device Emulator do Studio conta como toque).
+	gui.Enabled = UserInputService.TouchEnabled
+
+	for buttonName, actionName in TOUCH_BUTTONS do
+		local button = gui:FindFirstChild(buttonName, true)
+		if button and button:IsA("GuiButton") then
+			local stringKey = button:GetAttribute("StringKey")
+			if type(stringKey) == "string" and button:IsA("TextButton") then
+				button.Text = Strings.get(stringKey)
+			end
+			button.Activated:Connect(function()
+				InputController.action:fire(actionName, 1, nil, false)
+			end)
+		else
+			warn(`[InputController] botão {buttonName} não encontrado em MobileControls`)
+		end
+	end
+end
+
+function InputController:init(_ctx)
+	-- Nada a preparar: o Signal já existe para quem quiser se conectar no start.
+end
+
+function InputController:start()
+	ContextActionService:BindActionAtPriority(
+		"Dodge",
+		onDodgeAction,
+		false, -- botão de toque vem do Studio (MobileControls), não do ContextActionService
+		Enum.ContextActionPriority.High.Value,
+		Enum.KeyCode.Space,
+		Enum.KeyCode.LeftShift,
+		Enum.KeyCode.ButtonB
+	)
+
+	local techniqueInputs: { Enum.KeyCode } = table.clone(TECHNIQUE_KEYS)
+	for _, keyCode in TECHNIQUE_GAMEPAD do
+		table.insert(techniqueInputs, keyCode)
+	end
+	ContextActionService:BindActionAtPriority(
+		"Technique",
+		onTechniqueAction,
+		false, -- botões de toque vêm do Studio (MobileControls.Tech1..5)
+		Enum.ContextActionPriority.High.Value,
+		table.unpack(techniqueInputs)
+	)
+
+	UserInputService.InputChanged:Connect(function(input, gameProcessed)
+		if not gameProcessed and input.UserInputType == Enum.UserInputType.MouseWheel then
+			InputController.action:fire("Zoom", input.Position.Z, nil, false)
+		end
+	end)
+
+	task.spawn(bindTouchControls)
+end
+
+return InputController

@@ -1,0 +1,113 @@
+--!strict
+-- Regras do rolamento e da esquiva perfeita (janela no início do rolamento).
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local DodgeRules = require(ReplicatedStorage.Shared.Domains.Movement.DodgeRules)
+
+-- Config fixa do teste: independe do balanceamento em Data/.
+local CFG = { duration = 0.4, distance = 14, cooldown = 0.75, perfectWindow = 0.2, latencyGrace = 0.1 }
+
+return function(t: any)
+	local expect = t.expect
+
+	local function rolledAt(time: number): DodgeRules.DodgeState
+		local state = DodgeRules.newState()
+		DodgeRules.start(state, time)
+		return state
+	end
+
+	t.describe("cooldown", function()
+		-- O primeiro rolamento é sempre permitido.
+		t.test("the first roll is allowed", function()
+			expect.truthy(DodgeRules.canStart(DodgeRules.newState(), 0, CFG))
+		end)
+
+		-- Durante a recarga, recusado; exatamente no fim, permitido.
+		t.test("rejected during cooldown, allowed exactly when it ends", function()
+			local state = rolledAt(10)
+			expect.falsy(DodgeRules.canStart(state, 10.74, CFG))
+			expect.truthy(DodgeRules.canStart(state, 10.75, CFG))
+		end)
+	end)
+
+	t.describe("isRolling", function()
+		-- Rola durante [início, início + duration).
+		t.test("covers exactly the duration", function()
+			local state = rolledAt(10)
+			expect.falsy(DodgeRules.isRolling(state, 9.99, CFG))
+			expect.truthy(DodgeRules.isRolling(state, 10, CFG))
+			expect.truthy(DodgeRules.isRolling(state, 10.39, CFG))
+			expect.falsy(DodgeRules.isRolling(state, 10.4, CFG))
+		end)
+
+		-- Sem rolamento, nunca está rolando.
+		t.test("is false when never rolled", function()
+			expect.falsy(DodgeRules.isRolling(DodgeRules.newState(), 0, CFG))
+		end)
+	end)
+
+	t.describe("resolveHit", function()
+		-- Golpe dentro da janela (bordas incluídas) é esquiva perfeita.
+		t.test("PerfectDodge inside the window, edges included", function()
+			local state = rolledAt(10)
+			expect.equal(DodgeRules.resolveHit(state, 10, CFG), "PerfectDodge")
+			expect.equal(DodgeRules.resolveHit(state, 10.1, CFG), "PerfectDodge")
+			expect.equal(DodgeRules.resolveHit(state, 10.2, CFG), "PerfectDodge")
+		end)
+
+		-- Depois da janela, mesmo ainda rolando, o golpe acerta.
+		t.test("Hit after the window even while still rolling", function()
+			local state = rolledAt(10)
+			expect.truthy(DodgeRules.isRolling(state, 10.25, CFG))
+			expect.equal(DodgeRules.resolveHit(state, 10.25, CFG), "Hit")
+		end)
+
+		-- Golpe antes do rolamento começar acerta.
+		t.test("Hit before the roll starts", function()
+			expect.equal(DodgeRules.resolveHit(rolledAt(10), 9.95, CFG), "Hit")
+		end)
+
+		-- A folga de latência estende a janela no servidor.
+		t.test("grace extends the window", function()
+			local state = rolledAt(10)
+			expect.equal(DodgeRules.resolveHit(state, 10.28, CFG), "Hit")
+			expect.equal(DodgeRules.resolveHit(state, 10.28, CFG, CFG.latencyGrace), "PerfectDodge")
+			expect.equal(DodgeRules.resolveHit(state, 10.31, CFG, CFG.latencyGrace), "Hit")
+		end)
+
+		-- Quem nunca rolou leva o golpe.
+		t.test("Hit when never rolled", function()
+			expect.equal(DodgeRules.resolveHit(DodgeRules.newState(), 0, CFG, CFG.latencyGrace), "Hit")
+		end)
+	end)
+
+	t.describe("resolveDirection", function()
+		-- Usa a direção do movimento, achatada no plano e normalizada.
+		t.test("uses the movement direction, flattened and normalized", function()
+			local direction = DodgeRules.resolveDirection(Vector3.new(3, 5, 4), Vector3.new(1, 0, 0))
+			expect.near(direction.X, 0.6)
+			expect.near(direction.Y, 0)
+			expect.near(direction.Z, 0.8)
+		end)
+
+		-- Parado: usa para onde o personagem olha.
+		t.test("falls back to the look direction when not moving", function()
+			local direction = DodgeRules.resolveDirection(Vector3.zero, Vector3.new(0, 0.5, -2))
+			expect.near(direction.X, 0)
+			expect.near(direction.Y, 0)
+			expect.near(direction.Z, -1)
+		end)
+
+		-- Ruído de analógico abaixo do limite conta como parado.
+		t.test("treats tiny movement as standing still", function()
+			local direction = DodgeRules.resolveDirection(Vector3.new(0.001, 0, 0), Vector3.new(0, 0, 1))
+			expect.near(direction.Z, 1)
+		end)
+
+		-- Sem nenhuma direção útil, devolve um vetor unitário padrão (nunca NaN).
+		t.test("returns a unit default when both vectors are zero", function()
+			local direction = DodgeRules.resolveDirection(Vector3.zero, Vector3.new(0, 1, 0))
+			expect.near(direction.Magnitude, 1)
+			expect.near(direction.Y, 0)
+		end)
+	end)
+end

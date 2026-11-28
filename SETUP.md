@@ -249,10 +249,15 @@ Tudo que você salvar no VS Code aparece no Studio automaticamente.
 
 ## 9. Libere o DataStore para testes no Studio
 
-1. Publique o place (**File → Publish to Roblox**).
-2. **Home → Game Settings → Security** → ative **Enable Studio Access to API Services**.
+1. Publique o place (**File → Publish to Roblox**) — a opção só vale para experiências publicadas.
+2. Abra **File → Experience Settings** (nas versões antigas do Studio era **Home → Game Settings**).
+3. Na aba **Security**, ative **Enable Studio Access to API Services** e clique em **Save**.
 
 Sem isso, o save/load não funciona dentro do Studio.
+
+Observações:
+- Só o dono da experiência consegue alterar essa opção; publique com a sua própria conta.
+- Renomear o place raiz pode desligar a opção; se o save parar de funcionar, confira de novo.
 
 ---
 

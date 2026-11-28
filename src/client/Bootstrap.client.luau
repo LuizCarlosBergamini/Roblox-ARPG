@@ -1,9 +1,22 @@
 --!strict
+-- Único LocalScript do cliente. Ordem: rede → controladores.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
+local Net = require(ReplicatedStorage.Shared.Core.Net.Net)
+
+Net.initClient()
+
+local Domains = script.Parent.Domains
 
 Lifecycle.run({
-	-- controladores entram aqui, em ordem
-})
+	Domains.Input.InputController,
+	Domains.Camera.CameraController,
+	Domains.Movement.MovementController,
+	Domains.Techniques.TechniqueController,
+	Domains.Input.TouchAimController,
+	Domains.Combat.CombatFeedbackController,
+	Domains.HUD.HUDController,
+}, { net = Net })
 
 print("[Client] pronto")
