@@ -107,20 +107,37 @@ local function flash(model: Model)
 	end)
 end
 
+-- Com StreamingEnabled, partes do modelo (ex.: a Head com a HealthBar) podem chegar depois da tag
+-- ou sair e voltar como instâncias novas. Por isso a barra é (re)encontrada sempre que um "Fill"
+-- aparece dentro do modelo, em vez de procurar uma única vez.
 local function bindHealthBar(model: Instance)
-	local bar = model:FindFirstChild("HealthBar", true)
-	local fill = bar and bar:FindFirstChild("Fill", true)
-	if not fill or not fill:IsA("GuiObject") then
-		return
-	end
+	local fill: GuiObject? = nil
+
 	local function update()
+		local current = fill
+		if not current or not current:IsDescendantOf(model) then
+			return
+		end
 		local health = model:GetAttribute("Health")
 		local maxHealth = model:GetAttribute("MaxHealth")
 		if type(health) == "number" and type(maxHealth) == "number" then
-			fill.Size = UDim2.fromScale(CombatRules.healthFraction(health, maxHealth), fill.Size.Y.Scale)
+			current.Size = UDim2.fromScale(CombatRules.healthFraction(health, maxHealth), current.Size.Y.Scale)
 		end
 	end
-	update()
+
+	local function tryAdopt(candidate: Instance)
+		if candidate.Name == "Fill" and candidate:IsA("GuiObject") and candidate:FindFirstAncestor("HealthBar") then
+			fill = candidate
+			update()
+		end
+	end
+
+	local bar = model:FindFirstChild("HealthBar", true)
+	local existing = bar and bar:FindFirstChild("Fill", true)
+	if existing then
+		tryAdopt(existing)
+	end
+	model.DescendantAdded:Connect(tryAdopt)
 	model:GetAttributeChangedSignal("Health"):Connect(update)
 	model:GetAttributeChangedSignal("MaxHealth"):Connect(update)
 end

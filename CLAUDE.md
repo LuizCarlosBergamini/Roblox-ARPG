@@ -303,6 +303,8 @@ Código em **inglês**; textos para o jogador em **português**, em tabelas de s
 
 Itens P1 entram no lugar de polimento só se o P0 do bloco estiver pronto.
 
+**Nota para os dias 7–8 (muitos inimigos no mapa):** antes de adicionar mais tipos e ondas de inimigos, pesquisar a fundo uma forma de manter muitos inimigos no mapa ao mesmo tempo sem pesar no servidor nem no cliente. Ideia inicial: só carregar/simular de verdade os inimigos perto da tela do jogador, deixando os de fora "dormindo" (sem modelo completo, sem IA cara). Pontos a investigar: StreamingEnabled + `ModelStreamingMode` (Atomic/Persistent), IA em níveis de detalhe (LOD) por distância, rigs mais leves que o R15 completo (hoje o Grunt tem ~280 instâncias) e pooling de modelos. Decidir com o usuário depois da pesquisa.
+
 ## 15. Em aberto (use placeholders)
 
 - Nome do jogo, do mundo e da energia → `Energy` + strings placeholder.

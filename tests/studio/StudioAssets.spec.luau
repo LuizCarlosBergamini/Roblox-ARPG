@@ -119,6 +119,11 @@ return function(t: any)
 			expectChild(model, "HumanoidRootPart", "BasePart")
 			local bar = expectChild(model, "HealthBar", "BillboardGui")
 			expectChild(bar, "Fill", "GuiObject")
+			-- Bug: com StreamingEnabled e modo Default, o monstro chegava em pedaços e a barra
+			-- não era ligada. Atomic faz o modelo chegar inteiro no cliente.
+			if model.ModelStreamingMode ~= Enum.ModelStreamingMode.Atomic then
+				error(`ServerStorage.Assets.Monsters.{def.templateName} precisa de ModelStreamingMode = Atomic`)
+			end
 		end
 	end)
 
