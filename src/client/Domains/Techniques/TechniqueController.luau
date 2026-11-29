@@ -51,6 +51,8 @@ local TechniqueController = {
 	loadout = {} :: TechniqueTypes.Loadout,
 	ownedSupports = {} :: { string },
 	cooldowns = TechniqueRules.newCooldowns(),
+	-- slot → recarga efetiva do último uso (a HUD desenha a fração em cima dela)
+	cooldownDurations = {} :: { [number]: number },
 	energy = 0,
 	maxEnergy = 0,
 	charging = nil :: Charging?,
@@ -195,6 +197,7 @@ local function predictUse(slot: number)
 	end
 	local cooldown = TechniqueRules.effectiveCooldown(resolved.def, resolved.stack, resolved.tags)
 	TechniqueRules.commitUse(TechniqueController.cooldowns, slot, os.clock(), cooldown)
+	TechniqueController.cooldownDurations[slot] = cooldown
 	local cost = TechniqueRules.energyCost(resolved.def, resolved.costMultiplier)
 	TechniqueController.energy = math.max(0, TechniqueController.energy - cost)
 	TechniqueController.changed:fire()
@@ -296,6 +299,7 @@ function TechniqueController:init(context)
 
 	net.onClient(Remotes.events.TechniqueRejected, function(payload: Remotes.TechniqueRejectedPayload)
 		TechniqueController.cooldowns[payload.slot] = nil
+		TechniqueController.cooldownDurations[payload.slot] = nil
 		local charging = TechniqueController.charging
 		if charging and charging.slot == payload.slot then
 			TechniqueController.charging = nil

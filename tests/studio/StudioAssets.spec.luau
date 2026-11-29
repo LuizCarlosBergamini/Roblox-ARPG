@@ -267,23 +267,31 @@ return function(t: any)
 		expectNoProblems(stick, TouchAimController.STICK_SPEC)
 	end)
 
-	-- Todo slot do PC e todo botão de técnica do toque tem custo, véu de desabilitado,
-	-- brilho de clique e aviso; a config dos tempos existe e é válida.
-	t.test("technique slots and touch buttons have the energy cost widgets", function()
+	-- Todo slot do PC e todo botão de técnica do toque tem custo, véu de desabilitado, brilho
+	-- de clique e véu/número de recarga (com FillMode válido); o aviso fica em cada slot do PC
+	-- e, no toque, num só label acima dos botões; a config dos tempos existe e é válida.
+	-- Bug: no toque não havia recarga, e o aviso de cada botão ficava sob o polegar e sob os
+	-- botões vizinhos.
+	t.test("technique slots and touch buttons have the technique widgets", function()
 		local function expectParts(root: Instance)
-			for partName, className in HUDController.COST_WIDGET_PARTS do
+			for partName, className in HUDController.TECHNIQUE_WIDGET_PARTS do
 				expectChild(root, partName, className)
 			end
+			expectNoProblems(expectChild(root, "Cooldown", "GuiObject"), HUDController.COOLDOWN_SPEC)
 		end
 		local hud = StarterGui:FindFirstChild("HUD") :: Instance
 		local techniqueBar = expectChild(hud, "TechniqueBar", "GuiObject")
 		for _, slotName in HUDController.SLOT_NAMES do
-			expectParts(expectChild(techniqueBar, slotName, "GuiObject"))
+			local slot = expectChild(techniqueBar, slotName, "GuiObject")
+			expectParts(slot)
+			expectChild(slot, HUDController.SLOT_MESSAGE, "TextLabel")
 		end
 		local mobile = StarterGui:FindFirstChild("MobileControls") :: Instance
 		for buttonName in TouchAimController.TECH_BUTTONS do
 			expectParts(expectChild(mobile, buttonName, "GuiButton"))
 		end
+		local touchMessage = expectChild(mobile, HUDController.TOUCH_MESSAGE, "TextLabel")
+		expect.equal(touchMessage.Parent, mobile)
 		local config = find(ReplicatedStorage, { "Config", "TechniqueButtons" })
 		if not config then
 			error("falta ReplicatedStorage.Config.TechniqueButtons")

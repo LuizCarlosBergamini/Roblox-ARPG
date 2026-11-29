@@ -1,10 +1,14 @@
 --!strict
 -- Liga a tela StarterGui.HUD (feita no Studio, §16): barra de vida, barra de energia e
 -- a barra de técnicas (nome, tecla, recarga, custo). Layout e cores ficam no Studio; aqui só dados.
--- Custo/desabilitado/aviso de energia valem tanto para os slots do PC quanto para os
--- botões Tech1..5 do MobileControls.
--- No toque, a barra de técnicas some (os botões Tech1..5 do MobileControls fazem esse papel)
--- e cada elemento com o Attribute UDim2 "TouchPosition" vai para essa posição.
+-- Cada slot da barra tem DOIS widgets que ficam sempre em dia (só um aparece por vez):
+--   • PC: HUD.TechniqueBar.SlotN (quadrado, com nome e tecla);
+--   • toque: MobileControls.TechN (redondo; o mesmo botão que lança e mira, TouchAimController).
+-- Os dois têm as mesmas peças (TECHNIQUE_WIDGET_PARTS): custo, véu de desabilitado, brilho de
+-- clique e véu/número de recarga. O aviso ("Energia insuficiente!") do PC fica dentro do slot;
+-- no toque é um único MobileControls.TechniqueMessage acima dos botões, longe do polegar.
+-- No toque, a barra de técnicas some e cada elemento com o Attribute UDim2 "TouchPosition"
+-- vai para essa posição.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -19,24 +23,27 @@ local CombatRules = require(ReplicatedStorage.Shared.Domains.Combat.CombatRules)
 local TechniqueRules = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueRules)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
 local TouchAimController = require(script.Parent.Parent.Input.TouchAimController)
+local HudMath = require(script.Parent.HudMath)
 
 type Bar = { fill: GuiObject?, label: TextLabel? }
+-- Só o slot do PC tem nome e tecla escritos (o botão de toque mostra o nome no próprio texto).
 type Slot = {
 	frame: GuiObject,
 	nameLabel: TextLabel?,
 	keyLabel: TextLabel?,
-	cooldown: GuiObject?,
-	cooldownText: TextLabel?,
 }
--- Peças de custo/desabilitado/aviso, iguais no slot do PC (HUD.TechniqueBar.SlotN) e no
--- botão de toque (MobileControls.TechN). Todas feitas no Studio (§16).
-type CostWidget = {
+-- Peças de um widget de técnica, iguais no slot do PC e no botão de toque (feitas no Studio, §16).
+type Widget = {
 	root: GuiObject,
 	costLabel: TextLabel?,
 	disabledOverlay: GuiObject?,
 	pressHighlight: GuiObject?,
 	pressTransparency: number, -- a do Studio, para voltar a ela
-	message: TextLabel?,
+	cooldown: GuiObject?,
+	cooldownFull: UDim2, -- tamanho do véu no Studio = cheio
+	cooldownFill: HudMath.CooldownFill,
+	cooldownText: TextLabel?,
+	message: TextLabel?, -- no toque, o TechniqueMessage compartilhado pelos 5 botões
 	messageHome: UDim2?,
 	messageBackground: number, -- transparência do fundo no Studio
 	tweens: { Tween },
@@ -51,13 +58,21 @@ local HUDController = {
 		MessageDuration = { default = 1.2, min = 0.1, max = 5 },
 		MessageRise = { default = 14, min = 0, max = 200 },
 	} :: Attributes.Spec),
-	-- Peças que cada slot/botão de técnica precisa ter (StudioAssets.spec usa).
-	COST_WIDGET_PARTS = table.freeze({
+	-- Peças que cada slot do PC e cada botão de toque precisam ter (StudioAssets.spec usa).
+	TECHNIQUE_WIDGET_PARTS = table.freeze({
 		CostLabel = "TextLabel",
 		DisabledOverlay = "GuiObject",
 		PressHighlight = "GuiObject",
-		Message = "TextLabel",
+		Cooldown = "GuiObject",
+		CooldownText = "TextLabel",
 	} :: { [string]: string }),
+	-- Aviso de recusa: dentro de cada slot do PC; no toque, um só em MobileControls.
+	SLOT_MESSAGE = "Message",
+	TOUCH_MESSAGE = "TechniqueMessage",
+	-- Attributes do véu de recarga (Cooldown) de cada widget.
+	COOLDOWN_SPEC = table.freeze({
+		FillMode = { default = "Vertical", oneOf = HudMath.COOLDOWN_FILLS },
+	} :: Attributes.Spec),
 	SLOT_NAMES = (function()
 		local names = {}
 		for slot = 1, TechniqueTypes.BAR_SIZE do
@@ -77,7 +92,7 @@ local energyBar: Bar
 local slots: { [number]: Slot } = {}
 local techniqueBar: GuiObject?
 -- slot → widgets (o do PC e o do toque; só um aparece por vez, os dois ficam em dia)
-local costWidgets: { [number]: { CostWidget } } = {}
+local widgets: { [number]: { Widget } } = {}
 -- Elemento → (posição do PC, posição no toque) para alternar quando o tipo de input muda.
 local layouts: { [GuiObject]: { pc: UDim2, touch: UDim2 } } = {}
 
@@ -144,14 +159,23 @@ local function feedbackConfig(): { [string]: any }
 	return (Attributes.sanitize({}, HUDController.BUTTON_FEEDBACK_SPEC))
 end
 
-local function makeCostWidget(root: GuiObject): CostWidget
-	local press = guiObject(root, "PressHighlight")
-	local message = textLabel(root, "Message")
-	if press then
-		press.Visible = false
+local function hide(piece: GuiObject?)
+	if piece then
+		piece.Visible = false
 	end
-	if message then
-		message.Visible = false
+end
+
+local function makeWidget(root: GuiObject, message: TextLabel?): Widget
+	local press = guiObject(root, "PressHighlight")
+	local cooldown = guiObject(root, "Cooldown")
+	local cooldownText = textLabel(root, "CooldownText")
+	hide(press)
+	hide(message)
+	hide(cooldown)
+	hide(cooldownText)
+	local fill: HudMath.CooldownFill = "Vertical"
+	if cooldown then
+		fill = Attributes.read(cooldown, HUDController.COOLDOWN_SPEC).FillMode
 	end
 	return {
 		root = root,
@@ -159,6 +183,10 @@ local function makeCostWidget(root: GuiObject): CostWidget
 		disabledOverlay = guiObject(root, "DisabledOverlay"),
 		pressHighlight = press,
 		pressTransparency = if press then press.BackgroundTransparency else 1,
+		cooldown = cooldown,
+		cooldownFull = if cooldown then cooldown.Size else UDim2.fromScale(1, 1),
+		cooldownFill = fill,
+		cooldownText = cooldownText,
 		message = message,
 		messageHome = if message then message.Position else nil,
 		messageBackground = if message then message.BackgroundTransparency else 1,
@@ -166,15 +194,15 @@ local function makeCostWidget(root: GuiObject): CostWidget
 	}
 end
 
-local function addCostWidget(slot: number, root: GuiObject)
-	local list = costWidgets[slot] or {}
-	costWidgets[slot] = list
-	table.insert(list, makeCostWidget(root))
+local function addWidget(slot: number, root: GuiObject, message: TextLabel?)
+	local list = widgets[slot] or {}
+	widgets[slot] = list
+	table.insert(list, makeWidget(root, message))
 end
 
 -- Custo no canto e "desabilitado" enquanto a energia não paga o custo.
 local function refreshCosts()
-	for slot, list in costWidgets do
+	for slot, list in widgets do
 		local def = techniques.getDef(slot)
 		local affordable = techniques.canAfford(slot)
 		for _, widget in list do
@@ -197,7 +225,7 @@ local REJECTION_MESSAGES: { [string]: string } = {
 
 -- Uso recusado (sem energia, sem alvo...): brilho de "apertado" + aviso subindo acima do botão.
 local function playRejection(slot: number, messageKey: string)
-	local list = costWidgets[slot]
+	local list = widgets[slot]
 	if not list then
 		return
 	end
@@ -258,20 +286,45 @@ local function update()
 	end
 	setBar(energyBar, techniques.energy, techniques.maxEnergy, "hud.energy")
 
+	-- Recarga nos dois widgets de cada slot (PC e toque).
 	local now = os.clock()
-	for index, slot in slots do
-		local def = techniques.getDef(index)
-		local remaining = TechniqueRules.cooldownRemaining(techniques.cooldowns, index, now)
-		local fraction = if def and def.cooldown > 0 then math.clamp(remaining / def.cooldown, 0, 1) else 0
-		if slot.cooldown then
-			slot.cooldown.Visible = fraction > 0
-			slot.cooldown.Size = UDim2.fromScale(slot.cooldown.Size.X.Scale, fraction)
-		end
-		if slot.cooldownText then
-			slot.cooldownText.Visible = remaining > 0
-			slot.cooldownText.Text = string.format("%.1f", remaining)
+	for slot, list in widgets do
+		local remaining = TechniqueRules.cooldownRemaining(techniques.cooldowns, slot, now)
+		local fraction = TechniqueRules.cooldownFraction(remaining, techniques.cooldownDurations[slot] or 0)
+		for _, widget in list do
+			local cooldown = widget.cooldown
+			if cooldown then
+				cooldown.Visible = fraction > 0
+				cooldown.Size = HudMath.cooldownSize(widget.cooldownFull, fraction, widget.cooldownFill)
+			end
+			local cooldownText = widget.cooldownText
+			if cooldownText then
+				cooldownText.Visible = remaining > 0
+				cooldownText.Text = string.format("%.1f", remaining)
+			end
 		end
 	end
+end
+
+-- Botões de toque: espera o MobileControls (pode chegar ao cliente depois da HUD; sem esperar,
+-- os botões ficavam sem custo/aviso/recarga). Não trava o start: roda à parte e redesenha.
+local function bindTouchButtons(playerGui: Instance)
+	local mobile = playerGui:WaitForChild("MobileControls", 10)
+	if not mobile then
+		warn("[HUDController] StarterGui.MobileControls não encontrado; botões de toque sem HUD")
+		return
+	end
+	local message = textLabel(mobile, HUDController.TOUCH_MESSAGE)
+	if not message then
+		warn(`[HUDController] MobileControls.{HUDController.TOUCH_MESSAGE} não encontrado; sem aviso no toque`)
+	end
+	for name, index in TouchAimController.TECH_BUTTONS do
+		local button = mobile:FindFirstChild(name, true)
+		if button and button:IsA("GuiObject") then
+			addWidget(index, button, message)
+		end
+	end
+	refreshCosts()
 end
 
 function HUDController:init(context)
@@ -303,8 +356,6 @@ function HUDController:start()
 				frame = frame,
 				nameLabel = textLabel(frame, "NameLabel"),
 				keyLabel = textLabel(frame, "KeyLabel"),
-				cooldown = guiObject(frame, "Cooldown"),
-				cooldownText = textLabel(frame, "CooldownText"),
 			}
 		else
 			warn(`[HUDController] HUD.TechniqueBar.{name} não encontrado`)
@@ -312,7 +363,7 @@ function HUDController:start()
 	end
 
 	for index, slot in slots do
-		addCostWidget(index, slot.frame)
+		addWidget(index, slot.frame, textLabel(slot.frame, HUDController.SLOT_MESSAGE))
 		-- Clique num slot do PC sem energia mostra o aviso (com energia, o clique não faz nada:
 		-- no PC as técnicas saem pelas teclas, mirando no cursor).
 		slot.frame.InputBegan:Connect(function(inputObject)
@@ -321,15 +372,7 @@ function HUDController:start()
 			end
 		end)
 	end
-	local mobile = playerGui:FindFirstChild("MobileControls")
-	if mobile then
-		for name, index in TouchAimController.TECH_BUTTONS do
-			local button = mobile:FindFirstChild(name, true)
-			if button and button:IsA("GuiObject") then
-				addCostWidget(index, button)
-			end
-		end
-	end
+	task.spawn(bindTouchButtons, playerGui)
 
 	refreshSlots()
 	refreshCosts()

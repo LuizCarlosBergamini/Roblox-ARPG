@@ -96,6 +96,16 @@ function TechniqueRules.cooldownRemaining(cooldowns: Cooldowns, slot: number, no
 	return math.max(0, readyAt - now)
 end
 
+-- Quanto da recarga ainda falta, de 1 (acabou de usar) a 0 (pronta), para a UI.
+-- `duration` = a recarga EFETIVA registrada no uso (velocidade de ataque já aplicada): dividir
+-- pela recarga base fazia a barra começar abaixo de cheia com velocidade de ataque.
+function TechniqueRules.cooldownFraction(remaining: number, duration: number): number
+	if duration <= 0 or remaining <= 0 then
+		return 0
+	end
+	return math.clamp(remaining / duration, 0, 1)
+end
+
 -- Valor de efeito (ProjectileCount, Pierce, AreaOfEffect...) passando pelo ModifierStack,
 -- para que suportes, nós e itens mudem efeitos só adicionando Modifiers (§9.6).
 function TechniqueRules.effectStat(

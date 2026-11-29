@@ -10,6 +10,8 @@ local UserInputService = game:GetService("UserInputService")
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
 
+local InputMode = require(script.Parent.InputMode)
+
 export type ActionName = "Dodge" | "Zoom" | "Technique" | "TechniqueRelease" | "SupportPanel"
 
 -- Botões simples (toque = ação) de StarterGui.MobileControls. Os botões de técnica
@@ -51,21 +53,12 @@ local InputController = {
 	action = Signal.new() :: Signal.Signal<ActionName, number, Vector3?, boolean?>,
 }
 
--- Último tipo de input relevante: decide como mirar (cursor, auto-mira no toque, frente no gamepad).
-export type InputMode = "MouseKeyboard" | "Touch" | "Gamepad"
+-- Último tipo de input relevante: decide como mirar (cursor, auto-mira no toque, frente no
+-- gamepad) e quais controles aparecem (regra em InputMode).
+export type InputMode = InputMode.InputMode
 
 function InputController.getMode(): InputMode
-	local last = UserInputService:GetLastInputType()
-	if string.find(last.Name, "Gamepad") then
-		return "Gamepad"
-	elseif last == Enum.UserInputType.Keyboard then
-		return "MouseKeyboard"
-	elseif UserInputService.TouchEnabled then
-		-- Aparelho de toque (inclui o Device Emulator, onde o mouse faz papel de dedo):
-		-- é sessão mobile até o jogador usar teclado ou gamepad.
-		return "Touch"
-	end
-	return "MouseKeyboard"
+	return InputMode.fromLastInput(UserInputService:GetLastInputType(), UserInputService.TouchEnabled)
 end
 
 local function onTechniqueAction(
@@ -97,8 +90,14 @@ local function bindTouchControls()
 		warn("[InputController] StarterGui.MobileControls não encontrado; sem controles de toque")
 		return
 	end
-	-- Só aparece em aparelhos de toque (o Device Emulator do Studio conta como toque).
-	gui.Enabled = UserInputService.TouchEnabled
+	-- Só aparece no modo toque, e segue a troca de controle (teclado/gamepad num celular ou
+	-- tablet esconde; tocar de novo mostra). A HUD troca a barra do PC no mesmo evento.
+	-- Bug: antes olhava só TouchEnabled, uma vez, e os botões ficavam junto com a barra do PC.
+	local function refreshVisibility()
+		gui.Enabled = InputMode.showsTouchControls(InputController.getMode())
+	end
+	refreshVisibility()
+	UserInputService.LastInputTypeChanged:Connect(refreshVisibility)
 
 	for buttonName, actionName in TOUCH_BUTTONS do
 		local button = gui:FindFirstChild(buttonName, true)

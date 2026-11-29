@@ -109,6 +109,30 @@ return function(t: any)
 		end)
 	end)
 
+	t.describe("cooldownFraction", function()
+		-- Começa cheia e vai a zero proporcionalmente.
+		t.test("goes from full to empty over the duration", function()
+			expect.equal(TechniqueRules.cooldownFraction(4, 4), 1)
+			expect.equal(TechniqueRules.cooldownFraction(1, 4), 0.25)
+			expect.equal(TechniqueRules.cooldownFraction(0, 4), 0)
+		end)
+
+		-- Bug: a HUD dividia pela recarga base; com velocidade de ataque (recarga efetiva 2 s de
+		-- uma base 4 s) a barra começava pela metade. Com a duração efetiva começa cheia.
+		t.test("uses the effective duration so attack speed still starts full", function()
+			local effective = 2
+			expect.equal(TechniqueRules.cooldownFraction(effective, effective), 1)
+		end)
+
+		-- Bordas: duração zero/negativa, restante negativo ou maior que a duração.
+		t.test("zero or negative inputs give zero and overflow clamps to one", function()
+			expect.equal(TechniqueRules.cooldownFraction(3, 0), 0)
+			expect.equal(TechniqueRules.cooldownFraction(3, -1), 0)
+			expect.equal(TechniqueRules.cooldownFraction(-1, 4), 0)
+			expect.equal(TechniqueRules.cooldownFraction(9, 4), 1)
+		end)
+	end)
+
 	t.describe("effectStat", function()
 		-- Stack vazio devolve a base.
 		t.test("an empty stack returns the base", function()
