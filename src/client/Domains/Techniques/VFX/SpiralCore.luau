@@ -25,7 +25,7 @@ function SpiralCore.cast(payload: Remotes.TechniqueCastPayload)
 	local values = Attributes.read(template, SpiralCore.SPEC)
 	local effect = Techniques.SpiralCore.effect
 	local center = payload.origin + payload.direction * (effect.offset or 0)
-	local diameter = (effect.radius or 5) * 2
+	local diameter = (effect.radius or 5) * 2 * payload.areaScale
 
 	-- O template (Model) é feito no tamanho de "raio 1"; escala para o raio real da técnica.
 	local clone = template:Clone()

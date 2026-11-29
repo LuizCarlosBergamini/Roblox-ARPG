@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ptBR: { [string]: string } = require(ReplicatedStorage.Shared.Core.Strings["pt-BR"]) :: any
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
 local Classes = require(ReplicatedStorage.Shared.Domains.Progression.Data.Classes)
+local Supports = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Supports)
 
 return function(t: any)
 	local expect = t.expect
@@ -39,6 +40,18 @@ return function(t: any)
 		for _, def in Classes.defs do
 			expect.equal(type(def.awakenings), "table")
 			expect.truthy(ptBR[def.displayNameKey])
+		end
+	end)
+	-- Suportes iniciais existem e não se repetem.
+	t.test("starting supports exist and are unique", function()
+		for classId, def in Classes.defs do
+			local seen = {}
+			for _, supportId in def.startingSupports do
+				if not Supports[supportId] or seen[supportId] then
+					error(`{classId}: suporte inicial inválido ou repetido {supportId}`)
+				end
+				seen[supportId] = true
+			end
 		end
 	end)
 end

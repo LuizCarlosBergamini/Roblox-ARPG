@@ -15,6 +15,9 @@ export type ValidationConfig = {
 	interval: number, -- de quanto em quanto tempo o servidor compara posições
 	speedTolerance: number, -- multiplicador sobre a velocidade de andar (jitter de rede)
 	slack: number, -- studs extras por checagem (pacotes atrasados, empurrões da física)
+	-- Segundos depois de um teleporte feito pelo servidor em que a posição antiga ainda é
+	-- aceita: o cliente é dono da física e manda posições de antes do teleporte até recebê-lo.
+	teleportGrace: number,
 }
 
 export type MovementConfig = {
@@ -36,6 +39,7 @@ local config: MovementConfig = {
 		interval = 0.5,
 		speedTolerance = 1.4,
 		slack = 3,
+		teleportGrace = 0.75,
 	}),
 }
 

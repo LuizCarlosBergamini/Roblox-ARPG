@@ -1,6 +1,8 @@
 --!strict
 -- Acesso aos templates visuais feitos no Studio: ReplicatedStorage.Assets.VFX.<Nome> (§16).
 -- Nunca monta visual em código: só encontra o template para quem vai clonar.
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local VfxTemplates = {}
@@ -17,6 +19,36 @@ function VfxTemplates.get(name: string): Instance?
 		warn(`[VFX] template ReplicatedStorage.Assets.VFX.{name} não encontrado`)
 	end
 	return template
+end
+
+-- Peça de VFX: ancorada e sem colisão/consulta/toque (nunca atrapalha a física nem raycasts).
+function VfxTemplates.prepare(root: Instance)
+	local parts: { Instance } = root:GetDescendants()
+	table.insert(parts, root)
+	for _, part in parts do
+		if part:IsA("BasePart") then
+			part.Anchored = true
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+		end
+	end
+end
+
+-- Model de um combatente pelo id replicado (Attribute CombatantId): personagens e monstros.
+function VfxTemplates.findCombatantModel(id: number): Model?
+	for _, player in Players:GetPlayers() do
+		local character = player.Character
+		if character and character:GetAttribute("CombatantId") == id then
+			return character
+		end
+	end
+	for _, model in CollectionService:GetTagged("Monster") do
+		if model:IsA("Model") and model:GetAttribute("CombatantId") == id then
+			return model
+		end
+	end
+	return nil
 end
 
 -- Altura do chão logo abaixo de `position` (para decalques/discos no chão).

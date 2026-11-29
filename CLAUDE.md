@@ -255,7 +255,7 @@ dano = (base + adicionado) × (1 + Σ aumentado) × Π(1 + mais) × crítico × 
 
 ## 10. Modelo de domínio (resumo)
 
-- **Tags**: `Projectile`, `Area`, `Melee`, `Energy`, `Minion`, `Duration`, `Channelled`, `Beam`, `Movement`, `Buff`, `Defense`, `Conversion`, `Transformation`, `Zone`.
+- **Tags**: `Projectile`, `Area`, `Melee`, `Energy`, `Minion`, `Duration`, `Channelled`, `Beam`, `Movement`, `Buff`, `Defense`, `Conversion`, `Transformation`, `Zone`, `Attack` (técnicas de golpe: velocidade de ataque reduz a recarga).
 - **DamageType**: `Physical`, `Fire`, `Ice`, `Lightning`, `Shadow`. Efeitos: Bleed, Burn, Chill/Freeze, Shock, Corrosion.
 - **TechniqueDef** (dado): `id`, `displayNameKey`, `tags`, `damageType`, `baseDamage`, `energyCost`, `cooldown`, `range`, `castType` (Instant/Channel/Charge), `miniTreeId?` (futuro).
 - **TechniqueInstance** (do jogador): `techniqueId`, `level`, `xp`, `supportSlots: {SupportId?}`, `allocatedNodes: {NodeId}`.

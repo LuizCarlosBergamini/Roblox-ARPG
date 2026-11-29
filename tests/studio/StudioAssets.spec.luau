@@ -20,6 +20,10 @@ local TouchAimController = require(ClientDomains.Input.TouchAimController)
 local HUDController = require(ClientDomains.HUD.HUDController)
 local CombatFeedbackController = require(ClientDomains.Combat.CombatFeedbackController)
 local SpiralCoreVFX = require(ClientDomains.Techniques.VFX.SpiralCore)
+local CelestialCannonVFX = require(ClientDomains.Techniques.VFX.CelestialCannon)
+local PhantomEchoVFX = require(ClientDomains.Techniques.VFX.PhantomEcho)
+local FlashStepVFX = require(ClientDomains.Techniques.VFX.FlashStep)
+local SupportPanelController = require(ClientDomains.Techniques.SupportPanelController)
 local Spawner = require(ServerScriptService.Server.Domains.World.Spawner)
 
 return function(t: any)
@@ -85,6 +89,57 @@ return function(t: any)
 		local spiral = vfx("SpiralCore")
 		expectChild(spiral, "Sphere", "BasePart")
 		expectNoProblems(spiral, SpiralCoreVFX.SPEC)
+
+		local cannon = vfx("CelestialCannon")
+		expectChild(cannon, "ChargeOrb", "BasePart")
+		expectChild(cannon, "Beam", "BasePart")
+		expectNoProblems(cannon, CelestialCannonVFX.SPEC)
+
+		local echo = vfx("PhantomEcho")
+		expectChild(echo, "Ghost", "Highlight")
+		expectNoProblems(echo, PhantomEchoVFX.SPEC)
+		-- Clones são espectros: o grupo existe e não colide com nenhum grupo (inclusive os
+		-- criados depois — um grupo novo colide com todos por padrão e quebra este teste).
+		local PhysicsService = game:GetService("PhysicsService")
+		local spectre = PhantomEchoVFX.COLLISION_GROUP
+		expect.truthy(PhysicsService:IsCollisionGroupRegistered(spectre))
+		for _, group in PhysicsService:GetRegisteredCollisionGroups() do
+			expect.falsy(PhysicsService:CollisionGroupsAreCollidable(spectre, group.name))
+		end
+
+		local flash = vfx("FlashStep")
+		expectChild(flash, "Streak", "BasePart")
+		expectChild(flash, "Burst", "BasePart")
+		expectNoProblems(flash, FlashStepVFX.SPEC)
+	end)
+
+	-- Painel de suportes: peças que o controlador procura, templates com os filhos certos
+	-- (escondidos; o código mostra os clones), Attributes válidos e StringKeys conhecidas.
+	t.test("SupportPanel has its parts, hidden templates and valid string keys", function()
+		local panel = StarterGui:FindFirstChild("SupportPanel")
+		expect.truthy(panel and panel:IsA("ScreenGui"))
+		local root = panel :: ScreenGui
+		expect.falsy(root.ResetOnSpawn)
+		for partName, className in SupportPanelController.PARTS do
+			expectChild(root, partName, className)
+		end
+		local templates = expectChild(root, "Templates", "Folder")
+		for templateName, parts in SupportPanelController.TEMPLATE_PARTS do
+			local template = expectChild(templates, templateName, "GuiObject") :: GuiObject
+			if template.Visible then
+				error(`{template:GetFullName()} deveria estar invisível (é só molde)`)
+			end
+			for partName, className in parts do
+				expectChild(template, partName, className)
+			end
+		end
+		expectNoProblems(root, SupportPanelController.SPEC)
+		for _, descendant in root:GetDescendants() do
+			local key = descendant:GetAttribute("StringKey")
+			if key ~= nil and (type(key) ~= "string" or ptBR[key] == nil) then
+				error(`{descendant:GetFullName()}: StringKey inválida ({tostring(key)})`)
+			end
+		end
 	end)
 
 	-- Templates de feedback de combate e mira.

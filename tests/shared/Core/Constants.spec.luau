@@ -18,6 +18,7 @@ local EXPECTED_TAGS = {
 	"Conversion",
 	"Transformation",
 	"Zone",
+	"Attack",
 }
 local EXPECTED_DAMAGE_TYPES = { "Physical", "Fire", "Ice", "Lightning", "Shadow" }
 
@@ -35,8 +36,8 @@ return function(t: any)
 		return true
 	end
 
-	-- As 14 tags do §10 existem, sem duplicatas.
-	t.test("TAGS has exactly the 14 tags from the design", function()
+	-- As 15 tags do §10 existem, sem duplicatas.
+	t.test("TAGS has exactly the 15 tags from the design", function()
 		expect.equal(#Constants.TAGS, #EXPECTED_TAGS)
 		for _, tag in EXPECTED_TAGS do
 			expect.truthy(table.find(Constants.TAGS, tag :: any))

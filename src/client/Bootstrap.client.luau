@@ -14,6 +14,7 @@ Lifecycle.run({
 	Domains.Camera.CameraController,
 	Domains.Movement.MovementController,
 	Domains.Techniques.TechniqueController,
+	Domains.Techniques.SupportPanelController,
 	Domains.Input.TouchAimController,
 	Domains.Combat.CombatFeedbackController,
 	Domains.HUD.HUDController,

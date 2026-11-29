@@ -1,8 +1,13 @@
 --!strict
--- Lado do cliente das técnicas: decide a direção (cursor no PC, auto-mira no toque,
--- frente no gamepad, ou a direção arrastada no mobile), prevê recarga/energia só para a UI
--- (com as MESMAS TechniqueRules do servidor) e pede `UseTechnique`. O servidor decide.
--- VFX tocam a partir dos eventos do servidor (mesmo caminho para mim, outros jogadores e clones).
+-- Lado do cliente das técnicas: decide a mira (cursor no PC, auto-mira no toque, frente no
+-- gamepad, ou a direção arrastada no mobile), prevê recarga/energia só para a UI (com as
+-- MESMAS TechniqueRules/SupportResolver do servidor) e pede ao servidor:
+--   • instantâneas → `UseTechnique` ao apertar;
+--   • carregadas (castType "Charge") → `TechniqueChargeStart` ao apertar e `TechniqueRelease`
+--     ao soltar (ChargeRules decide se soltou cedo demais);
+--   • suportes → `EquipSupport`/`UnequipSupport` (painel de suportes).
+-- O servidor decide. VFX tocam a partir dos eventos do servidor (mesmo caminho para mim,
+-- outros jogadores e clones do Eco Fantasma).
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,15 +16,19 @@ local UserInputService = game:GetService("UserInputService")
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
+local Supports = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Supports)
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
+local ChargeRules = require(ReplicatedStorage.Shared.Domains.Techniques.ChargeRules)
+local SupportResolver = require(ReplicatedStorage.Shared.Domains.Techniques.SupportResolver)
 local TechniqueRules = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueRules)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
 local AimMath = require(script.Parent.AimMath)
 
 local MONSTER_TAG = "Monster"
 
--- Módulos de VFX por técnica (client/Domains/Techniques/VFX/<id>), cada um opcionalmente com
--- cast(payload), projectileFired(payload), projectileEnded(payload).
+-- Módulos de VFX por técnica (client/Domains/Techniques/VFX/<id>). Cada um define só o que usa:
+-- cast, projectileFired, projectileEnded, chargeStarted, chargeEnded, beamFired,
+-- flickerStruck, echoSummoned, echoEnded (todos recebem o payload do evento).
 local VFX: { [string]: any } = {}
 for _, child in script.Parent.VFX:GetChildren() do
 	if child:IsA("ModuleScript") then
@@ -27,16 +36,24 @@ for _, child in script.Parent.VFX:GetChildren() do
 	end
 end
 
+export type Charging = { slot: number, startedAt: number }
+
 local TechniqueController = {
 	name = "TechniqueController",
-	-- Disparado quando barra, energia ou recargas mudam (HUD e botões de toque escutam).
+	-- Disparado quando barra, suportes, energia, carga ou recargas mudam (HUD/painel escutam).
 	changed = Signal.new() :: Signal.Signal<>,
-	-- (slot, motivo) — o cliente recusou o uso antes de pedir ao servidor (HUD mostra o aviso).
-	rejected = Signal.new() :: Signal.Signal<number, TechniqueRules.UseResult>,
+	-- (slot, motivo) — uso recusado (pelo cliente antes de pedir, ou pelo servidor).
+	rejected = Signal.new() :: Signal.Signal<number, string>,
+	-- Barra/suportes mudaram (o servidor mandou um Loadout novo). Painel de suportes escuta.
+	loadoutChanged = Signal.new() :: Signal.Signal<>,
+	-- (motivo) — o servidor recusou uma troca de suporte.
+	loadoutRejected = Signal.new() :: Signal.Signal<string>,
 	loadout = {} :: TechniqueTypes.Loadout,
+	ownedSupports = {} :: { string },
 	cooldowns = TechniqueRules.newCooldowns(),
 	energy = 0,
 	maxEnergy = 0,
+	charging = nil :: Charging?,
 }
 
 local ctx: Lifecycle.Context
@@ -45,16 +62,59 @@ type MovementController = typeof(require(script.Parent.Parent.Movement.MovementC
 local input: InputController
 local movement: MovementController
 local projectileTechnique: { [number]: string } = {}
+local chargeTechnique: { [number]: string } = {}
 
 function TechniqueController.getDef(slot: number): TechniqueTypes.TechniqueDef?
 	local instance = TechniqueController.loadout[slot]
 	return instance and Techniques[instance.techniqueId]
 end
 
+-- Técnica do slot resolvida com os suportes encaixados (sem os modificadores do jogador,
+-- que o cliente não conhece; custo e recarga só dependem dos suportes hoje).
+function TechniqueController.resolve(slot: number): SupportResolver.Resolved?
+	local instance = TechniqueController.loadout[slot]
+	local def = instance and Techniques[instance.techniqueId]
+	return if instance and def then SupportResolver.resolve(def, instance, Supports) else nil
+end
+
+-- Custo de energia do slot com suportes (o número do botão). Slot vazio custa 0.
+function TechniqueController.energyCost(slot: number): number
+	local resolved = TechniqueController.resolve(slot)
+	return if resolved then TechniqueRules.energyCost(resolved.def, resolved.costMultiplier) else 0
+end
+
+function TechniqueController.castType(slot: number): TechniqueTypes.CastType?
+	local resolved = TechniqueController.resolve(slot)
+	return resolved and resolved.castType
+end
+
 -- Tem energia para o slot? Slot vazio conta como "pode" (não há o que desabilitar).
 function TechniqueController.canAfford(slot: number): boolean
-	local def = TechniqueController.getDef(slot)
-	return def == nil or TechniqueRules.canAfford(def, TechniqueController.energy)
+	return TechniqueController.energy >= TechniqueController.energyCost(slot)
+end
+
+-- Fração da carga atual (0..1) ou nil se não está carregando.
+function TechniqueController.chargeFraction(now: number): number?
+	local charging = TechniqueController.charging
+	local def = charging and TechniqueController.getDef(charging.slot)
+	local charge = def and def.charge
+	if not charging or not charge then
+		return nil
+	end
+	return ChargeRules.fraction(charging.startedAt, now, charge)
+end
+
+-- Pedidos do painel de suportes (o servidor valida e devolve o Loadout).
+function TechniqueController.equipSupport(techniqueSlot: number, supportSlot: number, supportId: string)
+	ctx.net.fireServer(Remotes.events.EquipSupport, {
+		techniqueSlot = techniqueSlot,
+		supportSlot = supportSlot,
+		supportId = supportId,
+	})
+end
+
+function TechniqueController.unequipSupport(techniqueSlot: number, supportSlot: number)
+	ctx.net.fireServer(Remotes.events.UnequipSupport, { techniqueSlot = techniqueSlot, supportSlot = supportSlot })
 end
 
 local function getRoot(): (BasePart?, Humanoid?)
@@ -65,6 +125,12 @@ local function getRoot(): (BasePart?, Humanoid?)
 		return root, humanoid
 	end
 	return nil, nil
+end
+
+local function myCombatantId(): number?
+	local character = Players.LocalPlayer.Character
+	local id = character and character:GetAttribute("CombatantId")
+	return if type(id) == "number" then id else nil
 end
 
 -- Posições dos monstros vivos (para a auto-mira do toque).
@@ -80,29 +146,63 @@ function TechniqueController.monsterPositions(): { Vector3 }
 	return positions
 end
 
-local function resolveDirection(
+-- Direção da mira e, quando há, o ponto mirado (relativo ao personagem → `aimOffset`).
+local function resolveAim(
 	root: BasePart,
 	def: TechniqueTypes.TechniqueDef,
 	dragged: Vector3?,
 	fromTouch: boolean
-): Vector3
+): (Vector3, Vector3?)
 	local look = root.CFrame.LookVector
+	local from = root.Position
 	if dragged then
-		return AimMath.aimDirection(root.Position, root.Position + dragged, look)
+		local direction = AimMath.aimDirection(from, from + dragged, look)
+		return direction, direction * def.range
 	end
 	local mode = input.getMode()
 	if fromTouch or mode == "Touch" then
 		-- Toque sem arrastar: inimigo mais próximo no alcance; senão, para frente.
-		local _, target = AimMath.nearestInRange(root.Position, TechniqueController.monsterPositions(), def.range)
-		return AimMath.aimDirection(root.Position, target, look)
+		local _, target = AimMath.nearestInRange(from, TechniqueController.monsterPositions(), def.range)
+		return AimMath.aimDirection(from, target, look), target and (target - from)
 	elseif mode == "MouseKeyboard" then
 		local camera = workspace.CurrentCamera
 		local mouse = UserInputService:GetMouseLocation()
 		local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
-		local point = AimMath.groundPoint(ray.Origin, ray.Direction, root.Position.Y)
-		return AimMath.aimDirection(root.Position, point, look)
+		local point = AimMath.groundPoint(ray.Origin, ray.Direction, from.Y)
+		return AimMath.aimDirection(from, point, look), point and (point - from)
 	end
-	return AimMath.aimDirection(root.Position, nil, look)
+	return AimMath.aimDirection(from, nil, look), nil
+end
+
+local function check(slot: number): (TechniqueRules.UseResult, TechniqueTypes.TechniqueDef?)
+	return TechniqueRules.canUse(
+		TechniqueController.loadout,
+		TechniqueController.cooldowns,
+		slot,
+		TechniqueController.energy,
+		os.clock(),
+		movement.isRolling() or TechniqueController.charging ~= nil,
+		Techniques,
+		Supports
+	)
+end
+
+-- Previsão só para a UI; TechniqueRejected desfaz.
+local function predictUse(slot: number)
+	local resolved = TechniqueController.resolve(slot)
+	if not resolved then
+		return
+	end
+	local cooldown = TechniqueRules.effectiveCooldown(resolved.def, resolved.stack, resolved.tags)
+	TechniqueRules.commitUse(TechniqueController.cooldowns, slot, os.clock(), cooldown)
+	local cost = TechniqueRules.energyCost(resolved.def, resolved.costMultiplier)
+	TechniqueController.energy = math.max(0, TechniqueController.energy - cost)
+	TechniqueController.changed:fire()
+end
+
+local function face(root: BasePart, direction: Vector3)
+	-- Virar o próprio personagem é permitido ao cliente (ele é dono da física dele).
+	root.CFrame = CFrame.lookAt(root.Position, root.Position + direction)
 end
 
 local function tryUse(slot: number, dragged: Vector3?, fromTouch: boolean)
@@ -110,31 +210,47 @@ local function tryUse(slot: number, dragged: Vector3?, fromTouch: boolean)
 	if not root then
 		return
 	end
-	local now = os.clock()
-	local result: TechniqueRules.UseResult, def = TechniqueRules.canUse(
-		TechniqueController.loadout,
-		TechniqueController.cooldowns,
-		slot,
-		TechniqueController.energy,
-		now,
-		movement.isRolling(),
-		Techniques
-	)
+	local result, def = check(slot)
 	if result ~= "Ok" or not def then
 		-- A UI mostra o motivo (ex.: "Energy" → aviso de energia insuficiente no botão).
 		TechniqueController.rejected:fire(slot, result)
 		return
 	end
-	local direction = resolveDirection(root, def, dragged, fromTouch)
-	-- Virar o próprio personagem é permitido ao cliente (ele é dono da física dele).
-	root.CFrame = CFrame.lookAt(root.Position, root.Position + direction)
+	if TechniqueController.castType(slot) == "Charge" then
+		TechniqueController.charging = { slot = slot, startedAt = os.clock() }
+		TechniqueController.changed:fire()
+		ctx.net.fireServer(Remotes.events.TechniqueChargeStart, { slot = slot })
+		return
+	end
+	local direction, aimOffset = resolveAim(root, def, dragged, fromTouch)
+	face(root, direction)
+	predictUse(slot)
+	ctx.net.fireServer(Remotes.events.UseTechnique, { slot = slot, direction = direction, aimOffset = aimOffset })
+end
 
-	-- Previsão só para a UI; TechniqueRejected desfaz.
-	TechniqueRules.commitUse(TechniqueController.cooldowns, slot, now, def.cooldown)
-	TechniqueController.energy = math.max(0, TechniqueController.energy - TechniqueRules.energyCost(def))
-	TechniqueController.changed:fire()
-
-	ctx.net.fireServer(Remotes.events.UseTechnique, { slot = slot, direction = direction })
+local function release(slot: number, dragged: Vector3?, fromTouch: boolean)
+	local charging = TechniqueController.charging
+	if not charging or charging.slot ~= slot then
+		return
+	end
+	TechniqueController.charging = nil
+	local root = getRoot()
+	local def = TechniqueController.getDef(slot)
+	local charge = def and def.charge
+	if not root or not def or not charge then
+		TechniqueController.changed:fire()
+		ctx.net.fireServer(Remotes.events.TechniqueRelease, { slot = slot, direction = Vector3.zero })
+		return
+	end
+	local direction, aimOffset = resolveAim(root, def, dragged, fromTouch)
+	local outcome = ChargeRules.release(charging.startedAt, os.clock(), charge)
+	if outcome == "Fire" then
+		face(root, direction)
+		predictUse(slot)
+	else
+		TechniqueController.changed:fire()
+	end
+	ctx.net.fireServer(Remotes.events.TechniqueRelease, { slot = slot, direction = direction, aimOffset = aimOffset })
 end
 
 local function callVFX(techniqueId: string, method: string, payload: any)
@@ -145,21 +261,31 @@ local function callVFX(techniqueId: string, method: string, payload: any)
 	end
 end
 
+local function onLoadout(payload: Remotes.LoadoutPayload)
+	local loadout: TechniqueTypes.Loadout = {}
+	for slot, entry in payload.slots do
+		if entry.techniqueId ~= "" then
+			local instance = TechniqueTypes.newInstance(entry.techniqueId, #entry.supports)
+			instance.supportSlots = table.clone(entry.supports)
+			loadout[slot] = instance
+		end
+	end
+	TechniqueController.loadout = loadout
+	TechniqueController.ownedSupports = table.clone(payload.ownedSupports)
+	TechniqueController.energy = payload.energy
+	TechniqueController.maxEnergy = payload.maxEnergy
+	TechniqueController.changed:fire()
+	TechniqueController.loadoutChanged:fire()
+end
+
 function TechniqueController:init(context)
 	ctx = context
 	local net = ctx.net
 
-	net.onClient(Remotes.events.Loadout, function(payload: Remotes.LoadoutPayload)
-		local loadout: TechniqueTypes.Loadout = {}
-		for slot, entry in payload.slots do
-			if entry.techniqueId ~= "" then
-				loadout[slot] = TechniqueTypes.newInstance(entry.techniqueId, entry.supportSlots)
-			end
-		end
-		TechniqueController.loadout = loadout
-		TechniqueController.energy = payload.energy
-		TechniqueController.maxEnergy = payload.maxEnergy
-		TechniqueController.changed:fire()
+	net.onClient(Remotes.events.Loadout, onLoadout)
+
+	net.onClient(Remotes.events.LoadoutRejected, function(payload: Remotes.LoadoutRejectedPayload)
+		TechniqueController.loadoutRejected:fire(payload.reason)
 	end)
 
 	net.onClient(Remotes.events.Resources, function(payload: Remotes.ResourcesPayload)
@@ -170,6 +296,11 @@ function TechniqueController:init(context)
 
 	net.onClient(Remotes.events.TechniqueRejected, function(payload: Remotes.TechniqueRejectedPayload)
 		TechniqueController.cooldowns[payload.slot] = nil
+		local charging = TechniqueController.charging
+		if charging and charging.slot == payload.slot then
+			TechniqueController.charging = nil
+		end
+		TechniqueController.rejected:fire(payload.slot, payload.reason)
 		TechniqueController.changed:fire()
 	end)
 
@@ -189,6 +320,40 @@ function TechniqueController:init(context)
 			callVFX(techniqueId, "projectileEnded", payload)
 		end
 	end)
+
+	net.onClient(Remotes.events.ChargeStarted, function(payload: Remotes.ChargeStartedPayload)
+		chargeTechnique[payload.casterId] = payload.techniqueId
+		callVFX(payload.techniqueId, "chargeStarted", payload)
+	end)
+
+	net.onClient(Remotes.events.ChargeEnded, function(payload: Remotes.ChargeEndedPayload)
+		-- O servidor encerrou minha carga (rolei, morri): para de prever.
+		if payload.casterId == myCombatantId() and TechniqueController.charging then
+			TechniqueController.charging = nil
+			TechniqueController.changed:fire()
+		end
+		local techniqueId = chargeTechnique[payload.casterId]
+		chargeTechnique[payload.casterId] = nil
+		if techniqueId then
+			callVFX(techniqueId, "chargeEnded", payload)
+		end
+	end)
+
+	net.onClient(Remotes.events.BeamFired, function(payload: Remotes.BeamFiredPayload)
+		callVFX(payload.techniqueId, "beamFired", payload)
+	end)
+
+	net.onClient(Remotes.events.FlickerStruck, function(payload: Remotes.FlickerStruckPayload)
+		callVFX(payload.techniqueId, "flickerStruck", payload)
+	end)
+
+	net.onClient(Remotes.events.EchoSummoned, function(payload: Remotes.EchoSummonedPayload)
+		callVFX(payload.techniqueId, "echoSummoned", payload)
+	end)
+
+	net.onClient(Remotes.events.EchoEnded, function(payload: Remotes.EchoEndedPayload)
+		callVFX(payload.techniqueId, "echoEnded", payload)
+	end)
 end
 
 function TechniqueController:start()
@@ -197,8 +362,12 @@ function TechniqueController:start()
 	input.action:connect(function(action: string, value: number, direction: Vector3?, fromTouch: boolean?)
 		if action == "Technique" then
 			tryUse(value, direction, fromTouch == true)
+		elseif action == "TechniqueRelease" then
+			release(value, direction, fromTouch == true)
 		end
 	end)
+	-- Rolar cancela a carga: quem decide é o servidor (avisa com ChargeEnded; se esse evento
+	-- se perder, soltar a tecla recebe "NotCharging" e a previsão é desfeita).
 end
 
 return TechniqueController

@@ -71,4 +71,37 @@ return function(t: any)
 		expect.equal(ProjectileRules.new(Vector3.zero, EAST, 1, 1, 1, 1.9).pierceLeft, 1)
 		expect.equal(ProjectileRules.new(Vector3.zero, EAST, 1, 1, 1, -3).pierceLeft, 0)
 	end)
+	t.describe("spiral", function()
+		local SPIRAL = { amplitude = 3, wavelength = 16 }
+
+		-- Desvio lateral: zero no início e a cada meia volta, máximo em 1/4 de volta.
+		t.test("lateral offset is zero at the start and peaks at a quarter turn", function()
+			expect.near(ProjectileRules.lateralOffset(0, SPIRAL), 0)
+			expect.near(ProjectileRules.lateralOffset(4, SPIRAL), 3)
+			expect.near(ProjectileRules.lateralOffset(8, SPIRAL), 0, 1e-6)
+			expect.equal(ProjectileRules.lateralOffset(4, nil), 0)
+		end)
+
+		-- Posição: linha da mira + lado esquerdo/direito (perpendicular no plano).
+		t.test("positionAt adds the lateral offset perpendicular to the aim", function()
+			local position = ProjectileRules.positionAt(Vector3.zero, EAST, 4, SPIRAL)
+			expect.near(position.X, 4)
+			expect.near(position.Z, 3)
+		end)
+
+		-- A espiral acerta um alvo fora da linha reta que o tiro reto erraria.
+		t.test("a spiral projectile hits a target the straight one misses", function()
+			local off: ProjectileRules.Target = { id = 1, position = Vector3.new(4, 0, 3), radius = 0.5 }
+			local straight = ProjectileRules.new(Vector3.zero, EAST, 10, 100, 0.5, 0)
+			expect.deepEqual((ProjectileRules.step(straight, 1, { off })), {})
+			local spiral = ProjectileRules.new(Vector3.zero, EAST, 10, 100, 0.5, 0, SPIRAL)
+			expect.deepEqual((ProjectileRules.step(spiral, 1, { off })), { 1 })
+		end)
+
+		-- Espiral degenerada (amplitude 0) é ignorada: igual ao tiro reto.
+		t.test("a zero-amplitude spiral behaves like a straight projectile", function()
+			local p = ProjectileRules.new(Vector3.zero, EAST, 10, 100, 0.5, 0, { amplitude = 0, wavelength = 16 })
+			expect.equal(p.spiral, nil)
+		end)
+	end)
 end

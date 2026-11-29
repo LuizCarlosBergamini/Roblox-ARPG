@@ -3,7 +3,9 @@
 --   • segurar e arrastar → aparece o joystick de mira (MobileControls.AimStick) sobre o botão e
 --     um indicador no chão (Assets.VFX.AimIndicator); soltar lança na direção arrastada;
 --   • toque rápido (sem passar da zona morta) → lança sem direção; o TechniqueController
---     mira no inimigo mais próximo.
+--     mira no inimigo mais próximo;
+--   • técnica carregada (castType "Charge"): apertar começa a carregar e soltar dispara
+--     (com a direção arrastada, se houver).
 -- Cada botão segue SÓ o dedo que o apertou, então o polegar esquerdo pode andar ao mesmo tempo.
 -- As contas ficam em AimMath (testado); aqui é só a cola de input e UI.
 local Players = game:GetService("Players")
@@ -36,6 +38,7 @@ local TouchAimController = {
 type Aim = {
 	input: InputObject,
 	slot: number,
+	charging: boolean, -- técnica carregada: soltar manda TechniqueRelease
 	pressPosition: Vector2,
 	direction: Vector3?,
 	indicator: BasePart?,
@@ -73,7 +76,8 @@ local function makeIndicator(slot: number): BasePart?
 	if not def or not template then
 		return nil
 	end
-	local partName = if def.effect.kind == "Projectile" then "Arrow" else "Circle"
+	local kind = def.effect.kind
+	local partName = if kind == "Projectile" or kind == "Beam" then "Arrow" else "Circle"
 	local partTemplate = template:FindFirstChild(partName)
 	if not partTemplate or not partTemplate:IsA("BasePart") then
 		return nil
@@ -142,7 +146,10 @@ local function finish(cancelled: boolean)
 	if aim.indicator then
 		aim.indicator:Destroy()
 	end
-	if not cancelled then
+	if aim.charging then
+		-- Cancelado (morreu) também solta: o servidor encerra a carga.
+		input.action:fire("TechniqueRelease", aim.slot, aim.direction, true)
+	elseif not cancelled then
 		input.action:fire("Technique", aim.slot, aim.direction, true)
 	end
 end
@@ -177,10 +184,15 @@ local function bindButton(button: GuiButton, slot: number)
 			input.action:fire("Technique", slot, nil, true)
 			return
 		end
+		local charging = techniques.castType(slot) == "Charge"
+		if charging then
+			input.action:fire("Technique", slot, nil, true)
+		end
 		local indicator = makeIndicator(slot)
 		local aim: Aim = {
 			input = inputObject,
 			slot = slot,
+			charging = charging,
 			pressPosition = Vector2.new(inputObject.Position.X, inputObject.Position.Y),
 			direction = nil,
 			indicator = indicator,

@@ -33,13 +33,42 @@ return function(t: any)
 		end)
 	end)
 
-	-- Números válidos.
+	-- Números válidos. Invocações (Summon) não causam dano nem miram; o resto sim.
 	t.test("numbers are valid", function()
 		each(function(_, def)
-			expect.truthy(def.baseDamage > 0)
+			if def.effect.kind == "Summon" then
+				expect.truthy(def.baseDamage >= 0)
+				expect.truthy(def.range >= 0)
+			else
+				expect.truthy(def.baseDamage > 0)
+				expect.truthy(def.range > 0)
+			end
 			expect.truthy(def.energyCost >= 0)
 			expect.truthy(def.cooldown >= 0)
-			expect.truthy(def.range > 0)
+		end)
+	end)
+
+	-- Carga: obrigatória (e só) para castType Charge; mínimo < total; multiplicadores crescem.
+	t.test("charge parameters exist exactly for Charge techniques and are ordered", function()
+		each(function(_, def)
+			local charge = def.charge
+			expect.equal(charge ~= nil, def.castType == "Charge")
+			if charge then
+				expect.truthy(charge.minTime >= 0)
+				expect.truthy(charge.minTime < charge.fullTime)
+				expect.truthy(charge.minMultiplier > 0)
+				expect.truthy(charge.minMultiplier <= charge.maxMultiplier)
+				expect.truthy(charge.moveSpeedMultiplier > 0 and charge.moveSpeedMultiplier <= 1)
+			end
+		end)
+	end)
+
+	-- O Eco Fantasma nunca repete a si mesmo (senão clones invocariam clones).
+	t.test("Summon techniques are not repeatable by the echo", function()
+		each(function(_, def)
+			if def.effect.kind == "Summon" then
+				expect.falsy(TechniqueTypes.isRepeatableByEcho(def))
+			end
 		end)
 	end)
 
@@ -73,9 +102,27 @@ return function(t: any)
 				expect.truthy((effect.radius or 0) > 0)
 				expect.truthy((effect.count or 0) >= 1)
 				expect.truthy((effect.pierce or 0) >= 0)
+				-- Espiral (suporte) precisa saber o formato da hélice desta técnica.
+				expect.truthy((effect.spiralAmplitude or 0) > 0)
+				expect.truthy((effect.spiralWavelength or 0) > 0)
 			elseif effect.kind == "MeleeArea" then
 				expect.truthy((effect.radius or 0) > 0)
 				expect.truthy((effect.offset or 0) >= 0)
+			elseif effect.kind == "Beam" then
+				expect.truthy((effect.width or 0) > 0)
+				expect.truthy((effect.duration or 0) > 0)
+				expect.truthy((effect.spread or -1) >= 0)
+				expect.truthy((effect.sweepDegrees or 0) > 0)
+				expect.truthy((effect.repeatDelay or 0) > 0)
+			elseif effect.kind == "FlickerStrike" then
+				expect.truthy((effect.behindOffset or -1) >= 0)
+				expect.truthy((effect.splashRadius or 0) > 0)
+				expect.truthy((effect.splashDamageMore or -2) >= -1)
+			elseif effect.kind == "Summon" then
+				expect.truthy((effect.count or 0) >= 1)
+				expect.truthy((effect.duration or 0) > 0)
+				expect.truthy((effect.formationRadius or 0) > 0)
+				expect.truthy((effect.damageMore or -2) >= -1)
 			end
 		end)
 	end)

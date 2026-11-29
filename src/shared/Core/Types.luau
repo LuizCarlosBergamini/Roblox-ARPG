@@ -16,6 +16,7 @@ export type Tag =
 	| "Conversion"
 	| "Transformation"
 	| "Zone"
+	| "Attack"
 
 export type DamageType = "Physical" | "Fire" | "Ice" | "Lightning" | "Shadow"
 

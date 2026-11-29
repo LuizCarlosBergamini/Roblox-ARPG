@@ -1,10 +1,12 @@
 --!strict
 -- VFX do Corte Vendaval: clona Assets.VFX.GaleSlash.Projectile e o faz voar com a velocidade
--- recebida do servidor, até ProjectileEnded ou o fim do alcance.
+-- recebida do servidor, até ProjectileEnded ou o fim do alcance. Com o suporte Espiral, segue a
+-- MESMA trajetória do servidor (ProjectileRules.positionAt).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
+local ProjectileRules = require(ReplicatedStorage.Shared.Domains.Combat.ProjectileRules)
 local VfxTemplates = require(script.Parent.Parent.Parent.Parent.Core.VfxTemplates)
 
 local GaleSlash = {}
@@ -32,6 +34,9 @@ function GaleSlash.projectileFired(payload: Remotes.ProjectileFiredPayload)
 		return
 	end
 	local direction = payload.velocity / speed
+	local spiral: ProjectileRules.Spiral? = if payload.spiralAmplitude and payload.spiralWavelength
+		then { amplitude = payload.spiralAmplitude, wavelength = payload.spiralWavelength }
+		else nil
 	part.CFrame = CFrame.lookAt(payload.origin, payload.origin + direction)
 	part.Parent = workspace
 	live[payload.id] = part
@@ -47,8 +52,10 @@ function GaleSlash.projectileFired(payload: Remotes.ProjectileFiredPayload)
 			part:Destroy()
 			return
 		end
-		local position = payload.origin + payload.velocity * elapsed
-		part.CFrame = CFrame.lookAt(position, position + direction)
+		local traveled = speed * elapsed
+		local position = ProjectileRules.positionAt(payload.origin, direction, traveled, spiral)
+		local ahead = ProjectileRules.positionAt(payload.origin, direction, traveled + 0.5, spiral)
+		part.CFrame = CFrame.lookAt(position, ahead)
 	end)
 end
 

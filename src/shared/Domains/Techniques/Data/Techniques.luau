@@ -8,21 +8,30 @@ local Techniques: { [string]: TechniqueTypes.TechniqueDef } = {
 	GaleSlash = {
 		id = "GaleSlash",
 		displayNameKey = "technique.GaleSlash.name",
-		tags = { "Projectile" },
+		tags = { "Projectile", "Attack" },
 		damageType = "Physical",
 		baseDamage = 12,
 		energyCost = 8,
 		cooldown = 0.45,
 		range = 55,
 		castType = "Instant",
-		effect = { kind = "Projectile", speed = 90, radius = 1.5, count = 1, pierce = 0, spread = 15 },
+		effect = {
+			kind = "Projectile",
+			speed = 90,
+			radius = 1.5,
+			count = 1,
+			pierce = 0,
+			spread = 15,
+			spiralAmplitude = 3,
+			spiralWavelength = 16,
+		},
 	},
 
 	-- Núcleo Espiral: esfera giratória na mão que explode à frente do personagem.
 	SpiralCore = {
 		id = "SpiralCore",
 		displayNameKey = "technique.SpiralCore.name",
-		tags = { "Melee", "Area" },
+		tags = { "Melee", "Area", "Attack" },
 		damageType = "Physical",
 		baseDamage = 30,
 		energyCost = 20,
@@ -31,11 +40,65 @@ local Techniques: { [string]: TechniqueTypes.TechniqueDef } = {
 		castType = "Instant",
 		effect = { kind = "MeleeArea", offset = 4, radius = 7 },
 	},
+
+	-- Canhão Celeste: segura para carregar, solta para disparar um feixe de energia em linha.
+	CelestialCannon = {
+		id = "CelestialCannon",
+		displayNameKey = "technique.CelestialCannon.name",
+		tags = { "Energy", "Channelled", "Beam" },
+		damageType = "Lightning",
+		baseDamage = 45,
+		energyCost = 30,
+		cooldown = 3,
+		range = 60,
+		castType = "Charge",
+		charge = {
+			minTime = 0.25,
+			fullTime = 1.5,
+			minMultiplier = 0.5,
+			maxMultiplier = 1.5,
+			moveSpeedMultiplier = 0.5,
+		},
+		effect = { kind = "Beam", width = 3, duration = 0.4, spread = 14, sweepDegrees = 360, repeatDelay = 0.3 },
+	},
+
+	-- Eco Fantasma: clones ao seu lado repetem cada técnica que você usar enquanto durarem.
+	PhantomEcho = {
+		id = "PhantomEcho",
+		displayNameKey = "technique.PhantomEcho.name",
+		tags = { "Minion", "Duration" },
+		damageType = "Shadow",
+		baseDamage = 0,
+		energyCost = 35,
+		cooldown = 12,
+		range = 0,
+		castType = "Instant",
+		effect = { kind = "Summon", count = 2, duration = 8, formationRadius = 4, damageMore = -0.5 },
+		repeatableByEcho = false,
+	},
+
+	-- Passo Relâmpago: some e reaparece atrás do inimigo mais perto da mira, golpeia e
+	-- explode em área. Recarga cai com velocidade de ataque (tag Attack).
+	FlashStep = {
+		id = "FlashStep",
+		displayNameKey = "technique.FlashStep.name",
+		tags = { "Movement", "Melee", "Attack", "Area" },
+		damageType = "Physical",
+		baseDamage = 28,
+		energyCost = 12,
+		cooldown = 1.5,
+		range = 30,
+		castType = "Instant",
+		effect = { kind = "FlickerStrike", behindOffset = 3, splashRadius = 6, splashDamageMore = -0.5 },
+	},
 }
 
 for _, def in Techniques do
 	table.freeze(def.tags)
 	table.freeze(def.effect)
+	if def.charge then
+		table.freeze(def.charge)
+	end
 	table.freeze(def)
 end
 

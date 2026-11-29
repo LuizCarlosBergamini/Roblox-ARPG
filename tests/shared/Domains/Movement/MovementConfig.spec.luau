@@ -38,5 +38,9 @@ return function(t: any)
 		expect.truthy(validation.interval > 0)
 		expect.truthy(validation.slack >= 0)
 		expect.truthy(validation.speedTolerance >= 1)
+		-- Precisa cobrir pelo menos um intervalo da checagem (senão a posição antiga ainda chega
+		-- depois da janela), sem virar uma brecha longa.
+		expect.truthy(validation.teleportGrace >= validation.interval)
+		expect.truthy(validation.teleportGrace <= 2)
 	end)
 end

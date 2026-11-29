@@ -29,4 +29,10 @@ return function(t: any)
 			expect.equal(Strings.get(key), ptBR[key])
 		end
 	end)
+	-- format preenche campos e deixa visíveis os que faltam.
+	t.test("format fills named fields and keeps missing ones visible", function()
+		expect.equal(Strings.format("supportPanel.affects", { list = "A, B" }), "Afeta: A, B")
+		expect.equal(Strings.format("supportPanel.affects", {}), "Afeta: {list}")
+		expect.equal(Strings.format("missing.key", { list = "x" }), "missing.key")
+	end)
 end

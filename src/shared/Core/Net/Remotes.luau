@@ -42,24 +42,69 @@ export type Event<T> = { name: string, __payload: T }
 export type DodgePayload = { direction: Vector3 }
 export type PerfectDodgePayload = {}
 
-export type UseTechniquePayload = { slot: number, direction: Vector3 }
--- Barra do jogador: slot → id da técnica ("" = vazio) e quantos slots de suporte cada uma tem.
--- Leva também a energia, porque Resources é não-confiável e pode se perder no join.
+-- `aimOffset` (opcional): ponto mirado relativo ao personagem (o servidor limita ao alcance).
+-- Usado por quem mira num ponto (Passo Relâmpago, clones do Eco Fantasma).
+export type UseTechniquePayload = { slot: number, direction: Vector3, aimOffset: Vector3? }
+export type TechniqueChargeStartPayload = { slot: number }
+export type TechniqueReleasePayload = { slot: number, direction: Vector3, aimOffset: Vector3? }
+export type EquipSupportPayload = { techniqueSlot: number, supportSlot: number, supportId: string }
+export type UnequipSupportPayload = { techniqueSlot: number, supportSlot: number }
+-- Barra do jogador: slot → id da técnica ("" = vazio) e seus slots de suporte (false = vazio;
+-- o tamanho da lista é o número de slots). Leva os suportes possuídos e a energia (Resources
+-- é não-confiável e pode se perder no join).
 export type LoadoutPayload = {
-	slots: { [number]: { techniqueId: string, supportSlots: number } },
+	slots: { [number]: { techniqueId: string, supports: { string | false } } },
+	ownedSupports: { string },
 	energy: number,
 	maxEnergy: number,
 }
+export type LoadoutRejectedPayload = { reason: string }
 export type TechniqueRejectedPayload = { slot: number, reason: string }
 export type ResourcesPayload = { energy: number, maxEnergy: number }
-export type TechniqueCastPayload = { casterId: number, techniqueId: string, origin: Vector3, direction: Vector3 }
+export type TechniqueCastPayload = {
+	casterId: number,
+	techniqueId: string,
+	origin: Vector3,
+	direction: Vector3,
+	areaScale: number, -- multiplicador de AreaOfEffect (Área Ampliada) para o VFX acompanhar
+}
 export type ProjectileFiredPayload = {
 	id: number,
 	techniqueId: string,
 	origin: Vector3,
 	velocity: Vector3,
 	range: number,
+	spiralAmplitude: number?, -- suporte Espiral (ProjectileRules.positionAt)
+	spiralWavelength: number?,
 }
+export type ChargeStartedPayload = { casterId: number, techniqueId: string, fullTime: number }
+export type ChargeEndedPayload = { casterId: number }
+export type BeamFiredPayload = {
+	casterId: number,
+	techniqueId: string,
+	origin: Vector3,
+	direction: Vector3,
+	length: number,
+	width: number,
+	duration: number,
+	sweepDegrees: number,
+}
+export type FlickerStruckPayload = {
+	casterId: number,
+	techniqueId: string,
+	echoIndex: number?,
+	from: Vector3,
+	to: Vector3,
+	lookAt: Vector3, -- ponto do alvo, na altura de `to` (para onde quem chegou fica virado)
+}
+export type EchoSummonedPayload = {
+	casterId: number,
+	techniqueId: string,
+	count: number,
+	duration: number,
+	formationRadius: number,
+}
+export type EchoEndedPayload = { casterId: number, techniqueId: string }
 export type ProjectileEndedPayload = { id: number, position: Vector3 }
 export type DamageDealtPayload = {
 	targetId: number, -- Attribute CombatantId do Model atingido
@@ -105,15 +150,68 @@ local events = {
 		schema = {
 			slot = { type = "integer", min = 1, max = 5 },
 			direction = { type = "Vector3", max = 1.01 },
+			aimOffset = { type = "Vector3", max = 500, optional = true },
 		},
 		rateLimit = { count = 12, window = 1 },
 	}) :: Event<UseTechniquePayload>,
+
+	-- Intenção: começar a carregar a técnica do slot (castType "Charge").
+	TechniqueChargeStart = define("TechniqueChargeStart", {
+		direction = "ToServer",
+		reliable = true,
+		schema = {
+			slot = { type = "integer", min = 1, max = 5 },
+		},
+		rateLimit = { count = 8, window = 1 },
+	}) :: Event<TechniqueChargeStartPayload>,
+
+	-- Intenção: soltar a técnica carregada (dispara se carregou o mínimo).
+	TechniqueRelease = define("TechniqueRelease", {
+		direction = "ToServer",
+		reliable = true,
+		schema = {
+			slot = { type = "integer", min = 1, max = 5 },
+			direction = { type = "Vector3", max = 1.01 },
+			aimOffset = { type = "Vector3", max = 500, optional = true },
+		},
+		rateLimit = { count = 8, window = 1 },
+	}) :: Event<TechniqueReleasePayload>,
+
+	-- Intenção: encaixar um suporte (move se já estiver em outra técnica).
+	-- supportSlot max = TechniqueTypes.MAX_SUPPORT_SLOTS (Remotes.spec garante que batem).
+	EquipSupport = define("EquipSupport", {
+		direction = "ToServer",
+		reliable = true,
+		schema = {
+			techniqueSlot = { type = "integer", min = 1, max = 5 },
+			supportSlot = { type = "integer", min = 1, max = 4 },
+			supportId = { type = "string", maxLen = 32 },
+		},
+		rateLimit = { count = 10, window = 1 },
+	}) :: Event<EquipSupportPayload>,
+
+	-- Intenção: tirar o suporte de um slot.
+	UnequipSupport = define("UnequipSupport", {
+		direction = "ToServer",
+		reliable = true,
+		schema = {
+			techniqueSlot = { type = "integer", min = 1, max = 5 },
+			supportSlot = { type = "integer", min = 1, max = 4 },
+		},
+		rateLimit = { count = 10, window = 1 },
+	}) :: Event<UnequipSupportPayload>,
 
 	-- Estado: a barra de técnicas do jogador (no join e quando muda).
 	Loadout = define("Loadout", {
 		direction = "ToClient",
 		reliable = true,
 	}) :: Event<LoadoutPayload>,
+
+	-- O servidor recusou uma troca de suporte (o Loadout seguinte traz o estado certo).
+	LoadoutRejected = define("LoadoutRejected", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<LoadoutRejectedPayload>,
 
 	-- O servidor recusou um uso; o cliente desfaz a recarga prevista.
 	TechniqueRejected = define("TechniqueRejected", {
@@ -142,6 +240,39 @@ local events = {
 		direction = "ToClient",
 		reliable = false,
 	}) :: Event<ProjectileEndedPayload>,
+
+	-- Visual: alguém começou/parou de carregar uma técnica. Só para jogadores perto.
+	ChargeStarted = define("ChargeStarted", {
+		direction = "ToClient",
+		reliable = false,
+	}) :: Event<ChargeStartedPayload>,
+	ChargeEnded = define("ChargeEnded", {
+		direction = "ToClient",
+		reliable = false,
+	}) :: Event<ChargeEndedPayload>,
+
+	-- Visual: um feixe disparou (um evento por feixe). Só para jogadores perto.
+	BeamFired = define("BeamFired", {
+		direction = "ToClient",
+		reliable = false,
+	}) :: Event<BeamFiredPayload>,
+
+	-- Visual: Passo Relâmpago (do lançador ou de um clone) foi de `from` a `to`.
+	FlickerStruck = define("FlickerStruck", {
+		direction = "ToClient",
+		reliable = false,
+	}) :: Event<FlickerStruckPayload>,
+
+	-- Clones do Eco Fantasma apareceram/sumiram. Confiável: o cliente desenha os clones o
+	-- tempo todo enquanto durarem (perder o "sumiram" deixaria fantasmas na tela).
+	EchoSummoned = define("EchoSummoned", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<EchoSummonedPayload>,
+	EchoEnded = define("EchoEnded", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<EchoEndedPayload>,
 
 	-- Visual: número de dano. Só para jogadores perto (Net.fireNear).
 	DamageDealt = define("DamageDealt", {

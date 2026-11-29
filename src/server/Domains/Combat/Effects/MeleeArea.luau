@@ -14,7 +14,7 @@ local function cast(context: EffectTypes.CastContext)
 	local radius = math.max(0, TechniqueRules.effectStat(context.stack, def.tags, "AreaOfEffect", effect.radius or 5))
 	local center = context.origin + context.direction * (effect.offset or 0)
 
-	local hit = { baseDamage = def.baseDamage, damageType = def.damageType, tags = def.tags }
+	local hit = EffectTypes.hitSpec(context)
 	for _, target in CombatService.hostilesOf(context.caster.team) do
 		if HitShapes.inSphere(center, radius, target.root.Position, target.hitRadius) then
 			CombatService.dealHit(context.caster, target, hit)
@@ -22,4 +22,4 @@ local function cast(context: EffectTypes.CastContext)
 	end
 end
 
-return cast
+return { cast = cast } :: EffectTypes.Effect

@@ -6,7 +6,7 @@ local MovementCheck = require(Movement.MovementCheck)
 local DodgeRules = require(Movement.DodgeRules)
 
 -- Valores fixos do teste: independem do balanceamento em Data/.
-local CFG = { interval = 0.5, speedTolerance = 1.5, slack = 2 }
+local CFG = { interval = 0.5, speedTolerance = 1.5, slack = 2, teleportGrace = 0.75 }
 local DODGE = { duration = 0.4, distance = 14, cooldown = 0.75, perfectWindow = 0.2, latencyGrace = 0.1 }
 local SPEED = 16
 
@@ -75,6 +75,43 @@ return function(t: any)
 			expect.falsy(MovementCheck.rolledDuring(state, 10, 10.5, DODGE))
 			DodgeRules.start(state, 11) -- depois de 10.5 + 0.1
 			expect.falsy(MovementCheck.rolledDuring(state, 10, 10.5, DODGE))
+		end)
+	end)
+	-- Bug: o Passo Relâmpago move o personagem no servidor, mas o cliente (dono da física) ainda
+	-- mandava a posição de antes; a checagem via "voltar" como teleporte e desfazia o golpe.
+	t.describe("server teleport grace", function()
+		local from = Vector3.new(0, 0, 0)
+		local destination = Vector3.new(25, 0, 0)
+		local teleport = { from = from, at = 10 }
+
+		t.test("stale position near the origin is accepted right after the teleport", function()
+			local origins = MovementCheck.origins(destination, teleport, 10.2, CFG)
+			expect.truthy(MovementCheck.isValidFromAny(origins, from, 0.5, SPEED, false, CFG, DODGE))
+			expect.truthy(MovementCheck.isValidFromAny(origins, destination, 0.5, SPEED, false, CFG, DODGE))
+		end)
+
+		t.test("grace window edges are inclusive and end after teleportGrace", function()
+			expect.truthy(MovementCheck.inTeleportGrace(teleport, 10, CFG))
+			expect.truthy(MovementCheck.inTeleportGrace(teleport, 10.75, CFG))
+			expect.falsy(MovementCheck.inTeleportGrace(teleport, 10.76, CFG))
+			expect.falsy(MovementCheck.inTeleportGrace(teleport, 9.9, CFG))
+			expect.falsy(MovementCheck.inTeleportGrace(nil, 10, CFG))
+		end)
+
+		t.test("after the window only the last valid position counts", function()
+			local origins = MovementCheck.origins(destination, teleport, 11, CFG)
+			expect.equal(#origins, 1)
+			expect.falsy(MovementCheck.isValidFromAny(origins, from, 0.5, SPEED, false, CFG, DODGE))
+		end)
+
+		t.test("a jump far from both origins is still rejected during the window", function()
+			local origins = MovementCheck.origins(destination, teleport, 10.2, CFG)
+			local elsewhere = Vector3.new(0, 0, 60)
+			expect.falsy(MovementCheck.isValidFromAny(origins, elsewhere, 0.5, SPEED, false, CFG, DODGE))
+		end)
+
+		t.test("no origins means nothing is valid", function()
+			expect.falsy(MovementCheck.isValidFromAny({}, from, 0.5, SPEED, false, CFG, DODGE))
 		end)
 	end)
 end

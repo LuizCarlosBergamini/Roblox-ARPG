@@ -10,13 +10,17 @@ local UserInputService = game:GetService("UserInputService")
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
 
-export type ActionName = "Dodge" | "Zoom" | "Technique"
+export type ActionName = "Dodge" | "Zoom" | "Technique" | "TechniqueRelease" | "SupportPanel"
 
 -- Botões simples (toque = ação) de StarterGui.MobileControls. Os botões de técnica
 -- (Tech1..Tech5) têm mira por arrasto e ficam no TouchAimController.
 local TOUCH_BUTTONS: { [string]: ActionName } = {
 	DodgeButton = "Dodge",
+	SupportButton = "SupportPanel",
 }
+
+-- Tecla do painel de suportes.
+local SUPPORT_PANEL_KEY = Enum.KeyCode.K
 
 -- Teclas da barra de técnicas (slot = índice). Mudar controles = mudar só aqui.
 local TECHNIQUE_KEYS: { Enum.KeyCode } = {
@@ -40,8 +44,10 @@ local InputController = {
 	TECHNIQUE_KEYS = TECHNIQUE_KEYS,
 	-- (action, value, direction?):
 	--   Dodge → 1; Zoom → +1 aproxima, −1 afasta;
-	--   Technique → slot (1..5); direction só quando o jogador mirou (arrasto no mobile);
-	--   fromTouch = veio de um botão de toque (sem direção → auto-mira no inimigo mais próximo).
+	--   Technique → slot (1..5) ao apertar; TechniqueRelease → slot ao soltar (técnicas
+	--   carregadas disparam ao soltar); direction só quando o jogador mirou (arrasto no mobile);
+	--   fromTouch = veio de um botão de toque (sem direção → auto-mira no inimigo mais próximo);
+	--   SupportPanel → abre/fecha o painel de suportes.
 	action = Signal.new() :: Signal.Signal<ActionName, number, Vector3?, boolean?>,
 }
 
@@ -67,11 +73,11 @@ local function onTechniqueAction(
 	state: Enum.UserInputState,
 	input: InputObject
 ): Enum.ContextActionResult
-	if state == Enum.UserInputState.Begin then
-		local slot = table.find(TECHNIQUE_KEYS, input.KeyCode) or table.find(TECHNIQUE_GAMEPAD, input.KeyCode)
-		if slot then
-			InputController.action:fire("Technique", slot, nil, false)
-		end
+	local slot = table.find(TECHNIQUE_KEYS, input.KeyCode) or table.find(TECHNIQUE_GAMEPAD, input.KeyCode)
+	if slot and state == Enum.UserInputState.Begin then
+		InputController.action:fire("Technique", slot, nil, false)
+	elseif slot and (state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel) then
+		InputController.action:fire("TechniqueRelease", slot, nil, false)
 	end
 	return Enum.ContextActionResult.Sink
 end
@@ -136,6 +142,13 @@ function InputController:start()
 		Enum.ContextActionPriority.High.Value,
 		table.unpack(techniqueInputs)
 	)
+
+	ContextActionService:BindAction("SupportPanel", function(_name, state, _input)
+		if state == Enum.UserInputState.Begin then
+			InputController.action:fire("SupportPanel", 1, nil, false)
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, SUPPORT_PANEL_KEY)
 
 	UserInputService.InputChanged:Connect(function(input, gameProcessed)
 		if not gameProcessed and input.UserInputType == Enum.UserInputType.MouseWheel then

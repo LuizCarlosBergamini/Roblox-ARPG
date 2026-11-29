@@ -1,7 +1,7 @@
 --!strict
 -- Loop de runtime dos projéteis no servidor (CLAUDE.md §9.8: Heartbeat com delta).
--- A regra (andar, acertar, perfurar, parar) está em shared ProjectileRules; aqui só
--- juntamos alvos, checamos paredes com raycast e aplicamos o dano.
+-- A regra (andar, acertar, perfurar, parar, espiral) está em shared ProjectileRules; aqui só
+-- juntamos alvos, checamos paredes com raycast (CombatQuery) e aplicamos o dano.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -9,7 +9,16 @@ local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local CombatRules = require(ReplicatedStorage.Shared.Domains.Combat.CombatRules)
 local ProjectileRules = require(ReplicatedStorage.Shared.Domains.Combat.ProjectileRules)
+local CombatQuery = require(script.Parent.CombatQuery)
 local CombatService = require(script.Parent.CombatService)
+
+export type LaunchParams = {
+	speed: number,
+	range: number,
+	radius: number,
+	pierce: number,
+	spiral: ProjectileRules.Spiral?,
+}
 
 type Live = {
 	id: number,
@@ -25,29 +34,10 @@ local nextId = 0
 local net: NetModule.Net
 local connection: RBXScriptConnection?
 
--- Um RaycastParams reaproveitado: ignora todos os combatentes vivos (paredes param projéteis,
--- personagens não). O filtro só é refeito quando alguém entra, sai ou morre.
-local wallParams = RaycastParams.new()
-wallParams.FilterType = Enum.RaycastFilterType.Exclude
-local wallParamsVersion = -1
-
 -- Alvos por time do lançador, montados no máximo uma vez por frame (posições mudam a cada
 -- frame) e refeitos se o conjunto mudar no meio do frame (alguém morreu: não absorve mais tiros).
 local frameTargets: { [CombatRules.Team]: { ProjectileRules.Target } } = {}
 local frameTargetsVersion = -1
-
-local function refreshWallFilter()
-	local version = CombatService.rosterVersion()
-	if version == wallParamsVersion then
-		return
-	end
-	wallParamsVersion = version
-	local models: { Instance } = {}
-	for _, combatant in CombatService.alive() do
-		table.insert(models, combatant.model)
-	end
-	wallParams.FilterDescendantsInstances = models
-end
 
 local function targetsFor(team: CombatRules.Team): { ProjectileRules.Target }
 	local version = CombatService.rosterVersion()
@@ -67,15 +57,6 @@ local function targetsFor(team: CombatRules.Team): { ProjectileRules.Target }
 	return targets
 end
 
-local function wallDistance(from: Vector3, delta: Vector3): number?
-	if delta.Magnitude <= 0 then
-		return nil
-	end
-	refreshWallFilter()
-	local result = workspace:Raycast(from, delta, wallParams)
-	return result and (result.Position - from).Magnitude
-end
-
 local function step(dt: number)
 	if next(live) == nil then
 		return
@@ -84,8 +65,7 @@ local function step(dt: number)
 	for id, entry in live do
 		local projectile = entry.projectile
 		local targets = targetsFor(entry.caster.team)
-		local delta = projectile.direction * math.min(projectile.speed * dt, projectile.range - projectile.traveled)
-		local wall = wallDistance(projectile.position, delta)
+		local wall = CombatQuery.wallDistance(projectile.position, ProjectileRules.nextDelta(projectile, dt))
 
 		local hits, finished = ProjectileRules.step(projectile, dt, targets, wall)
 		for _, targetId in hits do
@@ -118,20 +98,21 @@ function ProjectileSim.launch(
 	hit: CombatService.HitSpec,
 	origin: Vector3,
 	direction: Vector3,
-	speed: number,
-	range: number,
-	radius: number,
-	pierce: number
+	params: LaunchParams
 ): number
 	nextId += 1
-	local projectile = ProjectileRules.new(origin, direction, speed, range, radius, pierce)
+	local projectile =
+		ProjectileRules.new(origin, direction, params.speed, params.range, params.radius, params.pierce, params.spiral)
 	live[nextId] = { id = nextId, caster = caster, hit = hit, projectile = projectile }
+	local spiral = projectile.spiral
 	net.fireNear(origin, Remotes.events.ProjectileFired, {
 		id = nextId,
 		techniqueId = techniqueId,
 		origin = origin,
-		velocity = projectile.direction * speed,
-		range = range,
+		velocity = projectile.direction * params.speed,
+		range = params.range,
+		spiralAmplitude = spiral and spiral.amplitude,
+		spiralWavelength = spiral and spiral.wavelength,
 	})
 	return nextId
 end

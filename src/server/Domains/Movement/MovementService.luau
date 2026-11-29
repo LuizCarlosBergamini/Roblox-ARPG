@@ -10,9 +10,11 @@ local Trove = require(ReplicatedStorage.Packages.trove)
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
+local Signal = require(ReplicatedStorage.Shared.Core.Signal)
 local MovementConfig = require(ReplicatedStorage.Shared.Domains.Movement.Data.MovementConfig)
 local DodgeRules = require(ReplicatedStorage.Shared.Domains.Movement.DodgeRules)
 local MovementCheck = require(ReplicatedStorage.Shared.Domains.Movement.MovementCheck)
+local SpeedRules = require(ReplicatedStorage.Shared.Domains.Movement.SpeedRules)
 
 -- O pacote do Wally não reexporta o tipo; derivamos do construtor.
 type TroveObject = typeof(Trove.new())
@@ -24,10 +26,18 @@ type PlayerState = {
 	-- Última posição aceita pela checagem de deslocamento e quando foi medida.
 	lastValid: CFrame?,
 	lastCheck: number,
+	-- Multiplicadores de velocidade por fonte (ex.: "charge") e a maior velocidade desde a
+	-- última checagem (quem desacelerou no meio do intervalo não é tratado como speed hack).
+	speedMultipliers: SpeedRules.Multipliers,
+	speedPeak: number,
+	-- Último teleporte feito pelo servidor (MovementCheck aceita a posição antiga por um tempo).
+	teleport: MovementCheck.Teleport?,
 }
 
 local MovementService = {
 	name = "MovementService",
+	-- (player) — um rolamento começou (técnicas carregando são canceladas).
+	dodged = Signal.new() :: Signal.Signal<Player>,
 }
 
 local states: { [Player]: PlayerState } = {}
@@ -53,8 +63,22 @@ local function resetBaseline(player: Player)
 	end
 end
 
+local function applyWalkSpeed(player: Player, state: PlayerState)
+	local _, humanoid = getRoot(player)
+	local speed = SpeedRules.walkSpeed(MovementConfig.WALK_SPEED, state.speedMultipliers)
+	state.speedPeak = math.max(state.speedPeak, speed)
+	if humanoid then
+		humanoid.WalkSpeed = speed
+	end
+end
+
 local function setupCharacter(player: Player, character: Model)
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
+	local state = states[player]
+	if state then
+		-- Personagem novo começa sem lentidões/bônus do anterior.
+		table.clear(state.speedMultipliers)
+	end
 	humanoid.WalkSpeed = MovementConfig.WALK_SPEED
 	-- ARPG não pula; JumpHeight replica e também esconde o botão de pulo no mobile.
 	humanoid.UseJumpPower = false
@@ -65,7 +89,14 @@ end
 
 local function onPlayerAdded(player: Player)
 	local trove = Trove.new()
-	states[player] = { dodge = DodgeRules.newState(), trove = trove, lastValid = nil, lastCheck = os.clock() }
+	states[player] = {
+		dodge = DodgeRules.newState(),
+		trove = trove,
+		lastValid = nil,
+		lastCheck = os.clock(),
+		speedMultipliers = {},
+		speedPeak = MovementConfig.WALK_SPEED,
+	}
 	trove:Connect(player.CharacterAdded, function(character: Model)
 		setupCharacter(player, character)
 	end)
@@ -94,6 +125,7 @@ local function onDodge(player: Player, _payload: Remotes.DodgePayload)
 		return
 	end
 	DodgeRules.start(state.dodge, now)
+	MovementService.dodged:fire(player)
 end
 
 -- Compara cada personagem com a última posição aceita; deslocamento impossível volta.
@@ -110,12 +142,13 @@ local function checkMovement(now: number)
 			continue
 		end
 		local rolled = MovementCheck.rolledDuring(state.dodge, state.lastCheck, now, MovementConfig.Dodge)
+		local origins = MovementCheck.origins(lastValid.Position, state.teleport, now, cfg)
 		if
-			MovementCheck.isValid(
-				lastValid.Position,
+			MovementCheck.isValidFromAny(
+				origins,
 				root.Position,
 				dt,
-				humanoid.WalkSpeed,
+				math.max(humanoid.WalkSpeed, state.speedPeak),
 				rolled,
 				cfg,
 				MovementConfig.Dodge
@@ -132,6 +165,7 @@ local function checkMovement(now: number)
 			end
 		end
 		state.lastCheck = now
+		state.speedPeak = humanoid.WalkSpeed
 	end
 end
 
@@ -152,9 +186,30 @@ function MovementService:start()
 end
 
 -- API pública: o servidor moveu o personagem de propósito (teleporte, empurrão, troca de área).
--- Chame depois de mover, para a checagem não desfazer o movimento.
-function MovementService.teleported(player: Player)
+-- Chame depois de mover, para a checagem não desfazer o movimento. `from` = onde o personagem
+-- estava antes: por um instante o cliente (dono da física) ainda manda posições de lá.
+function MovementService.teleported(player: Player, from: Vector3?)
+	local state = states[player]
+	if state and from then
+		state.teleport = { from = from, at = os.clock() }
+	end
 	resetBaseline(player)
+end
+
+-- API pública: multiplica a velocidade de andar por `value` enquanto a fonte estiver ativa
+-- (ex.: "charge" = 0.5 ao carregar o Canhão). `nil` remove a fonte. Quem decide a velocidade
+-- é sempre este serviço, para a checagem de deslocamento continuar coerente.
+function MovementService.setSpeedMultiplier(player: Player, source: string, value: number?)
+	local state = states[player]
+	if not state then
+		return
+	end
+	if value then
+		state.speedMultipliers[source] = value
+	else
+		state.speedMultipliers[source] = nil
+	end
+	applyWalkSpeed(player, state)
 end
 
 -- API pública: o jogador está rolando agora? (técnicas ficam bloqueadas durante o rolamento)

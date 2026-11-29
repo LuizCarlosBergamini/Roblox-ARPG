@@ -39,6 +39,9 @@ export type HitSpec = {
 	baseDamage: number,
 	damageType: Types.DamageType,
 	tags: { Types.Tag },
+	-- Stack do lançamento (SupportResolver: lançador + suportes + carga...). Sem ele, usa o
+	-- stack do atacante — sem isso os suportes de dano seriam ignorados.
+	stack: ModifierStack.ModifierStack?,
 }
 
 local PLAYER_HIT_RADIUS = 1.5
@@ -171,7 +174,7 @@ function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitS
 		baseDamage = hit.baseDamage,
 		damageType = hit.damageType,
 		tags = hit.tags,
-		attackerStack = attacker.stack,
+		attackerStack = hit.stack or attacker.stack,
 		mitigation = target.mitigation,
 	}, rng)
 

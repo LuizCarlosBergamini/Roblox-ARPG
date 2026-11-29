@@ -9,6 +9,10 @@ local ModifierStack = require(ReplicatedStorage.Shared.Domains.Combat.ModifierSt
 -- Defs fixas do teste: independem do balanceamento em Data/.
 local DEFS: any = {
 	Bolt = { id = "Bolt", energyCost = 10, cooldown = 1, tags = { "Projectile" } },
+	Slash = { id = "Slash", energyCost = 5, cooldown = 2, tags = { "Melee", "Attack" } },
+}
+local SUPPORTS: any = {
+	Pricey = { id = "Pricey", requiredTags = {}, modifiers = {}, costMultiplier = 2 },
 }
 
 local function loadout(): TechniqueTypes.Loadout
@@ -119,6 +123,47 @@ return function(t: any)
 			})
 			expect.equal(TechniqueRules.effectStat(stack, { "Projectile" }, "ProjectileCount", 1), 3)
 			expect.equal(TechniqueRules.effectStat(stack, { "Area" }, "AreaOfEffect", 4), 6)
+		end)
+	end)
+	t.describe("supports and attack speed", function()
+		-- costMultiplier multiplica o custo; nil = ×1; negativo vira 0.
+		t.test("energyCost applies the support cost multiplier", function()
+			expect.equal(TechniqueRules.energyCost(DEFS.Bolt, 1.5), 15)
+			expect.equal(TechniqueRules.energyCost(DEFS.Bolt, nil), 10)
+			expect.equal(TechniqueRules.energyCost(DEFS.Bolt, -1), 0)
+		end)
+
+		-- canUse usa o custo com suportes: 10 × 2 = 20.
+		t.test("canUse checks energy against the supported cost", function()
+			local bar = loadout()
+			bar[1].supportSlots = { "Pricey", false }
+			expect.equal(TechniqueRules.canUse(bar, {}, 1, 19.99, 0, false, DEFS, SUPPORTS), "Energy")
+			expect.equal(TechniqueRules.canUse(bar, {}, 1, 20, 0, false, DEFS, SUPPORTS), "Ok")
+		end)
+
+		-- Velocidade de ataque divide a recarga de técnicas Attack.
+		t.test("attack speed divides the cooldown of Attack techniques", function()
+			local stack = ModifierStack.new({
+				{ stat = "AttackSpeed", kind = "Increased", value = 1, source = "test" } :: any,
+			})
+			expect.equal(TechniqueRules.effectiveCooldown(DEFS.Slash, stack, DEFS.Slash.tags), 1)
+			expect.equal(TechniqueRules.effectiveCooldown(DEFS.Slash, ModifierStack.new(), DEFS.Slash.tags), 2)
+		end)
+
+		-- Sem a tag Attack, velocidade de ataque não importa.
+		t.test("attack speed ignores techniques without the Attack tag", function()
+			local stack = ModifierStack.new({
+				{ stat = "AttackSpeed", kind = "Increased", value = 1, source = "test" } :: any,
+			})
+			expect.equal(TechniqueRules.effectiveCooldown(DEFS.Bolt, stack, DEFS.Bolt.tags), 1)
+		end)
+
+		-- "Less" de 100%+ de velocidade não divide por zero: piso de 0.1 (recarga ×10).
+		t.test("attack speed has a floor so cooldowns never explode", function()
+			local stack = ModifierStack.new({
+				{ stat = "AttackSpeed", kind = "More", value = -1, source = "test" } :: any,
+			})
+			expect.near(TechniqueRules.effectiveCooldown(DEFS.Slash, stack, DEFS.Slash.tags), 20)
 		end)
 	end)
 end

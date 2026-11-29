@@ -1,0 +1,131 @@
+--!strict
+-- Persistência do jogador (CLAUDE.md §9.9): ProfileStore com session lock, `dataVersion`
+-- e migrações (SaveSchema), dados por realm e por personagem.
+-- Dono do save: outros domínios leem o personagem ativo por funções públicas e gravam de
+-- volta por funções públicas (nunca mexem no profile direto).
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local ProfileStore = require(ServerScriptService.ServerPackages.profilestore)
+local Constants = require(ReplicatedStorage.Shared.Core.Constants)
+local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
+local Signal = require(ReplicatedStorage.Shared.Core.Signal)
+local SaveSchema = require(ReplicatedStorage.Shared.Domains.Player.SaveSchema)
+local Classes = require(ReplicatedStorage.Shared.Domains.Progression.Data.Classes)
+local Supports = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Supports)
+local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
+local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
+
+-- O pacote (via pesde) não reexporta os tipos; só o que este serviço usa.
+type Profile = {
+	Data: SaveSchema.SaveData,
+	Reconcile: (self: any) -> (),
+	EndSession: (self: any) -> (),
+	AddUserId: (self: any, userId: number) -> (),
+	OnSessionEnd: { Connect: (self: any, listener: () -> ()) -> any },
+}
+type Store = {
+	StartSessionAsync: (self: any, key: string, params: { Cancel: () -> boolean }) -> Profile?,
+}
+
+local PlayerDataService = {
+	name = "PlayerDataService",
+	-- (player, personagem ativo) — o save do jogador está pronto para uso.
+	loaded = Signal.new() :: Signal.Signal<Player, SaveSchema.CharacterData>,
+}
+
+local store: Store
+local mockStore: Store
+local profiles: { [Player]: Profile } = {}
+
+local function useMock(): boolean
+	return RunService:IsStudio() and not Constants.USE_REAL_DATASTORE_IN_STUDIO
+end
+
+local function activeCharacter(profile: Profile): SaveSchema.CharacterData
+	local classDef = Classes.defs[Classes.DEFAULT_CLASS]
+	local character = SaveSchema.ensureActiveCharacter(profile.Data, Constants.DEFAULT_REALM, classDef)
+	return character
+end
+
+local function onPlayerAdded(player: Player)
+	local source = if useMock() then mockStore else store
+	local profile = source:StartSessionAsync(`Player_{player.UserId}`, {
+		Cancel = function()
+			return player.Parent ~= Players
+		end,
+	})
+	if not profile then
+		-- Outro servidor segurou a sessão ou o DataStore falhou: sem save, não joga.
+		player:Kick("Não foi possível carregar seus dados. Tente entrar de novo.")
+		return
+	end
+	profile:AddUserId(player.UserId) -- GDPR
+	profile:Reconcile()
+	profile.OnSessionEnd:Connect(function()
+		profiles[player] = nil
+		player:Kick("Sua sessão foi aberta em outro servidor.")
+	end)
+	if player.Parent ~= Players then
+		profile:EndSession()
+		return
+	end
+
+	local ok, err = pcall(SaveSchema.migrate, profile.Data)
+	if not ok then
+		-- Save mais novo que este servidor: não sobrescrever.
+		warn(`[PlayerDataService] {player.Name}: {err}`)
+		profile:EndSession()
+		player:Kick("Seus dados são de uma versão mais nova do jogo. Tente outro servidor.")
+		return
+	end
+	local character = activeCharacter(profile)
+	local fixes = SaveSchema.sanitize(character, Techniques, Supports)
+	if fixes > 0 then
+		warn(`[PlayerDataService] {player.Name}: {fixes} correção(ões) no save`)
+	end
+
+	profiles[player] = profile
+	PlayerDataService.loaded:fire(player, character)
+end
+
+local function onPlayerRemoving(player: Player)
+	local profile = profiles[player]
+	profiles[player] = nil
+	if profile then
+		profile:EndSession()
+	end
+end
+
+-- API pública: personagem ativo do jogador (nil enquanto o save carrega).
+-- Leitura: quem precisa mudar o save chama uma função de escrita abaixo.
+function PlayerDataService.getCharacter(player: Player): SaveSchema.CharacterData?
+	local profile = profiles[player]
+	return profile and activeCharacter(profile)
+end
+
+-- API pública: grava a barra de técnicas (com suportes) do personagem ativo.
+function PlayerDataService.setTechniqueBar(player: Player, loadout: TechniqueTypes.Loadout)
+	local character = PlayerDataService.getCharacter(player)
+	if character then
+		SaveSchema.writeLoadout(character, loadout)
+	end
+end
+
+function PlayerDataService:init(_ctx: Lifecycle.Context)
+	local profileStore: any = ProfileStore.New(Constants.PROFILE_STORE_NAME, SaveSchema.template() :: any)
+	store = profileStore
+	mockStore = profileStore.Mock
+end
+
+function PlayerDataService:start()
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	for _, player in Players:GetPlayers() do
+		task.spawn(onPlayerAdded, player)
+	end
+end
+
+return PlayerDataService

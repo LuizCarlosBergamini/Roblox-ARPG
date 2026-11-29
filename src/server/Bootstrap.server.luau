@@ -25,6 +25,7 @@ end
 local Domains = script.Parent.Domains
 
 Lifecycle.run({
+	Domains.Player.PlayerDataService,
 	Domains.Movement.MovementService,
 	Domains.Combat.CombatService,
 	Domains.Techniques.TechniqueService,

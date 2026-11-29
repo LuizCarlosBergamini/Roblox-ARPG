@@ -180,7 +180,7 @@ local function refreshCosts()
 		for _, widget in list do
 			if widget.costLabel then
 				widget.costLabel.Visible = def ~= nil
-				widget.costLabel.Text = if def then TechniqueRules.formatCost(TechniqueRules.energyCost(def)) else ""
+				widget.costLabel.Text = if def then TechniqueRules.formatCost(techniques.energyCost(slot)) else ""
 			end
 			if widget.disabledOverlay then
 				widget.disabledOverlay.Visible = def ~= nil and not affordable
@@ -189,8 +189,14 @@ local function refreshCosts()
 	end
 end
 
--- Clique/tecla num botão sem energia: brilho de "apertado" + aviso subindo acima do botão.
-local function playNotEnoughEnergy(slot: number)
+-- Motivos de recusa que viram aviso no botão → chave da tabela de strings.
+local REJECTION_MESSAGES: { [string]: string } = {
+	Energy = "hud.notEnoughEnergy",
+	NoTarget = "technique.reject.NoTarget",
+}
+
+-- Uso recusado (sem energia, sem alvo...): brilho de "apertado" + aviso subindo acima do botão.
+local function playRejection(slot: number, messageKey: string)
 	local list = costWidgets[slot]
 	if not list then
 		return
@@ -221,7 +227,7 @@ local function playNotEnoughEnergy(slot: number)
 		local message = widget.message
 		local home = widget.messageHome
 		if message and home then
-			message.Text = Strings.get("hud.notEnoughEnergy")
+			message.Text = Strings.get(messageKey)
 			message.Position = home
 			message.TextTransparency = 0
 			message.BackgroundTransparency = widget.messageBackground
@@ -330,8 +336,9 @@ function HUDController:start()
 	techniques.changed:connect(refreshSlots)
 	techniques.changed:connect(refreshCosts)
 	techniques.rejected:connect(function(index: number, reason: string)
-		if reason == "Energy" then
-			playNotEnoughEnergy(index)
+		local messageKey = REJECTION_MESSAGES[reason]
+		if messageKey then
+			playRejection(index, messageKey)
 		end
 	end)
 	UserInputService.LastInputTypeChanged:Connect(refreshSlots)

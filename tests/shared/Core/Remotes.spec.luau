@@ -80,4 +80,34 @@ return function(t: any)
 		end
 		expect.equal(count, defCount)
 	end)
+	-- Todos os eventos com slot da barra cobrem exatamente a barra; slots de suporte, o máximo.
+	t.test("bar and support slot ranges match the technique limits", function()
+		for _, name in { "TechniqueChargeStart", "TechniqueRelease" } do
+			local slot = (Remotes.defs[name].schema :: any).slot
+			expect.equal(slot.min, 1)
+			expect.equal(slot.max, TechniqueTypes.BAR_SIZE)
+		end
+		for _, name in { "EquipSupport", "UnequipSupport" } do
+			local schema = Remotes.defs[name].schema :: any
+			expect.equal(schema.techniqueSlot.max, TechniqueTypes.BAR_SIZE)
+			expect.equal(schema.supportSlot.min, 1)
+			expect.equal(schema.supportSlot.max, TechniqueTypes.MAX_SUPPORT_SLOTS)
+		end
+	end)
+
+	-- aimOffset é opcional, mas quando vem tem magnitude limitada.
+	t.test("aimOffset is optional and bounded", function()
+		local schema = Remotes.defs.UseTechnique.schema :: any
+		local dir = Vector3.new(0, 0, -1)
+		expect.truthy(Validate.check(schema, { slot = 1, direction = dir, aimOffset = Vector3.new(20, 0, 5) }))
+		expect.falsy(Validate.check(schema, { slot = 1, direction = dir, aimOffset = Vector3.new(1e6, 0, 0) }))
+	end)
+
+	-- EquipSupport: id de suporte com tamanho limitado.
+	t.test("EquipSupport rejects oversized support ids", function()
+		local schema = Remotes.defs.EquipSupport.schema :: any
+		expect.truthy(Validate.check(schema, { techniqueSlot = 1, supportSlot = 2, supportId = "Spiral" }))
+		expect.falsy(Validate.check(schema, { techniqueSlot = 1, supportSlot = 2, supportId = string.rep("x", 33) }))
+		expect.falsy(Validate.check(schema, { techniqueSlot = 1, supportSlot = 5, supportId = "Spiral" }))
+	end)
 end

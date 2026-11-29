@@ -1,42 +1,69 @@
 --!strict
--- Barra de técnicas, energia e uso de técnica (autoridade; CLAUDE.md §9.1).
--- O cliente pede `UseTechnique(slot, direction)`; aqui se valida slot, rolamento,
--- recarga e energia (TechniqueRules/EnergyRules) e se dispara a estratégia do efeito.
+-- Barra de técnicas, suportes, energia e uso de técnica (autoridade; CLAUDE.md §9.1).
+-- Intenções do cliente:
+--   • `UseTechnique(slot, direction, aimOffset?)` — técnicas instantâneas;
+--   • `TechniqueChargeStart(slot)` / `TechniqueRelease(slot, ...)` — técnicas carregadas;
+--   • `EquipSupport` / `UnequipSupport` — painel de suportes.
+-- Aqui se valida slot, rolamento, carga, recarga e energia (TechniqueRules/EnergyRules/
+-- ChargeRules/SupportRules), resolve a técnica com seus suportes (SupportResolver) e dispara
+-- a estratégia do efeito. A barra vem do save e volta para ele (PlayerDataService).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Types = require(ReplicatedStorage.Shared.Core.Types)
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
+local SaveSchema = require(ReplicatedStorage.Shared.Domains.Player.SaveSchema)
 local Classes = require(ReplicatedStorage.Shared.Domains.Progression.Data.Classes)
+local Supports = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Supports)
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
+local ChargeRules = require(ReplicatedStorage.Shared.Domains.Techniques.ChargeRules)
 local EnergyRules = require(ReplicatedStorage.Shared.Domains.Techniques.EnergyRules)
+local SupportResolver = require(ReplicatedStorage.Shared.Domains.Techniques.SupportResolver)
+local SupportRules = require(ReplicatedStorage.Shared.Domains.Techniques.SupportRules)
 local TechniqueRules = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueRules)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
 
 local Combat = script.Parent.Parent.Combat
+local BeamSim = require(Combat.BeamSim)
 local ProjectileSim = require(Combat.ProjectileSim)
 local CombatServiceModule = require(Combat.CombatService)
 local EffectTypes = require(Combat.Effects.EffectTypes)
+local EchoSystem = require(script.Parent.EchoSystem)
 
 -- Estratégias registradas por EffectKind (nada de if gigante).
 local EFFECTS: { [string]: EffectTypes.Effect } = {
-	Projectile = require(Combat.Effects.Projectile) :: any,
-	MeleeArea = require(Combat.Effects.MeleeArea) :: any,
+	Projectile = require(Combat.Effects.Projectile),
+	MeleeArea = require(Combat.Effects.MeleeArea),
+	Beam = require(Combat.Effects.Beam),
+	FlickerStrike = require(Combat.Effects.FlickerStrike),
+	Summon = require(Combat.Effects.Summon),
 }
 
 -- Altura do lançamento acima do pé do HumanoidRootPart (projétil voa na altura do peito).
 local CAST_HEIGHT = 0
 local RESOURCES_INTERVAL = 0.1
+local CHARGE_SOURCE = "charge"
+
+export type CastRequest = EchoSystem.CastRequest
+
+type ChargeState = {
+	slot: number,
+	startedAt: number,
+	def: TechniqueTypes.TechniqueDef,
+}
 
 type PlayerState = {
 	loadout: TechniqueTypes.Loadout,
+	ownedSupports: { string },
 	cooldowns: TechniqueRules.Cooldowns,
 	energy: number,
 	maxEnergy: number,
 	energyRegen: number,
 	lastSentEnergy: number?,
+	charging: ChargeState?,
 }
 
 local TechniqueService = {
@@ -47,30 +74,23 @@ local net: NetModule.Net
 local getModule: (name: string) -> any
 type CombatService = typeof(require(script.Parent.Parent.Combat.CombatService))
 type MovementService = typeof(require(script.Parent.Parent.Movement.MovementService))
+type PlayerDataService = typeof(require(script.Parent.Parent.Player.PlayerDataService))
 local combat: CombatService
 local movement: MovementService
+local playerData: PlayerDataService
 local states: { [Player]: PlayerState } = {}
-
-local function buildLoadout(classDef: Classes.ClassDef): TechniqueTypes.Loadout
-	local loadout: TechniqueTypes.Loadout = {}
-	for slot, techniqueId in classDef.startingTechniques do
-		if slot <= TechniqueTypes.BAR_SIZE then
-			loadout[slot] = TechniqueTypes.newInstance(techniqueId, classDef.supportSlotsPerTechnique)
-		end
-	end
-	return loadout
-end
 
 local function sendLoadout(player: Player, state: PlayerState)
 	local slots = {}
 	for slot = 1, TechniqueTypes.BAR_SIZE do
 		local instance = state.loadout[slot]
 		slots[slot] = if instance
-			then { techniqueId = instance.techniqueId, supportSlots = #instance.supportSlots }
-			else { techniqueId = "", supportSlots = 0 }
+			then { techniqueId = instance.techniqueId, supports = table.clone(instance.supportSlots) }
+			else { techniqueId = "", supports = {} }
 	end
 	net.fireClient(player, Remotes.events.Loadout, {
 		slots = slots,
+		ownedSupports = table.clone(state.ownedSupports),
 		energy = state.energy,
 		maxEnergy = state.maxEnergy,
 	})
@@ -81,51 +101,153 @@ local function sendResources(player: Player, state: PlayerState)
 	net.fireClient(player, Remotes.events.Resources, { energy = state.energy, maxEnergy = state.maxEnergy })
 end
 
-local function onPlayerAdded(player: Player)
-	local classDef = Classes.defs[Classes.DEFAULT_CLASS]
+local function onDataLoaded(player: Player, character: SaveSchema.CharacterData)
+	if states[player] or player.Parent ~= Players then
+		return
+	end
+	local classDef = Classes.defs[character.classId] or Classes.defs[Classes.DEFAULT_CLASS]
 	local state: PlayerState = {
-		loadout = buildLoadout(classDef),
+		loadout = SaveSchema.toLoadout(character),
+		ownedSupports = table.clone(character.ownedSupports),
 		cooldowns = TechniqueRules.newCooldowns(),
 		energy = classDef.baseStats.MaxEnergy,
 		maxEnergy = classDef.baseStats.MaxEnergy,
 		energyRegen = classDef.baseStats.EnergyRegen,
 		lastSentEnergy = nil,
+		charging = nil,
 	}
 	states[player] = state
 	sendLoadout(player, state)
 end
 
--- Lança uma técnica a partir de qualquer Combatant (jogador hoje; clones do Eco Fantasma depois).
-function TechniqueService.cast(
-	caster: CombatServiceModule.Combatant,
-	instance: TechniqueTypes.TechniqueInstance,
-	origin: Vector3,
-	direction: Vector3
-)
+-- Ponto mirado: `aimOffset` (relativo ao lançador, limitado ao alcance) ou a frente da mira.
+local function aimPointFor(origin: Vector3, direction: Vector3, aimOffset: Vector3?, range: number): Vector3
+	if aimOffset then
+		local flat = Vector3.new(aimOffset.X, 0, aimOffset.Z)
+		if flat.Magnitude > range then
+			flat = if flat.Magnitude > 0 then flat.Unit * range else flat
+		end
+		return origin + flat
+	end
+	return origin + direction * range
+end
+
+-- Lança uma técnica a partir de qualquer Combatant (jogador ou clone do Eco Fantasma).
+-- Resolve suportes, roda a checagem do efeito e o efeito, replica o visual e deixa os
+-- clones repetirem. Não gasta energia nem recarga (isso é do uso pelo jogador).
+-- Devolve (lançou?, motivo da recusa?, técnica resolvida).
+function TechniqueService.cast(request: CastRequest): (boolean, string?, SupportResolver.Resolved?)
+	local caster = request.caster
+	local instance = request.instance
 	local def = Techniques[instance.techniqueId]
 	local effect = def and EFFECTS[def.effect.kind]
 	if not def or not effect then
 		warn(`[TechniqueService] técnica sem efeito registrado: {instance.techniqueId}`)
-		return
+		return false, "UnknownTechnique", nil
 	end
-	effect({
+
+	local baseModifiers: { Types.Modifier } = table.clone(caster.stack.modifiers)
+	for _, modifier in (request.extraModifiers or {}) :: { Types.Modifier } do
+		table.insert(baseModifiers, modifier)
+	end
+	local resolved = SupportResolver.resolve(def, instance, Supports, baseModifiers)
+	local context: EffectTypes.CastContext = {
 		caster = caster,
 		def = def,
 		instance = instance,
-		origin = origin,
-		direction = direction,
-		stack = caster.stack,
-	})
-	net.fireNear(origin, Remotes.events.TechniqueCast, {
+		resolved = resolved,
+		origin = request.origin,
+		direction = request.direction,
+		aimPoint = request.aimPoint,
+		stack = resolved.stack,
+		damageType = resolved.damageType,
+		echoIndex = request.echoIndex,
+	}
+	local check = effect.check
+	if check then
+		local ok, reason = check(context)
+		if not ok then
+			return false, reason, resolved
+		end
+	end
+	effect.cast(context)
+	net.fireNear(request.origin, Remotes.events.TechniqueCast, {
 		casterId = caster.id,
 		techniqueId = def.id,
-		origin = origin,
-		direction = direction,
+		origin = request.origin,
+		direction = request.direction,
+		areaScale = math.max(0, TechniqueRules.effectStat(resolved.stack, resolved.tags, "AreaOfEffect", 1)),
 	})
+	EchoSystem.afterCast(request, resolved)
+	return true, nil, resolved
 end
 
 local function reject(player: Player, slot: number, reason: string)
 	net.fireClient(player, Remotes.events.TechniqueRejected, { slot = slot, reason = reason })
+end
+
+local function flatDirection(caster: CombatServiceModule.Combatant, direction: Vector3): Vector3
+	local flat = Vector3.new(direction.X, 0, direction.Z)
+	if flat.Magnitude > 0.01 then
+		return flat.Unit
+	end
+	local look = caster.root.CFrame.LookVector
+	return Vector3.new(look.X, 0, look.Z).Unit
+end
+
+local function castTypeOf(instance: TechniqueTypes.TechniqueInstance, def: TechniqueTypes.TechniqueDef)
+	return SupportResolver.resolve(def, instance, Supports).castType
+end
+
+local function checkUse(
+	player: Player,
+	state: PlayerState,
+	slot: number
+): (TechniqueRules.UseResult, TechniqueTypes.TechniqueDef?)
+	return TechniqueRules.canUse(
+		state.loadout,
+		state.cooldowns,
+		slot,
+		state.energy,
+		os.clock(),
+		movement.isRolling(player),
+		Techniques,
+		Supports
+	)
+end
+
+-- Lança pelo jogador e cobra energia/recarga só se lançou de verdade.
+local function performUse(
+	player: Player,
+	state: PlayerState,
+	caster: CombatServiceModule.Combatant,
+	slot: number,
+	rawDirection: Vector3,
+	aimOffset: Vector3?,
+	extraModifiers: { Types.Modifier }?
+)
+	local instance = state.loadout[slot]
+	local def = Techniques[instance.techniqueId]
+	local origin = caster.root.Position + Vector3.new(0, CAST_HEIGHT, 0)
+	local direction = flatDirection(caster, rawDirection)
+	local ok, reason, resolved = TechniqueService.cast({
+		caster = caster,
+		instance = instance,
+		origin = origin,
+		direction = direction,
+		aimPoint = aimPointFor(origin, direction, aimOffset, def.range),
+		extraModifiers = extraModifiers,
+		echoIndex = nil,
+	})
+	if not ok or not resolved then
+		reject(player, slot, reason or "Blocked")
+		return
+	end
+	local _, newEnergy = EnergyRules.spend(state.energy, TechniqueRules.energyCost(def, resolved.costMultiplier))
+	state.energy = newEnergy
+	local cooldown = TechniqueRules.effectiveCooldown(def, resolved.stack, resolved.tags)
+	TechniqueRules.commitUse(state.cooldowns, slot, os.clock(), cooldown)
+	sendResources(player, state)
 end
 
 local function onUseTechnique(player: Player, payload: Remotes.UseTechniquePayload)
@@ -135,40 +257,147 @@ local function onUseTechnique(player: Player, payload: Remotes.UseTechniquePaylo
 		return
 	end
 	local slot = payload.slot
-	local now = os.clock()
-	local result, def = TechniqueRules.canUse(
-		state.loadout,
-		state.cooldowns,
-		slot,
-		state.energy,
-		now,
-		movement.isRolling(player),
-		Techniques
-	)
+	if state.charging then
+		reject(player, slot, "Busy")
+		return
+	end
+	local result, def = checkUse(player, state, slot)
 	if result ~= "Ok" or not def then
 		reject(player, slot, result)
 		return
 	end
+	if castTypeOf(state.loadout[slot], def) == "Charge" then
+		reject(player, slot, "WrongCastType")
+		return
+	end
+	performUse(player, state, caster, slot, payload.direction, payload.aimOffset, nil)
+end
 
-	-- Direção achatada no plano; zero/ruim vira "para onde o personagem olha".
-	local flat = Vector3.new(payload.direction.X, 0, payload.direction.Z)
-	local direction = if flat.Magnitude > 0.01
-		then flat.Unit
-		else Vector3.new(caster.root.CFrame.LookVector.X, 0, caster.root.CFrame.LookVector.Z).Unit
+-- Fim da carga (disparou, cancelou, rolou ou morreu): volta a velocidade e avisa o visual.
+local function endCharge(player: Player, state: PlayerState)
+	if not state.charging then
+		return
+	end
+	state.charging = nil
+	movement.setSpeedMultiplier(player, CHARGE_SOURCE, nil)
+	local caster = combat.getByPlayer(player)
+	if caster then
+		net.fireNear(caster.root.Position, Remotes.events.ChargeEnded, { casterId = caster.id })
+	end
+end
 
-	local _, newEnergy = EnergyRules.spend(state.energy, TechniqueRules.energyCost(def))
-	state.energy = newEnergy
-	TechniqueRules.commitUse(state.cooldowns, slot, now, def.cooldown)
-	sendResources(player, state)
+local function onChargeStart(player: Player, payload: Remotes.TechniqueChargeStartPayload)
+	local state = states[player]
+	local caster = combat.getByPlayer(player)
+	if not state or not caster or not caster.alive then
+		return
+	end
+	local slot = payload.slot
+	if state.charging then
+		reject(player, slot, "Busy")
+		return
+	end
+	local result, def = checkUse(player, state, slot)
+	if result ~= "Ok" or not def then
+		reject(player, slot, result)
+		return
+	end
+	local charge = def.charge
+	if castTypeOf(state.loadout[slot], def) ~= "Charge" or not charge then
+		reject(player, slot, "WrongCastType")
+		return
+	end
+	state.charging = { slot = slot, startedAt = os.clock(), def = def }
+	movement.setSpeedMultiplier(player, CHARGE_SOURCE, charge.moveSpeedMultiplier)
+	net.fireNear(caster.root.Position, Remotes.events.ChargeStarted, {
+		casterId = caster.id,
+		techniqueId = def.id,
+		fullTime = charge.fullTime,
+	})
+end
 
-	TechniqueService.cast(caster, state.loadout[slot], caster.root.Position + Vector3.new(0, CAST_HEIGHT, 0), direction)
+local function onRelease(player: Player, payload: Remotes.TechniqueReleasePayload)
+	local state = states[player]
+	if not state then
+		return
+	end
+	local charging = state.charging
+	if not charging or charging.slot ~= payload.slot then
+		-- O cliente acha que está carregando (o ChargeEnded se perdeu): desfaz a previsão dele.
+		reject(player, payload.slot, "NotCharging")
+		return
+	end
+	local slot = payload.slot
+	local charge = charging.def.charge :: TechniqueTypes.ChargeParams
+	endCharge(player, state)
+
+	local caster = combat.getByPlayer(player)
+	if not caster or not caster.alive then
+		return
+	end
+	local outcome, multiplier = ChargeRules.release(charging.startedAt, os.clock(), charge)
+	if outcome ~= "Fire" then
+		reject(player, slot, outcome)
+		return
+	end
+	-- Recarga/energia de novo: o estado pode ter mudado enquanto carregava.
+	local result = checkUse(player, state, slot)
+	if result ~= "Ok" then
+		reject(player, slot, result)
+		return
+	end
+	local chargeModifier: Types.Modifier =
+		{ stat = "Damage", kind = "More", value = multiplier - 1, source = CHARGE_SOURCE }
+	performUse(player, state, caster, slot, payload.direction, payload.aimOffset, { chargeModifier })
+end
+
+local function onEquipSupport(player: Player, payload: Remotes.EquipSupportPayload)
+	local state = states[player]
+	if not state then
+		return
+	end
+	local result = SupportRules.equip(
+		state.loadout,
+		state.ownedSupports,
+		payload.techniqueSlot,
+		payload.supportSlot,
+		payload.supportId,
+		Techniques,
+		Supports
+	)
+	if result == "Ok" then
+		playerData.setTechniqueBar(player, state.loadout)
+	else
+		net.fireClient(player, Remotes.events.LoadoutRejected, { reason = result })
+	end
+	sendLoadout(player, state)
+end
+
+local function onUnequipSupport(player: Player, payload: Remotes.UnequipSupportPayload)
+	local state = states[player]
+	if not state then
+		return
+	end
+	local result = SupportRules.unequip(state.loadout, payload.techniqueSlot, payload.supportSlot)
+	if result == "Ok" then
+		playerData.setTechniqueBar(player, state.loadout)
+	else
+		net.fireClient(player, Remotes.events.LoadoutRejected, { reason = result })
+	end
+	sendLoadout(player, state)
 end
 
 local regenAccumulator = 0
 local function onHeartbeat(dt: number)
 	regenAccumulator += dt
-	for _, state in states do
+	for player, state in states do
 		state.energy = EnergyRules.regen(state.energy, state.maxEnergy, state.energyRegen, dt)
+		if state.charging then
+			local caster = combat.getByPlayer(player)
+			if not caster or not caster.alive then
+				endCharge(player, state)
+			end
+		end
 	end
 	if regenAccumulator < RESOURCES_INTERVAL then
 		return
@@ -185,19 +414,37 @@ function TechniqueService:init(ctx: Lifecycle.Context)
 	net = ctx.net
 	getModule = ctx.get
 	ProjectileSim.init(net)
+	BeamSim.init(net)
+	EchoSystem.init(net, TechniqueService.cast)
 	net.onServer(Remotes.events.UseTechnique, onUseTechnique)
+	net.onServer(Remotes.events.TechniqueChargeStart, onChargeStart)
+	net.onServer(Remotes.events.TechniqueRelease, onRelease)
+	net.onServer(Remotes.events.EquipSupport, onEquipSupport)
+	net.onServer(Remotes.events.UnequipSupport, onUnequipSupport)
 end
 
 function TechniqueService:start()
 	combat = getModule("CombatService")
 	movement = getModule("MovementService")
-	Players.PlayerAdded:Connect(onPlayerAdded)
+	playerData = getModule("PlayerDataService")
+
+	playerData.loaded:connect(onDataLoaded)
+	-- Quem carregou antes deste start (o save pode carregar sem yield no Mock).
+	for _, player in Players:GetPlayers() do
+		local character = playerData.getCharacter(player)
+		if character then
+			onDataLoaded(player, character)
+		end
+	end
+	movement.dodged:connect(function(player: Player)
+		local state = states[player]
+		if state then
+			endCharge(player, state)
+		end
+	end)
 	Players.PlayerRemoving:Connect(function(player)
 		states[player] = nil
 	end)
-	for _, player in Players:GetPlayers() do
-		onPlayerAdded(player)
-	end
 	RunService.Heartbeat:Connect(onHeartbeat)
 end
 
