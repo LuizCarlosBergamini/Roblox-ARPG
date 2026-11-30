@@ -4,6 +4,7 @@
 --   • `UseTechnique(slot, direction, aimOffset?)` — técnicas instantâneas;
 --   • `TechniqueChargeStart(slot)` / `TechniqueRelease(slot, ...)` — técnicas carregadas;
 --   • `EquipSupport` / `UnequipSupport` — painel de suportes.
+-- O que o jogador possui muda só pelo ProgressionService (desbloqueios), via getKit/setKit.
 -- Aqui se valida slot, rolamento, carga, recarga e energia (TechniqueRules/EnergyRules/
 -- ChargeRules/SupportRules), resolve a técnica com seus suportes (SupportResolver) e dispara
 -- a estratégia do efeito. A barra vem do save e volta para ele (PlayerDataService).
@@ -17,6 +18,8 @@ local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local SaveSchema = require(ReplicatedStorage.Shared.Domains.Player.SaveSchema)
 local Classes = require(ReplicatedStorage.Shared.Domains.Progression.Data.Classes)
+local ProgressionRules = require(ReplicatedStorage.Shared.Domains.Progression.ProgressionRules)
+local UnlockRules = require(ReplicatedStorage.Shared.Domains.Progression.UnlockRules)
 local Supports = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Supports)
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
 local ChargeRules = require(ReplicatedStorage.Shared.Domains.Techniques.ChargeRules)
@@ -57,7 +60,9 @@ type ChargeState = {
 
 type PlayerState = {
 	loadout: TechniqueTypes.Loadout,
+	ownedTechniques: { string },
 	ownedSupports: { string },
+	baseStats: { [string]: number },
 	cooldowns: TechniqueRules.Cooldowns,
 	energy: number,
 	maxEnergy: number,
@@ -90,6 +95,7 @@ local function sendLoadout(player: Player, state: PlayerState)
 	end
 	net.fireClient(player, Remotes.events.Loadout, {
 		slots = slots,
+		ownedTechniques = table.clone(state.ownedTechniques),
 		ownedSupports = table.clone(state.ownedSupports),
 		energy = state.energy,
 		maxEnergy = state.maxEnergy,
@@ -101,6 +107,16 @@ local function sendResources(player: Player, state: PlayerState)
 	net.fireClient(player, Remotes.events.Resources, { energy = state.energy, maxEnergy = state.maxEnergy })
 end
 
+-- Energia máxima e regeneração pelo stack do jogador (base da classe + nível + itens...).
+-- O que a energia máxima cresceu entra também na energia atual (subir de nível enche o ganho).
+local function refreshStats(player: Player, state: PlayerState)
+	local stack = combat.playerStack(player)
+	local maxEnergy = stack:evaluate({ "MaxEnergy" }, {}, state.baseStats.MaxEnergy)
+	state.energy = ProgressionRules.rescale(state.energy, state.maxEnergy, maxEnergy)
+	state.maxEnergy = maxEnergy
+	state.energyRegen = stack:evaluate({ "EnergyRegen" }, {}, state.baseStats.EnergyRegen)
+end
+
 local function onDataLoaded(player: Player, character: SaveSchema.CharacterData)
 	if states[player] or player.Parent ~= Players then
 		return
@@ -108,14 +124,18 @@ local function onDataLoaded(player: Player, character: SaveSchema.CharacterData)
 	local classDef = Classes.defs[character.classId] or Classes.defs[Classes.DEFAULT_CLASS]
 	local state: PlayerState = {
 		loadout = SaveSchema.toLoadout(character),
+		ownedTechniques = table.clone(character.techniques.owned),
 		ownedSupports = table.clone(character.ownedSupports),
+		baseStats = classDef.baseStats,
 		cooldowns = TechniqueRules.newCooldowns(),
-		energy = classDef.baseStats.MaxEnergy,
-		maxEnergy = classDef.baseStats.MaxEnergy,
-		energyRegen = classDef.baseStats.EnergyRegen,
+		energy = 0,
+		maxEnergy = 0,
+		energyRegen = 0,
 		lastSentEnergy = nil,
 		charging = nil,
 	}
+	refreshStats(player, state)
+	state.energy = state.maxEnergy
 	states[player] = state
 	sendLoadout(player, state)
 end
@@ -387,6 +407,64 @@ local function onUnequipSupport(player: Player, payload: Remotes.UnequipSupportP
 	sendLoadout(player, state)
 end
 
+local function cloneLoadout(loadout: TechniqueTypes.Loadout): TechniqueTypes.Loadout
+	local copy: TechniqueTypes.Loadout = {}
+	for slot, instance in loadout do
+		copy[slot] = {
+			techniqueId = instance.techniqueId,
+			level = instance.level,
+			xp = instance.xp,
+			supportSlots = table.clone(instance.supportSlots),
+			allocatedNodes = table.clone(instance.allocatedNodes),
+		}
+	end
+	return copy
+end
+
+-- API pública: cópia do que o jogador possui e da barra (nil antes do save carregar).
+-- Quem muda (ProgressionService) altera a cópia com UnlockRules e devolve por setKit.
+function TechniqueService.getKit(player: Player): UnlockRules.Kit?
+	local state = states[player]
+	if not state then
+		return nil
+	end
+	return {
+		ownedTechniques = table.clone(state.ownedTechniques),
+		ownedSupports = table.clone(state.ownedSupports),
+		loadout = cloneLoadout(state.loadout),
+	}
+end
+
+-- API pública: aplica um kit novo (desbloqueio/devolução). Limpa o que for inválido, grava
+-- no save, encerra a carga se a técnica carregada saiu da barra e manda o Loadout.
+function TechniqueService.setKit(player: Player, kit: UnlockRules.Kit)
+	local state = states[player]
+	if not state then
+		return
+	end
+	local loadout = cloneLoadout(kit.loadout)
+	for slot, instance in loadout do
+		if not Techniques[instance.techniqueId] or not table.find(kit.ownedTechniques, instance.techniqueId) then
+			loadout[slot] = nil
+		end
+	end
+	SupportRules.sanitize(loadout, kit.ownedSupports, Techniques, Supports)
+	state.ownedTechniques = table.clone(kit.ownedTechniques)
+	state.ownedSupports = table.clone(kit.ownedSupports)
+	local charging = state.charging
+	local chargingBefore = charging and state.loadout[charging.slot]
+	state.loadout = loadout
+	if charging then
+		local now = loadout[charging.slot]
+		if not now or not chargingBefore or now.techniqueId ~= chargingBefore.techniqueId then
+			endCharge(player, state)
+		end
+	end
+	playerData.setOwned(player, state.ownedTechniques, state.ownedSupports)
+	playerData.setTechniqueBar(player, state.loadout)
+	sendLoadout(player, state)
+end
+
 local regenAccumulator = 0
 local function onHeartbeat(dt: number)
 	regenAccumulator += dt
@@ -436,6 +514,13 @@ function TechniqueService:start()
 			onDataLoaded(player, character)
 		end
 	end
+	combat.playerStatsChanged:connect(function(player: Player)
+		local state = states[player]
+		if state then
+			refreshStats(player, state)
+			sendResources(player, state)
+		end
+	end)
 	movement.dodged:connect(function(player: Player)
 		local state = states[player]
 		if state then

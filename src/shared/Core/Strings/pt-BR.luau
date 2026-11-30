@@ -10,6 +10,11 @@ local strings: { [string]: string } = {
 	["technique.CelestialCannon.name"] = "Canhão Celeste",
 	["technique.PhantomEcho.name"] = "Eco Fantasma",
 	["technique.FlashStep.name"] = "Passo Relâmpago",
+	["technique.GaleSlash.desc"] = "Um corte de espada que voa como projétil.",
+	["technique.SpiralCore.desc"] = "Esfera giratória na mão que explode à sua frente.",
+	["technique.CelestialCannon.desc"] = "Segure para carregar um feixe de energia; solte para disparar.",
+	["technique.PhantomEcho.desc"] = "Clones ao seu lado repetem cada técnica que você usar.",
+	["technique.FlashStep.desc"] = "Reaparece atrás do inimigo mais perto da mira e golpeia em área.",
 
 	["support.Spiral.name"] = "Espiral",
 	["support.Spiral.desc"] = "Projéteis voam em espiral e perfuram 2 inimigos; feixes giram ao seu redor.",
@@ -44,6 +49,30 @@ local strings: { [string]: string } = {
 
 	["technique.reject.NoTarget"] = "Nenhum inimigo no alcance!",
 
+	["unlockPanel.title"] = "Desbloqueios",
+	["unlockPanel.open"] = "Desbloqueios",
+	["unlockPanel.close"] = "Fechar",
+	["unlockPanel.hint"] = "Cada nível dá 1 ponto. Devolver é grátis e devolve o ponto.",
+	["unlockPanel.techniques"] = "Técnicas",
+	["unlockPanel.supports"] = "Suportes",
+	["unlockPanel.points"] = "Pontos livres: {points}",
+	["unlockPanel.refundAll"] = "Devolver tudo",
+	["unlockPanel.unlock"] = "Desbloquear",
+	["unlockPanel.refund"] = "Devolver",
+	["unlockPanel.requirement"] = "Nível {level} · {cost} ponto(s)",
+	["unlockPanel.status.Starting"] = "Inicial",
+	["unlockPanel.status.Owned"] = "Desbloqueado",
+	["unlockPanel.status.Available"] = "Disponível",
+	["unlockPanel.status.LevelTooLow"] = "Requer nível {level}",
+	["unlockPanel.status.NoPoints"] = "Sem pontos livres",
+	["unlockPanel.status.Unknown"] = "—",
+	["unlockPanel.reject.Unknown"] = "Desbloqueio desconhecido.",
+	["unlockPanel.reject.AlreadyOwned"] = "Você já tem isto.",
+	["unlockPanel.reject.LevelTooLow"] = "Nível insuficiente.",
+	["unlockPanel.reject.NoPoints"] = "Sem pontos livres.",
+	["unlockPanel.reject.NotOwned"] = "Você não tem isto.",
+	["unlockPanel.reject.StartingKit"] = "O kit inicial não pode ser devolvido.",
+
 	["class.Fighter.name"] = "Lutador",
 	["monster.Grunt.name"] = "Capanga",
 	["monster.Spitter.name"] = "Cuspidor",
@@ -65,6 +94,10 @@ local strings: { [string]: string } = {
 	["hud.health"] = "Vida",
 	["hud.energy"] = "Energia",
 	["hud.notEnoughEnergy"] = "Energia insuficiente!",
+	["hud.level"] = "Nv. {level}",
+	["hud.xp"] = "XP {xp}/{next}",
+	["hud.xpMax"] = "Nível máximo",
+	["hud.levelUp"] = "Nível {level}!",
 }
 
 return table.freeze(strings)

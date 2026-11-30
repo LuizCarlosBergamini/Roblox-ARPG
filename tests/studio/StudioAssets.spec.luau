@@ -26,6 +26,7 @@ local CelestialCannonVFX = require(ClientDomains.Techniques.VFX.CelestialCannon)
 local PhantomEchoVFX = require(ClientDomains.Techniques.VFX.PhantomEcho)
 local FlashStepVFX = require(ClientDomains.Techniques.VFX.FlashStep)
 local SupportPanelController = require(ClientDomains.Techniques.SupportPanelController)
+local UnlockPanelController = require(ClientDomains.Progression.UnlockPanelController)
 local MonsterRenderer = require(ClientDomains.World.MonsterRenderer)
 local MonsterVfxController = require(ClientDomains.World.MonsterVfxController)
 local AreaController = require(ClientDomains.World.AreaController)
@@ -148,6 +149,37 @@ return function(t: any)
 		end
 	end)
 
+	-- Tela de desbloqueios: peças, template escondido, Attributes e StringKeys válidas.
+	t.test("UnlockPanel has its parts, a hidden card template and valid string keys", function()
+		local panel = StarterGui:FindFirstChild("UnlockPanel")
+		expect.truthy(panel and panel:IsA("ScreenGui"))
+		local root = panel :: ScreenGui
+		expect.falsy(root.ResetOnSpawn)
+		for partName, className in UnlockPanelController.PARTS do
+			expectChild(root, partName, className)
+		end
+		for _, listName in UnlockPanelController.LISTS do
+			expectChild(root, listName, "GuiObject")
+		end
+		local templates = expectChild(root, "Templates", "Folder")
+		for templateName, parts in UnlockPanelController.TEMPLATE_PARTS do
+			local template = expectChild(templates, templateName, "GuiObject") :: GuiObject
+			if template.Visible then
+				error(`{template:GetFullName()} deveria estar invisível (é só molde)`)
+			end
+			for partName, className in parts do
+				expectChild(template, partName, className)
+			end
+		end
+		expectNoProblems(root, UnlockPanelController.SPEC)
+		for _, descendant in root:GetDescendants() do
+			local key = descendant:GetAttribute("StringKey")
+			if key ~= nil and (type(key) ~= "string" or ptBR[key] == nil) then
+				error(`{descendant:GetFullName()}: StringKey inválida ({tostring(key)})`)
+			end
+		end
+	end)
+
 	-- Templates de feedback de combate e mira.
 	t.test("combat feedback and aim templates exist with valid attributes", function()
 		local number = vfx("DamageNumber")
@@ -258,7 +290,7 @@ return function(t: any)
 	end)
 
 	-- HUD com as duas barras e os 5 slots da barra de técnicas.
-	t.test("HUD has both bars and every technique slot", function()
+	t.test("HUD has the bars, XP/level parts and every technique slot", function()
 		local hud = StarterGui:FindFirstChild("HUD")
 		expect.truthy(hud and hud:IsA("ScreenGui"))
 		local root = hud :: Instance
@@ -267,6 +299,13 @@ return function(t: any)
 			expectChild(bar, "Fill", "GuiObject")
 			expectChild(bar, "Label", "TextLabel")
 		end
+		for partName, className in HUDController.PROGRESS_PARTS do
+			expectChild(root, partName, className)
+		end
+		local xpBar = expectChild(root, "XpBar", "GuiObject")
+		expectChild(xpBar, "Fill", "GuiObject")
+		expectChild(xpBar, "Label", "TextLabel")
+		expectNoProblems(expectChild(root, "LevelUp", "TextLabel"), HUDController.LEVEL_UP_SPEC)
 		local techniqueBar = expectChild(root, "TechniqueBar", "GuiObject")
 		for _, slotName in HUDController.SLOT_NAMES do
 			local slot = expectChild(techniqueBar, slotName, "GuiObject")

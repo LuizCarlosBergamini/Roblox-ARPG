@@ -7,7 +7,9 @@ local Techniques: { [string]: TechniqueTypes.TechniqueDef } = {
 	-- Corte Vendaval: corte de espada que voa como projétil.
 	GaleSlash = {
 		id = "GaleSlash",
+		unlock = { level = 1, cost = 1 },
 		displayNameKey = "technique.GaleSlash.name",
+		descriptionKey = "technique.GaleSlash.desc",
 		tags = { "Projectile", "Attack" },
 		damageType = "Physical",
 		baseDamage = 12,
@@ -30,7 +32,9 @@ local Techniques: { [string]: TechniqueTypes.TechniqueDef } = {
 	-- Núcleo Espiral: esfera giratória na mão que explode à frente do personagem.
 	SpiralCore = {
 		id = "SpiralCore",
+		unlock = { level = 1, cost = 1 },
 		displayNameKey = "technique.SpiralCore.name",
+		descriptionKey = "technique.SpiralCore.desc",
 		tags = { "Melee", "Area", "Attack" },
 		damageType = "Physical",
 		baseDamage = 30,
@@ -44,7 +48,9 @@ local Techniques: { [string]: TechniqueTypes.TechniqueDef } = {
 	-- Canhão Celeste: segura para carregar, solta para disparar um feixe de energia em linha.
 	CelestialCannon = {
 		id = "CelestialCannon",
+		unlock = { level = 3, cost = 1 },
 		displayNameKey = "technique.CelestialCannon.name",
+		descriptionKey = "technique.CelestialCannon.desc",
 		tags = { "Energy", "Channelled", "Beam" },
 		damageType = "Lightning",
 		baseDamage = 45,
@@ -65,7 +71,9 @@ local Techniques: { [string]: TechniqueTypes.TechniqueDef } = {
 	-- Eco Fantasma: clones ao seu lado repetem cada técnica que você usar enquanto durarem.
 	PhantomEcho = {
 		id = "PhantomEcho",
+		unlock = { level = 4, cost = 1 },
 		displayNameKey = "technique.PhantomEcho.name",
+		descriptionKey = "technique.PhantomEcho.desc",
 		tags = { "Minion", "Duration" },
 		damageType = "Shadow",
 		baseDamage = 0,
@@ -81,7 +89,9 @@ local Techniques: { [string]: TechniqueTypes.TechniqueDef } = {
 	-- explode em área. Recarga cai com velocidade de ataque (tag Attack).
 	FlashStep = {
 		id = "FlashStep",
+		unlock = { level = 2, cost = 1 },
 		displayNameKey = "technique.FlashStep.name",
+		descriptionKey = "technique.FlashStep.desc",
 		tags = { "Movement", "Melee", "Attack", "Area" },
 		damageType = "Physical",
 		baseDamage = 28,
@@ -96,6 +106,7 @@ local Techniques: { [string]: TechniqueTypes.TechniqueDef } = {
 for _, def in Techniques do
 	table.freeze(def.tags)
 	table.freeze(def.effect)
+	table.freeze(def.unlock)
 	if def.charge then
 		table.freeze(def.charge)
 	end

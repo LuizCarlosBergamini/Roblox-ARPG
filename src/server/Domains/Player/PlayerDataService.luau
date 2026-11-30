@@ -82,7 +82,9 @@ local function onPlayerAdded(player: Player)
 		return
 	end
 	local character = activeCharacter(profile)
-	local fixes = SaveSchema.sanitize(character, Techniques, Supports)
+	local classDef = Classes.defs[character.classId] or Classes.defs[Classes.DEFAULT_CLASS]
+	local fixes = SaveSchema.ensureStartingKit(character, classDef)
+	fixes += SaveSchema.sanitize(character, Techniques, Supports)
 	if fixes > 0 then
 		warn(`[PlayerDataService] {player.Name}: {fixes} correção(ões) no save`)
 	end
@@ -111,6 +113,23 @@ function PlayerDataService.setTechniqueBar(player: Player, loadout: TechniqueTyp
 	local character = PlayerDataService.getCharacter(player)
 	if character then
 		SaveSchema.writeLoadout(character, loadout)
+	end
+end
+
+-- API pública: grava o que o personagem ativo possui (desbloqueios; a barra vai à parte).
+function PlayerDataService.setOwned(player: Player, ownedTechniques: { string }, ownedSupports: { string })
+	local character = PlayerDataService.getCharacter(player)
+	if character then
+		SaveSchema.writeOwned(character, ownedTechniques, ownedSupports)
+	end
+end
+
+-- API pública: grava nível e XP (XP dentro do nível) do personagem ativo.
+function PlayerDataService.setProgress(player: Player, level: number, xp: number)
+	local character = PlayerDataService.getCharacter(player)
+	if character then
+		character.level = level
+		character.xp = xp
 	end
 end
 

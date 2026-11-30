@@ -16,6 +16,8 @@ local DamageCalculator = require(ReplicatedStorage.Shared.Domains.Combat.DamageC
 local ModifierStack = require(ReplicatedStorage.Shared.Domains.Combat.ModifierStack)
 local TeamIndex = require(ReplicatedStorage.Shared.Domains.Combat.TeamIndex)
 local Classes = require(ReplicatedStorage.Shared.Domains.Progression.Data.Classes)
+local ProgressionRules = require(ReplicatedStorage.Shared.Domains.Progression.ProgressionRules)
+local XpRules = require(ReplicatedStorage.Shared.Domains.Progression.XpRules)
 
 -- O pacote do Wally não reexporta o tipo; derivamos do construtor.
 type TroveObject = typeof(Trove.new())
@@ -38,6 +40,8 @@ export type Combatant = {
 	hitRadius: number,
 	player: Player?,
 	alive: boolean,
+	-- Quem acertou este combatente e quando (UserId → instante; XpRules decide quem ganha XP).
+	contributors: XpRules.Contributors,
 }
 
 export type HitSpec = {
@@ -57,6 +61,9 @@ local CombatService = {
 	died = Signal.new() :: Signal.Signal<Combatant, Combatant?>,
 	-- (combatant) — um jogador entrou em combate (personagem novo).
 	playerRegistered = Signal.new() :: Signal.Signal<Combatant>,
+	-- (player) — os Modifiers do jogador mudaram (nível; itens/passivas depois). Quem deriva
+	-- stats do stack do jogador (ex.: energia máxima no TechniqueService) recalcula.
+	playerStatsChanged = Signal.new() :: Signal.Signal<Player>,
 }
 
 local net: NetModule.Net
@@ -71,6 +78,9 @@ local byModel: { [Model]: Combatant } = {}
 local byPlayer: { [Player]: Combatant } = {}
 -- Conexões de cada jogador (personagem entrando/saindo), limpas de uma vez quando ele sai.
 local playerTroves: { [Player]: TroveObject } = {}
+-- Stack de cada jogador, independente do personagem: sobrevive a morte/renascer e já existe
+-- antes do primeiro personagem. Cada fonte (nível, item, passiva) entra por setPlayerModifiers.
+local playerStacks: { [Player]: ModifierStack.ModifierStack } = {}
 -- Vivos por time, com listas de hostis em cache (sem alocar por consulta).
 local roster = TeamIndex.new() :: TeamIndex.TeamIndex<Combatant>
 
@@ -128,6 +138,7 @@ local function newCombatant(info: CombatantInfo, getPosition: () -> Vector3, get
 		hitRadius = info.hitRadius or PLAYER_HIT_RADIUS,
 		player = info.player,
 		alive = true,
+		contributors = {},
 	}
 end
 
@@ -228,6 +239,11 @@ function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitS
 		mitigation = target.mitigation,
 	}, rng)
 
+	local attackerPlayer = attacker.player
+	if attackerPlayer then
+		XpRules.recordHit(target.contributors, attackerPlayer.UserId, os.clock())
+	end
+
 	local newHealth, died = CombatRules.applyDamage(target.health, result.amount)
 	target.health = newHealth
 	if died then
@@ -253,6 +269,50 @@ function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitS
 	return result.amount
 end
 
+-- Quem acertou o combatente recentemente (UserId → instante do último acerto).
+function CombatService.contributorsOf(combatant: Combatant): XpRules.Contributors
+	return combatant.contributors
+end
+
+-- Stack de Modifiers do jogador (o mesmo objeto que o personagem usa em combate).
+function CombatService.playerStack(player: Player): ModifierStack.ModifierStack
+	local stack = playerStacks[player]
+	if not stack then
+		stack = ModifierStack.new()
+		playerStacks[player] = stack
+	end
+	return stack
+end
+
+local function baseStatsOf(_player: Player): { [string]: number }
+	-- Uma classe no MVP; com mais classes, a classe vem do save (PlayerDataService).
+	return Classes.defs[Classes.DEFAULT_CLASS].baseStats
+end
+
+-- Vida máxima do jogador pelo stack (base da classe + nível + itens...).
+local function playerMaxHealth(player: Player): number
+	return CombatService.playerStack(player):evaluate({ "MaxHealth" }, {}, baseStatsOf(player).MaxHealth)
+end
+
+-- Troca os Modifiers de uma fonte do jogador (ex.: "level"). A vida máxima do personagem atual
+-- acompanha (o que cresceu entra também na vida atual) e quem escuta playerStatsChanged recalcula.
+function CombatService.setPlayerModifiers(player: Player, source: string, modifiers: { Types.Modifier })
+	local stack = CombatService.playerStack(player)
+	stack:removeBySource(source)
+	for _, modifier in modifiers do
+		assert(modifier.source == source, `[CombatService] modifier de {modifier.source} enviado como {source}`)
+	end
+	stack:addAll(modifiers)
+	local combatant = byPlayer[player]
+	if combatant and combatant.alive then
+		local newMax = playerMaxHealth(player)
+		combatant.health = ProgressionRules.rescale(combatant.health, combatant.maxHealth, newMax)
+		combatant.maxHealth = newMax
+		syncHealth(combatant)
+	end
+	CombatService.playerStatsChanged:fire(player)
+end
+
 local function onCharacterAdded(player: Player, character: Model)
 	local old = byPlayer[player]
 	if old then
@@ -260,10 +320,9 @@ local function onCharacterAdded(player: Player, character: Model)
 	end
 	character:WaitForChild("HumanoidRootPart")
 	character:WaitForChild("Humanoid")
-	local classDef = Classes.defs[Classes.DEFAULT_CLASS]
-	-- Stack do jogador vazio por enquanto; StatAggregator (itens/passivas) entra depois.
-	local stack = ModifierStack.new()
-	local maxHealth = stack:evaluate({ "MaxHealth" }, {}, classDef.baseStats.MaxHealth)
+	-- Stack do jogador (nível hoje; itens/passivas entram pela mesma setPlayerModifiers).
+	local stack = CombatService.playerStack(player)
+	local maxHealth = playerMaxHealth(player)
 	local combatant = CombatService.register(character, {
 		team = "Players",
 		maxHealth = maxHealth,
@@ -321,6 +380,7 @@ local function onPlayerRemoving(player: Player)
 		trove:Destroy()
 		playerTroves[player] = nil
 	end
+	playerStacks[player] = nil
 end
 
 function CombatService:init(ctx: Lifecycle.Context)

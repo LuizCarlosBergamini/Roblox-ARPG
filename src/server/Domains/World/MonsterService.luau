@@ -45,6 +45,16 @@ export type SpawnOptions = {
 	rareChance: number?, -- nil = 0 (sempre Normal)
 }
 
+-- Um monstro morreu em combate (não vale para despawn). XP e loot se ligam aqui.
+export type MonsterDeath = {
+	id: number,
+	combatant: CombatServiceModule.Combatant, -- já fora do combate; `contributors` segue válido
+	def: Monsters.MonsterDef,
+	level: number,
+	rarity: string,
+	position: Vector3,
+}
+
 -- Um tick muito atrasado (servidor travou) não vira um salto enorme.
 local MAX_THINK_DT = 0.5
 -- Folga na checagem de parede: o corpo para antes de encostar.
@@ -54,6 +64,8 @@ local MonsterService = {
 	name = "MonsterService",
 	-- (id) — o monstro morreu ou foi removido (AreaService e MonsterStressTest escutam).
 	removed = Signal.new() :: Signal.Signal<number>,
+	-- (morte) — o monstro morreu em combate (ProgressionService dá XP).
+	died = Signal.new() :: Signal.Signal<MonsterDeath>,
 }
 
 local net: NetModule.Net
@@ -310,6 +322,14 @@ local function onDied(combatant: CombatServiceModule.Combatant)
 	removeRecord(record)
 	combat.unregister(combatant)
 	MonsterReplicator.died(record.id)
+	MonsterService.died:fire({
+		id = record.id,
+		combatant = combatant,
+		def = record.def,
+		level = record.level,
+		rarity = record.rarity,
+		position = record.position,
+	})
 	MonsterService.removed:fire(record.id)
 end
 

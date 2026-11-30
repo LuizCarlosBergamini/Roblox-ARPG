@@ -9,6 +9,7 @@ local Supports: { [string]: TechniqueTypes.SupportDef } = {
 	-- Espiral: projéteis voam em hélice e perfuram; feixes giram ao redor do lançador.
 	Spiral = {
 		id = "Spiral",
+		unlock = { level = 4, cost = 1 },
 		displayNameKey = "support.Spiral.name",
 		descriptionKey = "support.Spiral.desc",
 		requiredTags = { "Projectile", "Beam" },
@@ -23,6 +24,7 @@ local Supports: { [string]: TechniqueTypes.SupportDef } = {
 	-- Selo do Fogo: converte todo o dano da técnica em Fogo.
 	FireSeal = {
 		id = "FireSeal",
+		unlock = { level = 5, cost = 1 },
 		displayNameKey = "support.FireSeal.name",
 		descriptionKey = "support.FireSeal.desc",
 		requiredTags = {},
@@ -36,6 +38,7 @@ local Supports: { [string]: TechniqueTypes.SupportDef } = {
 	-- Sobrecarga: custa bem mais energia, causa muito mais dano.
 	Overcharge = {
 		id = "Overcharge",
+		unlock = { level = 6, cost = 1 },
 		displayNameKey = "support.Overcharge.name",
 		descriptionKey = "support.Overcharge.desc",
 		requiredTags = {},
@@ -48,6 +51,7 @@ local Supports: { [string]: TechniqueTypes.SupportDef } = {
 	-- Carga Dupla: técnicas canalizadas/carregadas disparam uma segunda vez.
 	DoubleCharge = {
 		id = "DoubleCharge",
+		unlock = { level = 6, cost = 1 },
 		displayNameKey = "support.DoubleCharge.name",
 		descriptionKey = "support.DoubleCharge.desc",
 		requiredTags = { "Channelled" },
@@ -61,6 +65,7 @@ local Supports: { [string]: TechniqueTypes.SupportDef } = {
 	-- Multiplicar: +2 projéteis (ou feixes em leque), cada um mais fraco.
 	Multiply = {
 		id = "Multiply",
+		unlock = { level = 2, cost = 1 },
 		displayNameKey = "support.Multiply.name",
 		descriptionKey = "support.Multiply.desc",
 		requiredTags = { "Projectile", "Beam" },
@@ -74,6 +79,7 @@ local Supports: { [string]: TechniqueTypes.SupportDef } = {
 	-- Área Ampliada: áreas maiores e feixes mais largos.
 	WidenedArea = {
 		id = "WidenedArea",
+		unlock = { level = 3, cost = 1 },
 		displayNameKey = "support.WidenedArea.name",
 		descriptionKey = "support.WidenedArea.desc",
 		requiredTags = { "Area", "Beam" },
@@ -86,6 +92,7 @@ local Supports: { [string]: TechniqueTypes.SupportDef } = {
 
 for _, def in Supports do
 	table.freeze(def.requiredTags)
+	table.freeze(def.unlock)
 	for _, modifier in def.modifiers do
 		table.freeze(modifier)
 	end
