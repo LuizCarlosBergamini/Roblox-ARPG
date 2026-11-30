@@ -148,6 +148,12 @@ export type MonsterSnapshotPayload = buffer
 -- Estado da luta do chefe de uma área (World/AreaRules). `phase`: "Idle" | "BossEngaged" |
 -- "BossDefeated". `participants`: UserIds presos na arena (o portão bloqueia só eles).
 export type BossFightPayload = { areaId: string, phase: string, participants: { number } }
+-- Morte (World/RespawnRules): opções oferecidas na tela "Você morreu" ("Checkpoint",
+-- "ArenaEntrance"); o cliente devolve a escolhida. O servidor só aceita uma das oferecidas.
+export type PlayerDiedPayload = { options: { string } }
+export type RespawnRequestPayload = { option: string }
+-- Último checkpoint ativado pelo jogador ("" = nenhum: renasce na entrada da área).
+export type CheckpointReachedPayload = { areaId: string, checkpointId: string }
 
 -- Eventos -------------------------------------------------------------------
 
@@ -349,6 +355,28 @@ local events = {
 		direction = "ToClient",
 		reliable = true,
 	}) :: Event<BossFightPayload>,
+
+	-- O jogador morreu: abre a tela de morte com as opções de renascimento.
+	PlayerDied = define("PlayerDied", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<PlayerDiedPayload>,
+
+	-- Intenção do cliente: renascer na opção escolhida (validada contra as oferecidas).
+	RespawnRequest = define("RespawnRequest", {
+		direction = "ToServer",
+		reliable = true,
+		schema = {
+			option = { type = "string", maxLen = 32 },
+		},
+		rateLimit = { count = 5, window = 1 },
+	}) :: Event<RespawnRequestPayload>,
+
+	-- O checkpoint ativo do jogador mudou (o cliente acende o marcador só para ele).
+	CheckpointReached = define("CheckpointReached", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<CheckpointReachedPayload>,
 }
 
 return table.freeze({

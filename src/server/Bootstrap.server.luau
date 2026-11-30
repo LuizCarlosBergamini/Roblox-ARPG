@@ -31,6 +31,7 @@ Lifecycle.run({
 	Domains.Techniques.TechniqueService,
 	Domains.World.MonsterService,
 	Domains.World.AreaService,
+	Domains.World.RespawnService,
 	Domains.World.MonsterStressTest,
 }, { net = Net })
 

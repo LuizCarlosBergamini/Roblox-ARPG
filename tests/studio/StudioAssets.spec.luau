@@ -3,6 +3,7 @@
 -- Se um designer apagar/renomear um asset ou colocar um valor inválido, este spec falha.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
+local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
 local StarterPlayer = game:GetService("StarterPlayer")
 
@@ -10,6 +11,7 @@ local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local ptBR: { [string]: string } = require(ReplicatedStorage.Shared.Core.Strings["pt-BR"]) :: any
 local AreaRules = require(ReplicatedStorage.Shared.Domains.World.AreaRules)
 local Areas = require(ReplicatedStorage.Shared.Domains.World.Data.Areas)
+local RespawnRules = require(ReplicatedStorage.Shared.Domains.World.RespawnRules)
 local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
 local ClientDomains = StarterPlayer.StarterPlayerScripts.Client.Domains
@@ -27,6 +29,7 @@ local SupportPanelController = require(ClientDomains.Techniques.SupportPanelCont
 local MonsterRenderer = require(ClientDomains.World.MonsterRenderer)
 local MonsterVfxController = require(ClientDomains.World.MonsterVfxController)
 local AreaController = require(ClientDomains.World.AreaController)
+local RespawnController = require(ClientDomains.World.RespawnController)
 local AreaService = require(ServerScriptService.Server.Domains.World.AreaService)
 
 return function(t: any)
@@ -411,5 +414,49 @@ return function(t: any)
 		local label = expectChild(banner, AreaController.BANNER_LABEL, "TextLabel")
 		expectNoProblems(label, AreaController.LABEL_SPEC)
 		expect.truthy(ptBR[label:GetAttribute("StringKey") :: string])
+	end)
+	-- Renascer na entrada da arena: marcador fora da arena; checkpoints com cores válidas.
+	t.test("the default area has an arena entrance outside the arena and checkpoints", function()
+		local def = Areas.defs[Areas.DEFAULT_AREA]
+		local folder = workspace:FindFirstChild(def.id) :: Instance
+		local parts = AreaService.PARTS
+		local arena = areaPart(folder, parts.Arena, "BasePart")
+		local arenaEntrance = areaPart(folder, parts.ArenaEntrance, "BasePart")
+		expect.falsy(AreaRules.isInsideRegion(arena.CFrame, arena.Size, arenaEntrance.Position))
+		expect.falsy(arenaEntrance.CanCollide)
+		expect.falsy(arenaEntrance.CanQuery)
+		local checkpoints = expectChild(folder, parts.Checkpoints, "Folder")
+		expect.truthy(#checkpoints:GetChildren() > 0)
+		for _, checkpoint in checkpoints:GetChildren() do
+			expect.truthy(checkpoint:IsA("BasePart"))
+			local part = checkpoint :: BasePart
+			expectNoProblems(part, AreaController.CHECKPOINT_SPEC)
+			expect.falsy(AreaRules.isInsideRegion(arena.CFrame, arena.Size, part.Position))
+		end
+	end)
+
+	-- Tela de morte: título e um botão por opção de renascimento, textos com StringKey conhecida.
+	t.test("StarterGui.DeathScreen has a title and a button per respawn option", function()
+		local screen = StarterGui:FindFirstChild(RespawnController.GUI_NAME)
+		if not (screen and screen:IsA("ScreenGui")) then
+			error("falta StarterGui.DeathScreen (ScreenGui)")
+		end
+		expect.falsy(screen.Enabled)
+		expect.falsy(screen.ResetOnSpawn)
+		local title = expectChild(screen, RespawnController.TITLE, "TextLabel")
+		expect.truthy(ptBR[title:GetAttribute("StringKey") :: string])
+		local options = expectChild(screen, RespawnController.OPTIONS, "GuiObject")
+		for _, option in RespawnRules.OPTIONS do
+			local button = options:FindFirstChild(option)
+			if not (button and button:IsA("TextButton")) then
+				error(`{options:GetFullName()}: falta o botão {option} (TextButton)`)
+			end
+			expect.truthy(ptBR[button:GetAttribute("StringKey") :: string])
+		end
+	end)
+
+	-- Renascer é escolha do jogador (RespawnService): o Roblox não recria o personagem sozinho.
+	t.test("Players.CharacterAutoLoads is off", function()
+		expect.falsy(Players.CharacterAutoLoads)
 	end)
 end

@@ -230,6 +230,11 @@ function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitS
 
 	local newHealth, died = CombatRules.applyDamage(target.health, result.amount)
 	target.health = newHealth
+	if died then
+		-- Antes do syncHealth: zerar a vida do Humanoid dispara Humanoid.Died, que não pode
+		-- contar esta morte de novo (onCharacterAdded).
+		target.alive = false
+	end
 	syncHealth(target)
 
 	local position = target.getPosition()
@@ -242,7 +247,6 @@ function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitS
 	})
 
 	if died then
-		target.alive = false
 		roster:remove(target)
 		CombatService.died:fire(target, attacker)
 	end
@@ -268,6 +272,21 @@ local function onCharacterAdded(player: Player, character: Model)
 		player = player,
 	})
 	CombatService.playerRegistered:fire(combatant)
+	-- Morte fora do combate (queda, reset, vida zerada por outro sistema): deixa de ser alvo na
+	-- hora. Sem isso o corpo seguiria "vivo" até o personagem sumir, e sem renascer automático
+	-- (RespawnService) isso é para sempre: monstros mirariam o corpo e a luta do chefe voltaria.
+	-- A conexão morre com o Humanoid.
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.Died:Connect(function()
+			if combatant.alive and byPlayer[player] == combatant then
+				combatant.alive = false
+				combatant.health = 0
+				roster:remove(combatant)
+				CombatService.died:fire(combatant, nil)
+			end
+		end)
+	end
 end
 
 -- O personagem saiu (morreu e vai renascer, ou o jogador saiu): deixa de ser alvo.

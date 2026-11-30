@@ -6,7 +6,10 @@
 --     é de mão única (o cliente o deixa sólido só para os participantes; aqui, participante fora
 --     da arena volta para dentro); sem participante vivo, o chefe reinicia (despawn + spawn novo,
 --     o que zera vida e rotação);
---   • o jogador nasce e renasce na entrada (AreaEntrance, uma SpawnLocation) da área padrão.
+--   • o jogador nasce na entrada (AreaEntrance, uma SpawnLocation) da área padrão;
+--   • checkpoints (Checkpoints/<Part>): passar perto ativa para o jogador; a área reiniciar zera;
+--   • pontos de renascimento para o RespawnService: último checkpoint (ou a entrada) e, para quem
+--     caiu na luta do chefe, ArenaEntrance (do lado de fora do portão).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -16,6 +19,7 @@ local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local AreaRules = require(ReplicatedStorage.Shared.Domains.World.AreaRules)
+local RespawnRules = require(ReplicatedStorage.Shared.Domains.World.RespawnRules)
 local Areas = require(ReplicatedStorage.Shared.Domains.World.Data.Areas)
 local WorldTypes = require(ReplicatedStorage.Shared.Domains.World.WorldTypes)
 
@@ -32,6 +36,8 @@ local AreaService = {
 		Gate = "BossGate", -- Part do portão (o cliente decide a colisão)
 		BossSpawn = "BossSpawn",
 		Packs = "Packs", -- pasta com um marcador (Part) por pacote
+		ArenaEntrance = "ArenaEntrance", -- Part: renascer do lado de fora do portão
+		Checkpoints = "Checkpoints", -- pasta com um marcador (Part) por checkpoint (id = nome)
 	}),
 	-- Attributes de cada marcador de pacote: qual pacote (Data/Areas) e o raio da formação.
 	PACK_SPEC = table.freeze({
@@ -47,6 +53,9 @@ type Area = {
 	entrance: BasePart,
 	arena: BasePart,
 	bossSpawn: BasePart?,
+	arenaEntrance: BasePart?,
+	checkpoints: { RespawnRules.Checkpoint },
+	checkpointParts: { [string]: BasePart },
 	state: AreaRules.AreaState,
 	monsters: { [number]: string }, -- monstros vivos dos pacotes: id → packId
 	bossId: number?,
@@ -60,6 +69,10 @@ local movement: MovementService
 local monsterService: MonsterService
 local areas: { Area } = {}
 local carry = 0
+-- UserId → último checkpoint ativado (nil = entrada da área padrão).
+local reached: { [number]: { area: Area, id: string } } = {}
+-- UserId → área cuja luta do chefe o jogador estava quando morreu (até renascer).
+local fallen: { [number]: Area } = {}
 
 local function spawnPacks(area: Area)
 	local packs = area.folder:FindFirstChild(AreaService.PARTS.Packs)
@@ -169,18 +182,40 @@ local function sendToEntrance(area: Area)
 	end
 end
 
+local function setCheckpoint(player: Player, area: Area, id: string)
+	local current = reached[player.UserId]
+	if current and current.area == area and current.id == id then
+		return
+	end
+	reached[player.UserId] = { area = area, id = id }
+	net.fireClient(player, Remotes.events.CheckpointReached, { areaId = area.def.id, checkpointId = id })
+end
+
+-- Reinício da área: checkpoints dela voltam a apagados para todos.
+local function clearCheckpoints(area: Area)
+	for userId, current in reached do
+		if current.area == area then
+			reached[userId] = nil
+		end
+	end
+	net.fireAllClients(Remotes.events.CheckpointReached, { areaId = area.def.id, checkpointId = "" })
+end
+
 local function insidePlayers(area: Area): ({ number }, { [number]: Player })
 	local inside = {}
 	local byUserId = {}
 	for _, player in Players:GetPlayers() do
 		byUserId[player.UserId] = player
 		local combatant = combat.getByPlayer(player)
-		if
-			combatant
-			and combatant.alive
-			and AreaRules.isInsideRegion(area.arena.CFrame, area.arena.Size, combatant.getPosition())
-		then
-			table.insert(inside, player.UserId)
+		if combatant and combatant.alive then
+			local position = combatant.getPosition()
+			if AreaRules.isInsideRegion(area.arena.CFrame, area.arena.Size, position) then
+				table.insert(inside, player.UserId)
+			end
+			local checkpoint = RespawnRules.checkpointAt(position, area.checkpoints, Areas.CHECKPOINT_RADIUS)
+			if checkpoint then
+				setCheckpoint(player, area, checkpoint)
+			end
 		end
 	end
 	return inside, byUserId
@@ -202,6 +237,7 @@ local function stepArea(area: Area, now: number)
 		clearMonsters(area)
 		spawnPacks(area)
 		spawnBoss(area)
+		clearCheckpoints(area)
 		sendToEntrance(area)
 	end
 	if event then
@@ -255,6 +291,17 @@ local function setupArea(def: WorldTypes.AreaDef): Area?
 		warn(`[AreaService] {folder:GetFullName()}: falta {AreaService.PARTS.Entrance} ou {AreaService.PARTS.Arena}`)
 		return nil
 	end
+	local checkpoints: { RespawnRules.Checkpoint } = {}
+	local checkpointParts: { [string]: BasePart } = {}
+	local checkpointFolder = folder:FindFirstChild(AreaService.PARTS.Checkpoints)
+	if checkpointFolder then
+		for _, part in checkpointFolder:GetChildren() do
+			if part:IsA("BasePart") then
+				table.insert(checkpoints, { id = part.Name, position = part.Position })
+				checkpointParts[part.Name] = part
+			end
+		end
+	end
 	local area: Area = {
 		def = def,
 		config = { resetDelay = def.resetDelay },
@@ -262,6 +309,9 @@ local function setupArea(def: WorldTypes.AreaDef): Area?
 		entrance = entrance,
 		arena = arena,
 		bossSpawn = partOf(folder, AreaService.PARTS.BossSpawn),
+		arenaEntrance = partOf(folder, AreaService.PARTS.ArenaEntrance),
+		checkpoints = checkpoints,
+		checkpointParts = checkpointParts,
 		state = AreaRules.newState(os.clock()),
 		monsters = {},
 		bossId = nil,
@@ -270,6 +320,15 @@ local function setupArea(def: WorldTypes.AreaDef): Area?
 	spawnPacks(area)
 	spawnBoss(area)
 	return area
+end
+
+local function defaultArea(): Area?
+	for _, area in areas do
+		if area.def.id == Areas.DEFAULT_AREA then
+			return area
+		end
+	end
+	return nil
 end
 
 local function defaultEntrance(): SpawnLocation?
@@ -281,8 +340,13 @@ local function defaultEntrance(): SpawnLocation?
 	return nil
 end
 
-local function leaveAll(userId: number)
+-- O jogador morreu (ou o personagem sumiu): sai das lutas e lembra em qual luta caiu (a tela de
+-- morte oferece a entrada da arena). Pode ser chamada mais de uma vez pela mesma morte.
+local function playerFell(userId: number)
 	for _, area in areas do
+		if AreaRules.isParticipant(area.state, userId) then
+			fallen[userId] = area
+		end
 		AreaRules.leave(area.state, userId)
 	end
 end
@@ -296,11 +360,41 @@ local function onPlayerAdded(player: Player)
 	-- renasceria na entrada como participante e seria puxado de volta para a arena.
 	-- A conexão morre com o Player.
 	player.CharacterRemoving:Connect(function()
-		leaveAll(player.UserId)
+		playerFell(player.UserId)
 	end)
 	for _, area in areas do
 		net.fireClient(player, Remotes.events.BossFight, payloadOf(area))
 	end
+end
+
+-- Topo da Part (onde os pés ficam), com a rotação dela.
+local function standOn(part: BasePart): CFrame
+	return part.CFrame.Rotation + part.Position + Vector3.new(0, part.Size.Y / 2, 0)
+end
+
+-- API pública (RespawnService): o jogador morreu. Devolve se ele estava na luta do chefe.
+function AreaService.playerDied(player: Player): boolean
+	playerFell(player.UserId)
+	return fallen[player.UserId] ~= nil
+end
+
+-- API pública (RespawnService): onde ficam os pés de quem renasce em `option`. Checkpoint =
+-- último ativado (ou a entrada da área padrão); ArenaEntrance = fora do portão da luta em que
+-- caiu (sem ela, o checkpoint). Consome a lembrança da luta. nil = área sem greybox.
+function AreaService.respawnPoint(player: Player, option: RespawnRules.RespawnOption): CFrame?
+	local userId = player.UserId
+	local fight = fallen[userId]
+	fallen[userId] = nil
+	if option == "ArenaEntrance" and fight and fight.arenaEntrance then
+		return standOn(fight.arenaEntrance)
+	end
+	local current = reached[userId]
+	local part = current and current.area.checkpointParts[current.id]
+	if part then
+		return standOn(part)
+	end
+	local area = defaultArea()
+	return if area then standOn(area.entrance) else nil
 end
 
 function AreaService:init(ctx: Lifecycle.Context)
@@ -321,7 +415,7 @@ function AreaService:start()
 	combat.died:connect(function(combatant)
 		local player = combatant.player
 		if player then
-			leaveAll(player.UserId)
+			playerFell(player.UserId)
 			return
 		end
 		for _, area in areas do
@@ -346,7 +440,9 @@ function AreaService:start()
 
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(function(player: Player)
-		leaveAll(player.UserId)
+		playerFell(player.UserId)
+		fallen[player.UserId] = nil
+		reached[player.UserId] = nil
 	end)
 	for _, player in Players:GetPlayers() do
 		onPlayerAdded(player)

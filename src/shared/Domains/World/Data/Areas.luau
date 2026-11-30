@@ -1,6 +1,7 @@
 --!strict
 -- Áreas de combate (AreaDef). Composição e balanceamento aqui; posições no Studio
--- (Workspace.<id>: AreaEntrance, BossArena, BossGate, BossSpawn e Packs/<marcador com PackId>).
+-- (Workspace.<id>: AreaEntrance, BossArena, BossGate, BossSpawn, ArenaEntrance, Checkpoints/<Part>
+-- e Packs/<marcador com PackId>).
 -- Pacotes mortos não renascem sozinhos: só quando a área reinicia depois da vitória sobre o chefe.
 local WorldTypes = require(script.Parent.Parent.WorldTypes)
 
@@ -48,4 +49,6 @@ return table.freeze({
 	ARENA_RETURN_MARGIN = 4,
 	-- Reinício da área: jogadores voltam em anel deste raio em volta da entrada (studs).
 	ENTRANCE_SPREAD = 4,
+	-- Passar a até esta distância de um checkpoint (Workspace.<AreaId>.Checkpoints) o ativa.
+	CHECKPOINT_RADIUS = 10,
 })

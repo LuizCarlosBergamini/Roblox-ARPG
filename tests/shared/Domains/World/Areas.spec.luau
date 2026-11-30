@@ -76,5 +76,6 @@ return function(t: any)
 		expect.truthy(Areas.TICK > 0)
 		expect.truthy(Areas.ARENA_RETURN_MARGIN >= 0)
 		expect.truthy(Areas.ENTRANCE_SPREAD >= 0)
+		expect.truthy(Areas.CHECKPOINT_RADIUS > 0)
 	end)
 end
