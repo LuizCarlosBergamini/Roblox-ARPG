@@ -190,4 +190,42 @@ return function(t: any)
 			expect.near(TechniqueRules.effectiveCooldown(DEFS.Slash, stack, DEFS.Slash.tags), 20)
 		end)
 	end)
+
+	t.describe("bar auto-fill", function()
+		-- Técnica nova entra no primeiro slot vazio, com os slots de suporte pedidos.
+		t.test("autoFill uses the first empty slot", function()
+			local bar: TechniqueTypes.Loadout = { [1] = TechniqueTypes.newInstance("Bolt", 2) }
+			bar[3] = TechniqueTypes.newInstance("Slash", 2)
+			expect.equal(TechniqueRules.autoFill(bar, "Orb", 3), 2)
+			expect.equal(bar[2].techniqueId, "Orb")
+			expect.equal(#bar[2].supportSlots, 3)
+			expect.equal(TechniqueRules.autoFill(bar, "Wave", 2), 4)
+		end)
+
+		-- Já na barra: não duplica.
+		t.test("autoFill never duplicates a technique", function()
+			local bar = loadout()
+			expect.equal(TechniqueRules.autoFill(bar, "Bolt", 2), nil)
+			expect.equal(bar[2], nil)
+		end)
+
+		-- Barra cheia: nada muda.
+		t.test("autoFill on a full bar does nothing", function()
+			local bar: TechniqueTypes.Loadout = {}
+			for slot = 1, TechniqueTypes.BAR_SIZE do
+				bar[slot] = TechniqueTypes.newInstance(`T{slot}`, 2)
+			end
+			expect.equal(TechniqueRules.autoFill(bar, "Orb", 2), nil)
+			expect.equal(TechniqueRules.slotOf(bar, "Orb"), nil)
+		end)
+
+		-- Tirar da barra esvazia o slot; técnica ausente devolve nil.
+		t.test("removeTechnique empties its slot", function()
+			local bar = loadout()
+			expect.equal(TechniqueRules.slotOf(bar, "Bolt"), 1)
+			expect.equal(TechniqueRules.removeTechnique(bar, "Bolt"), 1)
+			expect.equal(bar[1], nil)
+			expect.equal(TechniqueRules.removeTechnique(bar, "Bolt"), nil)
+		end)
+	end)
 end

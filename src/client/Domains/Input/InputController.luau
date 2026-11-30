@@ -12,17 +12,19 @@ local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
 
 local InputMode = require(script.Parent.InputMode)
 
-export type ActionName = "Dodge" | "Zoom" | "Technique" | "TechniqueRelease" | "SupportPanel"
+export type ActionName = "Dodge" | "Zoom" | "Technique" | "TechniqueRelease" | "SupportPanel" | "UnlockPanel"
 
 -- Botões simples (toque = ação) de StarterGui.MobileControls. Os botões de técnica
 -- (Tech1..Tech5) têm mira por arrasto e ficam no TouchAimController.
 local TOUCH_BUTTONS: { [string]: ActionName } = {
 	DodgeButton = "Dodge",
 	SupportButton = "SupportPanel",
+	UnlockButton = "UnlockPanel",
 }
 
--- Tecla do painel de suportes.
+-- Teclas dos painéis de suportes e de desbloqueios.
 local SUPPORT_PANEL_KEY = Enum.KeyCode.K
+local UNLOCK_PANEL_KEY = Enum.KeyCode.L
 
 -- Teclas da barra de técnicas (slot = índice). Mudar controles = mudar só aqui.
 local TECHNIQUE_KEYS: { Enum.KeyCode } = {
@@ -49,7 +51,7 @@ local InputController = {
 	--   Technique → slot (1..5) ao apertar; TechniqueRelease → slot ao soltar (técnicas
 	--   carregadas disparam ao soltar); direction só quando o jogador mirou (arrasto no mobile);
 	--   fromTouch = veio de um botão de toque (sem direção → auto-mira no inimigo mais próximo);
-	--   SupportPanel → abre/fecha o painel de suportes.
+	--   SupportPanel → abre/fecha o painel de suportes; UnlockPanel → a tela de desbloqueios.
 	action = Signal.new() :: Signal.Signal<ActionName, number, Vector3?, boolean?>,
 }
 
@@ -148,6 +150,13 @@ function InputController:start()
 		end
 		return Enum.ContextActionResult.Sink
 	end, false, SUPPORT_PANEL_KEY)
+
+	ContextActionService:BindAction("UnlockPanel", function(_name, state, _input)
+		if state == Enum.UserInputState.Begin then
+			InputController.action:fire("UnlockPanel", 1, nil, false)
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, UNLOCK_PANEL_KEY)
 
 	UserInputService.InputChanged:Connect(function(input, gameProcessed)
 		if not gameProcessed and input.UserInputType == Enum.UserInputType.MouseWheel then

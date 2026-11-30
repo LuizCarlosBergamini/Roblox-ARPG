@@ -15,6 +15,8 @@ Lifecycle.run({
 	Domains.Movement.MovementController,
 	Domains.Techniques.TechniqueController,
 	Domains.Techniques.SupportPanelController,
+	Domains.Progression.ProgressionController,
+	Domains.Progression.UnlockPanelController,
 	Domains.Input.TouchAimController,
 	Domains.World.MonsterRenderer,
 	Domains.World.MonsterVfxController,

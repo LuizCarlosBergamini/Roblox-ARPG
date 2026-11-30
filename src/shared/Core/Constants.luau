@@ -30,6 +30,11 @@ local DAMAGE_TYPES = table.freeze({
 
 local Constants = table.freeze({
 	MAX_LEVEL = 100,
+	-- XP do nível L para o L+1 (Progression/XpCurve):
+	--   base + linear·(L−1) + quadratic·(L−1)²  → 30, 50, 80, 120, 170, 230...
+	XP_CURVE = table.freeze({ base = 30, linear = 15, quadratic = 5 }),
+	-- Pontos de desbloqueio (técnicas/suportes) ganhos por nível acima do 1.
+	POINTS_PER_LEVEL = 1,
 
 	BASE_CRIT_CHANCE = 0.05,
 	BASE_CRIT_MULTIPLIER = 1.5,
