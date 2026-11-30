@@ -8,6 +8,9 @@ export type DodgeConfig = {
 	cooldown: number, -- tempo mínimo entre o início de dois rolamentos
 	perfectWindow: number, -- janela de esquiva perfeita, contada do início do rolamento
 	latencyGrace: number, -- folga extra no servidor, que fica sabendo do rolamento ~meio ping depois
+	-- Depois que o rolamento acaba, por quanto tempo o personagem ainda atravessa monstros
+	-- (fôlego para sair do cerco). Só colisão: o dano volta ao normal no fim do rolamento.
+	collisionGrace: number,
 }
 
 -- Checagem do servidor contra speed hack/teleporte (o personagem é movido pelo cliente).
@@ -34,6 +37,7 @@ local config: MovementConfig = {
 		cooldown = 0.75,
 		perfectWindow = 0.2,
 		latencyGrace = 0.1,
+		collisionGrace = 0.3, -- segundos (0.3 = 300 ms); 0 = colide de novo assim que o rolamento acaba
 	}),
 	Validation = table.freeze({
 		interval = 0.5,

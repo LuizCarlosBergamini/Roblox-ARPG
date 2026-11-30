@@ -41,6 +41,17 @@ function DodgeRules.isRolling(state: DodgeState, now: number, cfg: DodgeConfig):
 	return elapsed >= 0 and elapsed < cfg.duration
 end
 
+-- Atravessa monstros durante o rolamento e por mais `collisionGrace` depois:
+-- [início, início + duration + collisionGrace). Só colisão; dano é decidido por resolveHit.
+function DodgeRules.passesThroughMonsters(state: DodgeState, now: number, cfg: DodgeConfig): boolean
+	local lastStart = state.lastStart
+	if lastStart == nil then
+		return false
+	end
+	local elapsed = now - lastStart
+	return elapsed >= 0 and elapsed < cfg.duration + cfg.collisionGrace
+end
+
 -- Dentro de [início, início + perfectWindow + grace], bordas incluídas.
 function DodgeRules.isInPerfectWindow(state: DodgeState, now: number, cfg: DodgeConfig, grace: number?): boolean
 	local lastStart = state.lastStart

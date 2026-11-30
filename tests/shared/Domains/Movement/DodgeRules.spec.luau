@@ -4,7 +4,18 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local DodgeRules = require(ReplicatedStorage.Shared.Domains.Movement.DodgeRules)
 
 -- Config fixa do teste: independe do balanceamento em Data/.
-local CFG = { duration = 0.4, distance = 14, cooldown = 0.75, perfectWindow = 0.2, latencyGrace = 0.1 }
+local CFG = {
+	duration = 0.4,
+	distance = 14,
+	cooldown = 0.75,
+	perfectWindow = 0.2,
+	latencyGrace = 0.1,
+	collisionGrace = 0.3,
+}
+-- Frações binárias exatas para testar as bordas sem erro de ponto flutuante.
+local GHOST_CFG = table.clone(CFG)
+GHOST_CFG.duration = 0.5
+GHOST_CFG.collisionGrace = 0.25
 
 return function(t: any)
 	local expect = t.expect
@@ -42,6 +53,42 @@ return function(t: any)
 		-- Sem rolamento, nunca está rolando.
 		t.test("is false when never rolled", function()
 			expect.falsy(DodgeRules.isRolling(DodgeRules.newState(), 0, CFG))
+		end)
+	end)
+
+	t.describe("passesThroughMonsters", function()
+		-- Atravessa durante [início, início + duration + collisionGrace): o fôlego continua
+		-- depois que o rolamento acaba e termina exatamente na borda.
+		t.test("covers the roll plus the collision grace, end excluded", function()
+			local state = rolledAt(8)
+			expect.falsy(DodgeRules.passesThroughMonsters(state, 7.99, GHOST_CFG))
+			expect.truthy(DodgeRules.passesThroughMonsters(state, 8, GHOST_CFG))
+			-- Rolamento acabou (8.5), mas ainda no fôlego.
+			expect.falsy(DodgeRules.isRolling(state, 8.5, GHOST_CFG))
+			expect.truthy(DodgeRules.passesThroughMonsters(state, 8.5, GHOST_CFG))
+			expect.truthy(DodgeRules.passesThroughMonsters(state, 8.74, GHOST_CFG))
+			expect.falsy(DodgeRules.passesThroughMonsters(state, 8.75, GHOST_CFG))
+		end)
+
+		-- Sem fôlego (0): colide de novo exatamente quando o rolamento acaba.
+		t.test("zero grace ends with the roll", function()
+			local cfg = table.clone(GHOST_CFG)
+			cfg.collisionGrace = 0
+			local state = rolledAt(8)
+			expect.truthy(DodgeRules.passesThroughMonsters(state, 8.49, cfg))
+			expect.falsy(DodgeRules.passesThroughMonsters(state, 8.5, cfg))
+		end)
+
+		-- O fôlego é só de colisão: depois do rolamento o golpe acerta normalmente.
+		t.test("the grace never makes hits miss", function()
+			local state = rolledAt(8)
+			expect.truthy(DodgeRules.passesThroughMonsters(state, 8.6, GHOST_CFG))
+			expect.equal(DodgeRules.resolveHit(state, 8.6, GHOST_CFG, GHOST_CFG.latencyGrace), "Hit")
+		end)
+
+		-- Sem rolamento, nunca atravessa.
+		t.test("is false when never rolled", function()
+			expect.falsy(DodgeRules.passesThroughMonsters(DodgeRules.newState(), 0, GHOST_CFG))
 		end)
 	end)
 

@@ -7,14 +7,20 @@ return function(t: any)
 	local expect = t.expect
 	local dodge = MovementConfig.Dodge
 
-	-- Todos os valores são positivos.
+	-- Todos os valores são positivos (o fôlego de colisão pode ser 0 = desligado).
 	t.test("all values are positive", function()
 		expect.truthy(MovementConfig.WALK_SPEED > 0)
 		for key, value in dodge :: any do
-			if value <= 0 then
+			if key ~= "collisionGrace" and value <= 0 then
 				error(`Dodge.{key} precisa ser > 0`)
 			end
 		end
+	end)
+
+	-- Fôlego de colisão depois do rolamento: nunca negativo nem infinito.
+	t.test("collisionGrace is finite and not negative", function()
+		expect.truthy(dodge.collisionGrace >= 0)
+		expect.truthy(dodge.collisionGrace < math.huge)
 	end)
 
 	-- A janela perfeita cabe dentro do rolamento.
