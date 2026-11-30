@@ -13,6 +13,17 @@ function HitShapes.inSphere(center: Vector3, radius: number, point: Vector3, poi
 	return distance <= radius + (pointRadius or 0)
 end
 
+-- Ponto (com raio próprio) dentro da faixa de meia-largura `radius` ao longo do segmento a→b
+-- (cápsula no plano), borda incluída. Segmento de comprimento zero = círculo em `a`.
+function HitShapes.inSegment(a: Vector3, b: Vector3, radius: number, point: Vector3, pointRadius: number?): boolean
+	local start = HitShapes.flat(a)
+	local d = HitShapes.flat(b) - start
+	local p = HitShapes.flat(point) - start
+	local lengthSquared = d:Dot(d)
+	local t = if lengthSquared > 0 then math.clamp(p:Dot(d) / lengthSquared, 0, 1) else 0
+	return (p - d * t).Magnitude <= radius + (pointRadius or 0)
+end
+
 -- Primeiro contato do segmento a→b com a esfera: fração t ∈ [0, 1], ou nil.
 -- Se `a` já está dentro, o contato é imediato (t = 0).
 function HitShapes.segmentHitsSphere(a: Vector3, b: Vector3, center: Vector3, radius: number): number?

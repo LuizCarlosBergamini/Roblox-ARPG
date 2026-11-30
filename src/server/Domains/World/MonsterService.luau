@@ -5,8 +5,11 @@
 --   • Movimento puro (MonsterSteering): seguir, separar de monstros e jogadores, deslizar na
 --     parede; chão por raycast de tempos em tempos; caminho (MonsterNavigator) só sem visão.
 --   • Sem jogador perto (ACTIVATION_RADIUS), o monstro dorme: não pensa nem anda.
--- Para o combate, cada monstro é um combatente virtual (CombatService.registerVirtual).
--- Golpes de monstro em jogadores passam pela esquiva perfeita dentro de CombatService.dealHit.
+-- Para o combate, cada monstro é um combatente virtual (CombatService.registerVirtual) com um
+-- ModifierStack montado no spawn (MonsterScaling: nível + raridade + mods).
+-- Golpes: Circle/Line acertam aqui (MonsterAttacks); Projectile/Nova viram projéteis do
+-- ProjectileSim com o monstro como lançador. Tudo passa por CombatService.dealHit (esquiva
+-- perfeita incluída).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -19,18 +22,28 @@ local HitShapes = require(ReplicatedStorage.Shared.Domains.Combat.HitShapes)
 local MonsterConfig = require(ReplicatedStorage.Shared.Domains.World.Data.MonsterConfig)
 local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 local MonsterAI = require(ReplicatedStorage.Shared.Domains.World.MonsterAI)
+local MonsterAttacks = require(ReplicatedStorage.Shared.Domains.World.MonsterAttacks)
 local MonsterLocomotion = require(ReplicatedStorage.Shared.Domains.World.MonsterLocomotion)
+local MonsterRoller = require(ReplicatedStorage.Shared.Domains.World.MonsterRoller)
+local MonsterScaling = require(ReplicatedStorage.Shared.Domains.World.MonsterScaling)
 local MonsterScheduler = require(ReplicatedStorage.Shared.Domains.World.MonsterScheduler)
 local MonsterSnapshot = require(ReplicatedStorage.Shared.Domains.World.MonsterSnapshot)
 local MonsterSteering = require(ReplicatedStorage.Shared.Domains.World.MonsterSteering)
 local SpatialHash = require(ReplicatedStorage.Shared.Domains.World.SpatialHash)
 local CombatQuery = require(script.Parent.Parent.Combat.CombatQuery)
 local CombatServiceModule = require(script.Parent.Parent.Combat.CombatService)
+local ProjectileSim = require(script.Parent.Parent.Combat.ProjectileSim)
 local MonsterNavigator = require(script.Parent.MonsterNavigator)
 local MonsterRecord = require(script.Parent.MonsterRecord)
 local MonsterReplicator = require(script.Parent.MonsterReplicator)
 
 type Record = MonsterRecord.MonsterRecord
+
+-- Quem cria o monstro (Spawner; AreaService depois) escolhe o nível e a chance de raro.
+export type SpawnOptions = {
+	level: number?, -- nil = MonsterDef.level
+	rareChance: number?, -- nil = 0 (sempre Normal)
+}
 
 -- Um tick muito atrasado (servidor travou) não vira um salto enorme.
 local MAX_THINK_DT = 0.5
@@ -58,6 +71,8 @@ local playerBodies: { MonsterSteering.Body } = {}
 local playerPositions: { Vector3 } = {}
 local neighborBuffer: { number } = {}
 local bodyBuffer: { MonsterSteering.Body } = {}
+-- RNG só no servidor (CLAUDE.md §9.2): raridade e mods dos monstros novos.
+local rng = Random.new()
 
 local function nearestPlayer(position: Vector3, range: number): CombatServiceModule.Combatant?
 	local best, bestDistance = nil, range
@@ -72,13 +87,60 @@ local function nearestPlayer(position: Vector3, range: number): CombatServiceMod
 	return best
 end
 
-local function strike(record: Record, center: Vector3)
-	local attack = record.def.attack
-	local hit = { baseDamage = attack.baseDamage, damageType = attack.damageType, tags = attack.tags }
+local function rootHeightOf(def: Monsters.MonsterDef): number
+	return def.rootHeight or MonsterConfig.ROOT_HEIGHT
+end
+
+-- Golpe travado no aviso. Circle/Line: dano agora na área (Line para na parede) e, com
+-- `lunge`, o monstro avança pela faixa. Projectile/Nova: projéteis com o monstro como lançador.
+local function strike(record: Record, action: MonsterAI.Action, now: number)
+	local index, origin, direction, point = action.attackIndex, action.origin, action.direction, action.position
+	if not index or not origin or not direction or not point then
+		return
+	end
+	local def = record.def
+	local attack = def.attacks[index]
+	local hit: CombatServiceModule.HitSpec =
+		{ baseDamage = attack.baseDamage, damageType = attack.damageType, tags = attack.tags }
+
+	if attack.shape == "Projectile" or attack.shape == "Nova" then
+		local params: ProjectileSim.LaunchParams = {
+			speed = attack.speed or 0,
+			range = attack.length or attack.range,
+			radius = attack.radius,
+			pierce = 0,
+		}
+		local directions: { Vector3 } = if attack.shape == "Nova"
+			then MonsterAttacks.novaDirections(direction, attack.count or 1)
+			else { direction }
+		for _, shot in directions do
+			ProjectileSim.launch(record.combatant, attack.vfxId or "", hit, origin, shot, params)
+		end
+		return
+	end
+
+	local reachEnd = point
+	if attack.shape == "Line" then
+		local offset = point - origin
+		local wall = CombatQuery.wallDistance(origin, offset)
+		if wall and offset.Magnitude > 1e-6 then
+			reachEnd = origin + offset.Unit * wall
+		end
+	end
 	for _, target in combat.hostilesOf("Monsters") do
-		if HitShapes.inSphere(center, attack.radius, target.getPosition(), target.hitRadius) then
+		if MonsterAttacks.hits(attack, point, origin, reachEnd, target.getPosition(), target.hitRadius) then
 			combat.dealHit(record.combatant, target, hit)
 		end
+	end
+
+	local lunge = attack.lunge
+	if lunge and lunge > 0 then
+		local distance = lunge
+		local wall = CombatQuery.bodyWallHit(record.position, direction * (lunge + def.bodyRadius))
+		if wall then
+			distance = math.max(0, wall - def.bodyRadius - WALL_MARGIN)
+		end
+		record.dash = MonsterAttacks.newDash(record.position, direction, distance, attack.dashSpeed, now)
 	end
 end
 
@@ -101,19 +163,33 @@ local function neighborsOf(record: Record): { MonsterSteering.Body }
 	return bodyBuffer
 end
 
-local function snapToGround(position: Vector3): Vector3
+local function snapToGround(position: Vector3, rootHeight: number): Vector3
 	local y = CombatQuery.groundY(position, MonsterConfig.GROUND_RISE, MonsterConfig.GROUND_DEPTH)
 	if not y then
 		return position -- sem chão embaixo: mantém a altura (não cai no vazio)
 	end
-	return Vector3.new(position.X, y + MonsterConfig.ROOT_HEIGHT, position.Z)
+	return Vector3.new(position.X, y + rootHeight, position.Z)
 end
 
 -- Aplica um passo: seguir `goal` (se houver) + separação, sem atravessar paredes.
 local function move(record: Record, goal: Vector3?, stopDistance: number, dt: number, now: number)
 	local def = record.def
+	local dash = record.dash
+	if dash then
+		-- Bote/investida: segue a faixa avisada (a parede já foi descontada no strike).
+		local position, finished = MonsterAttacks.dashPosition(dash, now)
+		record.position = position
+		if finished then
+			record.dash = nil
+			record.lastGroundCheck = now
+			record.position = snapToGround(record.position, rootHeightOf(def))
+		end
+		record.anim = MonsterSnapshot.animFor(record.ai.phase, 0, MonsterLocomotion.MIN_WALK_SPEED)
+		return
+	end
+	local moveSpeed = record.stats.moveSpeed
 	local delta = if goal
-		then MonsterSteering.seek(record.position, goal, def.moveSpeed, dt, stopDistance)
+		then MonsterSteering.seek(record.position, goal, moveSpeed, dt, stopDistance)
 		else Vector3.zero
 	local facing = delta
 	if record.ai.phase ~= "Windup" then
@@ -121,7 +197,7 @@ local function move(record: Record, goal: Vector3?, stopDistance: number, dt: nu
 			MonsterSteering.separation({ position = record.position, radius = def.bodyRadius }, neighborsOf(record))
 		delta += push * MonsterConfig.SEPARATION_STRENGTH
 	end
-	delta = MonsterSteering.clampLength(delta, def.moveSpeed * dt * 1.5)
+	delta = MonsterSteering.clampLength(delta, moveSpeed * dt * 1.5)
 
 	if delta.Magnitude > 1e-3 then
 		local probe = delta.Unit * (delta.Magnitude + def.bodyRadius)
@@ -140,7 +216,7 @@ local function move(record: Record, goal: Vector3?, stopDistance: number, dt: nu
 
 	if now - record.lastGroundCheck >= MonsterConfig.GROUND_CHECK_INTERVAL then
 		record.lastGroundCheck = now
-		record.position = snapToGround(record.position)
+		record.position = snapToGround(record.position, rootHeightOf(def))
 	end
 	if record.ai.phase ~= "Windup" then
 		record.yaw = MonsterSteering.yawOf(facing, record.yaw)
@@ -167,36 +243,47 @@ local function think(record: Record, now: number)
 			MonsterNavigator.forget(record.id)
 		end
 	end
+	local combatant = record.combatant
 	local action = MonsterAI.step(record.ai, {
-		alive = record.combatant.alive,
+		alive = combatant.alive,
 		selfPosition = record.position,
 		targetId = target and target.id,
 		targetPosition = targetPosition,
 		hasLineOfSight = hasLineOfSight,
 		homePosition = record.home,
+		healthFraction = if combatant.maxHealth > 0 then combatant.health / combatant.maxHealth else 0,
+		attackSpeed = record.stats.attackSpeed,
 	}, def, now)
 
-	local attackStop = def.attack.range * MonsterConfig.ATTACK_STOP_FRACTION
 	local goal: Vector3? = nil
 	local stop = 0
 	if action.kind == "MoveTo" and action.position then
-		goal, stop = action.position, attackStop
+		goal, stop = action.position, action.stop or 0
 	elseif action.kind == "PathTo" and action.position then
 		local point, final = MonsterNavigator.next(record.id, def.bodyRadius, record.position, action.position, now)
-		goal, stop = point, if final then attackStop else 0
+		goal, stop = point, if final then action.stop or 0 else 0
 	elseif action.kind == "ReturnHome" and action.position then
 		goal = action.position
 	elseif action.kind == "BeginWindup" and action.position then
-		record.yaw = MonsterSteering.yawOf(action.position - record.position, record.yaw)
-		net.fireNear(action.position, Remotes.events.MonsterTelegraph, {
-			monsterId = record.id,
-			shape = "Circle",
-			position = action.position,
-			radius = def.attack.radius,
-			duration = def.attack.windup,
-		})
-	elseif action.kind == "Strike" and action.position then
-		strike(record, action.position)
+		local index, origin, direction = action.attackIndex, action.origin, action.direction
+		if index and origin and direction then
+			local attack = def.attacks[index]
+			record.yaw = MonsterSteering.yawOf(direction, record.yaw)
+			local telegraph =
+				MonsterAttacks.telegraph(attack, action.position, origin, direction, action.duration or attack.windup)
+			net.fireNear(origin, Remotes.events.MonsterTelegraph, {
+				monsterId = record.id,
+				shape = telegraph.shape,
+				position = telegraph.position,
+				direction = telegraph.direction,
+				radius = telegraph.radius,
+				length = telegraph.length,
+				count = telegraph.count,
+				duration = telegraph.duration,
+			})
+		end
+	elseif action.kind == "Strike" then
+		strike(record, action, now)
 	end
 	move(record, goal, stop, dt, now)
 end
@@ -262,22 +349,27 @@ local function step(dt: number)
 	MonsterReplicator.step(dt, now, records, hash)
 end
 
--- Cria um monstro em `cframe` (o chão embaixo é encontrado por raycast). Devolve o id do
--- combatente, ou nil se o monstro não existir nos dados.
-function MonsterService.spawn(monsterId: string, cframe: CFrame): number?
+-- Cria um monstro em `cframe` (o chão embaixo é encontrado por raycast). Nível e chance de raro
+-- vêm de `options` (a raridade é sorteada aqui, no servidor). Devolve o id do combatente, ou
+-- nil se o monstro não existir nos dados.
+function MonsterService.spawn(monsterId: string, cframe: CFrame, options: SpawnOptions?): number?
 	local def = Monsters[monsterId]
 	if not def then
 		warn(`[MonsterService] monstro desconhecido: {monsterId}`)
 		return nil
 	end
+	local level = (options and options.level) or def.level
+	local roll = MonsterRoller.roll(rng, def, (options and options.rareChance) or 0)
+	local stack, stats = MonsterScaling.build(def, level, roll.rarity, roll.mods)
 	local now = os.clock()
-	local position = snapToGround(cframe.Position)
+	local position = snapToGround(cframe.Position, rootHeightOf(def))
 	local look = cframe.LookVector
 	local record: Record
 	local combatant = combat.registerVirtual({
 		team = "Monsters",
-		maxHealth = def.maxHealth,
-		mitigation = def.mitigation,
+		maxHealth = stats.maxHealth,
+		mitigation = stats.mitigation,
+		stack = stack,
 		hitRadius = def.bodyRadius,
 	}, function()
 		return record.position
@@ -287,9 +379,10 @@ function MonsterService.spawn(monsterId: string, cframe: CFrame): number?
 	record = {
 		id = combatant.id,
 		def = def,
-		level = def.level,
-		rarity = "Normal",
-		mods = {},
+		level = level,
+		rarity = roll.rarity,
+		mods = roll.mods,
+		stats = stats,
 		combatant = combatant,
 		position = position,
 		yaw = MonsterSteering.yawOf(look, 0),
@@ -298,6 +391,7 @@ function MonsterService.spawn(monsterId: string, cframe: CFrame): number?
 		lastThink = now,
 		lastGroundCheck = now,
 		anim = "Idle",
+		dash = nil,
 	}
 	records[record.id] = record
 	table.insert(order, record)

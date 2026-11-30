@@ -6,8 +6,9 @@ local MonsterConfig = require(ReplicatedStorage.Shared.Domains.World.Data.Monste
 
 -- Def fixa do teste: independe do balanceamento em Data/.
 local DEF: any = {
+	behavior = "Melee",
 	aggroRange = 40,
-	attack = { range = 5, radius = 5, windup = 1, recovery = 0.5, cooldown = 2 },
+	attacks = { { id = "Hit", shape = "Circle", range = 5, radius = 5, windup = 1, recovery = 0.5, cooldown = 2 } },
 }
 
 local function at(x: number): Vector3
@@ -91,7 +92,7 @@ return function(t: any)
 	t.test("the aim point never exceeds the attack range", function()
 		local state = MonsterAI.newState(0)
 		local action = MonsterAI.step(state, sees(5), DEF, 0)
-		expect.truthy((action.position :: Vector3).Magnitude <= DEF.attack.range + 1e-6)
+		expect.truthy((action.position :: Vector3).Magnitude <= DEF.attacks[1].range + 1e-6)
 	end)
 
 	-- Morto não faz nada.
@@ -164,6 +165,245 @@ return function(t: any)
 			local perception = away(LEASH * 3, LEASH * 3 + 10)
 			perception.homePosition = nil
 			expect.equal(MonsterAI.step(MonsterAI.newState(0), perception, DEF, 0).kind, "MoveTo")
+		end)
+	end)
+
+	-- Sem linha de visão, mesmo no alcance, não ataca: pede caminho.
+	t.test("does not attack without line of sight, even in range", function()
+		local perception = sees(3)
+		perception.hasLineOfSight = false
+		local action = MonsterAI.step(MonsterAI.newState(0), perception, DEF, 0)
+		expect.equal(action.kind, "PathTo")
+	end)
+
+	-- Persegue até a fração do alcance do primeiro ataque.
+	t.test("chases with a stop distance inside the attack range", function()
+		local action = MonsterAI.step(MonsterAI.newState(0), sees(20), DEF, 0)
+		expect.near(action.stop :: number, DEF.attacks[1].range * MonsterConfig.ATTACK_STOP_FRACTION)
+	end)
+
+	t.describe("attack choice", function()
+		local TWO: any = {
+			behavior = "Melee",
+			aggroRange = 40,
+			attacks = {
+				{ id = "Big", shape = "Circle", range = 5, radius = 5, windup = 1, recovery = 0, cooldown = 10 },
+				{ id = "Small", shape = "Circle", range = 8, radius = 2, windup = 1, recovery = 0, cooldown = 1 },
+			},
+		}
+
+		-- O primeiro pronto e no alcance, em ordem de prioridade.
+		t.test("picks the first ready attack in range, in priority order", function()
+			local state = MonsterAI.newState(0)
+			expect.equal((MonsterAI.chooseAttack(state, TWO, 4, 0)), 1)
+			-- Fora do alcance do primeiro, dentro do segundo.
+			expect.equal((MonsterAI.chooseAttack(state, TWO, 7, 0)), 2)
+			-- Fora de todos: nenhum, e persegue pelo primeiro.
+			local start, approach = MonsterAI.chooseAttack(state, TWO, 9, 0)
+			expect.equal(start, nil)
+			expect.equal(approach, 1)
+		end)
+
+		-- Em recarga, passa para o próximo; recarga por ataque, borda incluída.
+		t.test("skips an attack on cooldown, with per-attack cooldowns", function()
+			local state = MonsterAI.newState(0)
+			state.lastUse[1] = 0
+			expect.equal((MonsterAI.chooseAttack(state, TWO, 4, 5)), 2)
+			expect.equal((MonsterAI.chooseAttack(state, TWO, 4, 9.99)), 2)
+			expect.equal((MonsterAI.chooseAttack(state, TWO, 4, 10)), 1)
+		end)
+
+		-- Velocidade de ataque (mod Acelerado) divide a recarga.
+		t.test("attack speed divides the cooldown", function()
+			local state = MonsterAI.newState(0)
+			state.lastUse[1] = 0
+			expect.falsy(MonsterAI.isReady(state, TWO, 1, 4.99, 2))
+			expect.truthy(MonsterAI.isReady(state, TWO, 1, 5, 2))
+		end)
+
+		-- O aviso usa o ataque escolhido e guarda o uso só dele.
+		t.test("the windup uses the chosen attack and records only its use", function()
+			local state = MonsterAI.newState(0)
+			state.lastUse[1] = 0
+			local action = MonsterAI.step(state, sees(4), TWO, 5)
+			expect.equal(action.kind, "BeginWindup")
+			expect.equal(action.attackIndex, 2)
+			expect.equal(state.lastUse[2], 5)
+			expect.equal(state.lastUse[1], 0)
+		end)
+	end)
+
+	t.describe("ranged kiting", function()
+		local RANGED: any = {
+			behavior = "Ranged",
+			aggroRange = 45,
+			preferredRange = 20,
+			attacks = {
+				{
+					id = "Spit",
+					shape = "Projectile",
+					range = 30,
+					radius = 1,
+					length = 40,
+					speed = 20,
+					windup = 1,
+					recovery = 0,
+					cooldown = 5,
+				},
+			},
+		}
+
+		local function onCooldown(): MonsterAI.AIState
+			local state = MonsterAI.newState(0)
+			state.lastUse[1] = 0
+			return state
+		end
+
+		-- Perto demais e sem poder atirar: foge até a distância preferida.
+		t.test("retreats to the preferred range when too close and on cooldown", function()
+			local action = MonsterAI.step(onCooldown(), sees(10), RANGED, 1)
+			expect.equal(action.kind, "MoveTo")
+			-- Alvo em x=10, monstro em 0: foge para o lado oposto, a 20 do alvo.
+			expect.near((action.position :: Vector3).X, -10)
+			expect.equal(action.stop, 0)
+		end)
+
+		-- Exatamente na distância preferida: não foge (segura).
+		t.test("holds exactly at the preferred range", function()
+			expect.equal(MonsterAI.step(onCooldown(), sees(20), RANGED, 1).kind, "Hold")
+			expect.equal(MonsterAI.step(onCooldown(), sees(19.99), RANGED, 1).kind, "MoveTo")
+		end)
+
+		-- Entre a preferida e o alcance, segura; além do alcance, aproxima parando na preferida.
+		t.test("holds inside its range and approaches to the preferred range beyond it", function()
+			expect.equal(MonsterAI.step(onCooldown(), sees(30), RANGED, 1).kind, "Hold")
+			local approach = MonsterAI.step(onCooldown(), sees(35), RANGED, 1)
+			expect.equal(approach.kind, "MoveTo")
+			expect.near((approach.position :: Vector3).X, 35)
+			expect.equal(approach.stop, 20)
+		end)
+
+		-- Pronto para atirar, atira mesmo com o alvo perto (atacar vem antes de fugir).
+		t.test("shoots when ready even if the target is close", function()
+			local action = MonsterAI.step(MonsterAI.newState(0), sees(5), RANGED, 0)
+			expect.equal(action.kind, "BeginWindup")
+			-- A trajetória vai até o alcance do projétil, na direção do alvo.
+			expect.near((action.position :: Vector3).X, 40)
+			expect.near((action.direction :: Vector3).X, 1)
+		end)
+	end)
+
+	t.describe("lunge", function()
+		local LUNGER: any = {
+			behavior = "Lunge",
+			aggroRange = 40,
+			attacks = {
+				{
+					id = "Pounce",
+					shape = "Line",
+					range = 9,
+					radius = 1.5,
+					length = 11,
+					lunge = 10,
+					dashSpeed = 50,
+					windup = 0.5,
+					recovery = 0.5,
+					cooldown = 2,
+				},
+			},
+		}
+
+		-- A faixa vai do monstro até `length` na direção do alvo, mesmo com o alvo mais perto,
+		-- e o golpe sai travado (origem e direção) mesmo se o alvo fugir.
+		t.test("locks a full-length line toward the target and strikes along it", function()
+			local state = MonsterAI.newState(0)
+			local begin = MonsterAI.step(state, sees(4), LUNGER, 0)
+			expect.equal(begin.kind, "BeginWindup")
+			expect.near((begin.position :: Vector3).X, 11)
+			expect.equal(begin.origin, Vector3.zero)
+			local strike = MonsterAI.step(state, sees(-20), LUNGER, 0.5)
+			expect.equal(strike.kind, "Strike")
+			expect.equal(strike.attackIndex, 1)
+			expect.near((strike.direction :: Vector3).X, 1)
+			expect.near((strike.position :: Vector3).X, 11)
+		end)
+
+		-- Recupera pelo tempo do próprio ataque.
+		t.test("recovers for the attack's own recovery time", function()
+			local state = MonsterAI.newState(0)
+			MonsterAI.step(state, sees(4), LUNGER, 0)
+			MonsterAI.step(state, sees(4), LUNGER, 0.5)
+			expect.equal(MonsterAI.step(state, sees(20), LUNGER, 0.99).kind, "Hold")
+			expect.equal(MonsterAI.step(state, sees(20), LUNGER, 1).kind, "MoveTo")
+		end)
+	end)
+
+	t.describe("boss", function()
+		local BOSS: any = {
+			behavior = "Boss",
+			aggroRange = 50,
+			attacks = {
+				{ id = "Slam", shape = "Circle", range = 10, radius = 8, windup = 1, recovery = 0, cooldown = 1 },
+				{
+					id = "Nova",
+					shape = "Nova",
+					range = 40,
+					radius = 1,
+					length = 45,
+					count = 8,
+					windup = 2,
+					recovery = 0,
+					cooldown = 2,
+				},
+			},
+			boss = {
+				enrageThreshold = 0.5,
+				enrageWindupMultiplier = 0.5,
+				rotation = { "Slam", "Nova" },
+				enragedRotation = { "Slam", "Slam", "Nova" },
+			},
+		}
+
+		local function bossSees(x: number, health: number?): MonsterAI.Perception
+			local perception = sees(x)
+			perception.healthFraction = health
+			return perception
+		end
+
+		-- Segue a rotação: o ataque da vez guia a perseguição; não pula para outro no alcance.
+		t.test("follows the rotation and chases for the attack in turn", function()
+			local state = MonsterAI.newState(0)
+			-- Slam é a vez e o alvo está a 30: persegue (mesmo com Nova no alcance).
+			local chase = MonsterAI.step(state, bossSees(30), BOSS, 0)
+			expect.equal(chase.kind, "MoveTo")
+			expect.near(chase.stop :: number, 10 * MonsterConfig.ATTACK_STOP_FRACTION)
+			-- Perto: Slam; depois a vez é do Nova.
+			local slam = MonsterAI.step(state, bossSees(5), BOSS, 0)
+			expect.equal(slam.attackIndex, 1)
+			MonsterAI.step(state, bossSees(5), BOSS, 1) -- golpe
+			local nova = MonsterAI.step(state, bossSees(30), BOSS, 1.1)
+			expect.equal(nova.kind, "BeginWindup")
+			expect.equal(nova.attackIndex, 2)
+			expect.equal(nova.duration, 2)
+		end)
+
+		-- Em fúria (≤ 50%): aviso encurtado e rotação com a pancada extra.
+		t.test("enraged windups are shorter and the rotation changes", function()
+			local state = MonsterAI.newState(0)
+			local first = MonsterAI.step(state, bossSees(5, 0.5), BOSS, 0)
+			expect.equal(first.attackIndex, 1)
+			expect.near(first.duration :: number, 0.5)
+			MonsterAI.step(state, bossSees(5, 0.5), BOSS, 0.5) -- golpe
+			-- Na rotação de fúria a segunda vez também é Slam (recarga de 1 s desde 0).
+			local second = MonsterAI.step(state, bossSees(5, 0.5), BOSS, 1)
+			expect.equal(second.kind, "BeginWindup")
+			expect.equal(second.attackIndex, 1)
+		end)
+
+		-- Vida acima do limiar: avisos normais.
+		t.test("keeps normal windups above the threshold", function()
+			local action = MonsterAI.step(MonsterAI.newState(0), bossSees(5, 0.51), BOSS, 0)
+			expect.near(action.duration :: number, 1)
 		end)
 	end)
 end

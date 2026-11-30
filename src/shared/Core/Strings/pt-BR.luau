@@ -46,6 +46,15 @@ local strings: { [string]: string } = {
 
 	["class.Fighter.name"] = "Lutador",
 	["monster.Grunt.name"] = "Capanga",
+	["monster.Spitter.name"] = "Cuspidor",
+	["monster.Skitter.name"] = "Saltitante",
+	["monster.Colossus.name"] = "Colosso de Pedra Rachada",
+	["monsterRarity.Normal.name"] = "Normal",
+	["monsterRarity.Rare.name"] = "Raro",
+	["monsterMod.Hasted.name"] = "Acelerado",
+	["monsterMod.Armored.name"] = "Blindado",
+	["monsterMod.Brutal.name"] = "Brutal",
+	["monsterMod.Vital.name"] = "Vigoroso",
 
 	["hud.health"] = "Vida",
 	["hud.energy"] = "Energia",

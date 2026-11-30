@@ -24,6 +24,30 @@ return function(t: any)
 		end)
 	end)
 
+	t.describe("inSegment", function()
+		local A, B = Vector3.zero, Vector3.new(10, 0, 0)
+
+		-- Ao lado do meio da faixa: borda (meia-largura + raio do alvo) incluída.
+		t.test("the side edge counts, just outside misses", function()
+			expect.truthy(HitShapes.inSegment(A, B, 2, Vector3.new(5, 0, 2)))
+			expect.falsy(HitShapes.inSegment(A, B, 2, Vector3.new(5, 0, 2.01)))
+			expect.truthy(HitShapes.inSegment(A, B, 2, Vector3.new(5, 0, 3), 1))
+		end)
+
+		-- Pontas arredondadas: além do fim conta a distância até a ponta.
+		t.test("the ends are rounded", function()
+			expect.truthy(HitShapes.inSegment(A, B, 2, Vector3.new(12, 0, 0)))
+			expect.falsy(HitShapes.inSegment(A, B, 2, Vector3.new(11.5, 0, 1.5)))
+			expect.falsy(HitShapes.inSegment(A, B, 2, Vector3.new(-2.01, 0, 0)))
+		end)
+
+		-- Comprimento zero vira um círculo; altura é ignorada.
+		t.test("a zero-length segment is a circle and height is ignored", function()
+			expect.truthy(HitShapes.inSegment(A, A, 2, Vector3.new(0, 30, 2)))
+			expect.falsy(HitShapes.inSegment(A, A, 2, Vector3.new(0, 0, 2.01)))
+		end)
+	end)
+
 	t.describe("segmentHitsSphere", function()
 		-- Segmento que atravessa: fração do primeiro contato.
 		t.test("a passing segment returns the first contact fraction", function()

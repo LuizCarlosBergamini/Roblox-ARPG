@@ -7,6 +7,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 local MonsterAI = require(ReplicatedStorage.Shared.Domains.World.MonsterAI)
+local MonsterAttacks = require(ReplicatedStorage.Shared.Domains.World.MonsterAttacks)
+local MonsterScaling = require(ReplicatedStorage.Shared.Domains.World.MonsterScaling)
 local MonsterSnapshot = require(ReplicatedStorage.Shared.Domains.World.MonsterSnapshot)
 local CombatService = require(script.Parent.Parent.Combat.CombatService)
 
@@ -16,14 +18,18 @@ export type MonsterRecord = {
 	level: number,
 	rarity: string,
 	mods: { string },
+	-- Derivados do stack do combatente (nível + raridade + mods), calculados no spawn.
+	stats: MonsterScaling.MonsterStats,
 	combatant: CombatService.Combatant,
-	position: Vector3, -- centro (ROOT_HEIGHT acima do chão)
+	position: Vector3, -- centro (rootHeight acima do chão)
 	yaw: number,
 	home: Vector3,
 	ai: MonsterAI.AIState,
 	lastThink: number,
 	lastGroundCheck: number,
 	anim: MonsterSnapshot.AnimState,
+	-- Avanço do bote/investida em andamento (ignora perseguição e separação).
+	dash: MonsterAttacks.Dash?,
 }
 
 return {}

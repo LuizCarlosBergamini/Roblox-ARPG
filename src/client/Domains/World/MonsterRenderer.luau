@@ -11,6 +11,7 @@
 --   • Collider: parte invisível que bloqueia só o personagem deste cliente (o servidor não a
 --     conhece; a IA do servidor já desvia dos jogadores para o colisor não empurrar ninguém).
 --     Desligado enquanto o jogador rola (setCollidersEnabled) e em monstros morrendo.
+-- Monstro raro ganha um clone de Assets.VFX.RareHighlight (cor no Attribute Color).
 -- O pool e as faixas de animação vivem com o modelo; nada é montado em código.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -21,11 +22,13 @@ local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local HitShapes = require(ReplicatedStorage.Shared.Domains.Combat.HitShapes)
 local MonsterConfig = require(ReplicatedStorage.Shared.Domains.World.Data.MonsterConfig)
+local MonsterRarity = require(ReplicatedStorage.Shared.Domains.World.Data.MonsterRarity)
 local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 local MonsterInterpolation = require(ReplicatedStorage.Shared.Domains.World.MonsterInterpolation)
 local MonsterLocomotion = require(ReplicatedStorage.Shared.Domains.World.MonsterLocomotion)
 local MonsterSnapshot = require(ReplicatedStorage.Shared.Domains.World.MonsterSnapshot)
 local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
+local VfxTemplates = require(script.Parent.Parent.Parent.Core.VfxTemplates)
 
 -- Um modelo do pool, com o que foi preparado uma vez só (faixas, transparências originais).
 type Body = {
@@ -36,6 +39,7 @@ type Body = {
 	fill: GuiObject?,
 	collider: BasePart?,
 	transparency: { [BasePart]: number },
+	highlight: Highlight?, -- só enquanto desenha um monstro raro
 }
 
 type Monster = {
@@ -60,6 +64,10 @@ local MonsterRenderer = {
 		AnimationFade = { default = 0.2, min = 0 },
 	} :: Attributes.Spec),
 	TEMPLATE_PARTS = table.freeze({ "Root", "AnimationController", "Animations", "HealthBar", COLLIDER }),
+	-- Attributes do Highlight Assets.VFX.RareHighlight.
+	RARE_HIGHLIGHT_SPEC = table.freeze({
+		Color = { default = Color3.fromRGB(255, 200, 40) },
+	} :: Attributes.Spec),
 }
 
 local monsters: { [number]: Monster } = {}
@@ -138,6 +146,7 @@ local function createBody(templateName: string): Body?
 		fill = if fill and fill:IsA("GuiObject") then fill else nil,
 		collider = if collider and collider:IsA("BasePart") then collider else nil,
 		transparency = transparency,
+		highlight = nil,
 	}
 end
 
@@ -148,6 +157,10 @@ local function acquire(templateName: string): Body?
 end
 
 local function release(body: Body)
+	if body.highlight then
+		body.highlight:Destroy()
+		body.highlight = nil
+	end
 	for _, track in body.tracks do
 		track:Stop(0)
 	end
@@ -161,6 +174,23 @@ local function release(body: Body)
 		pools[body.templateName] = pool
 	end
 	table.insert(pool, body)
+end
+
+-- Contorno colorido nos raros (Highlight sem Adornee destaca o pai).
+local function applyRarity(body: Body, rarity: string)
+	if rarity == MonsterRarity.NORMAL then
+		return
+	end
+	local template = VfxTemplates.get("RareHighlight")
+	if not template or not template:IsA("Highlight") then
+		return
+	end
+	local values = Attributes.read(template, MonsterRenderer.RARE_HIGHLIGHT_SPEC)
+	local highlight = template:Clone()
+	highlight.FillColor = values.Color
+	highlight.OutlineColor = values.Color
+	highlight.Parent = body.model
+	body.highlight = highlight
 end
 
 local function setHealth(monster: Monster, hp: number)
@@ -243,6 +273,7 @@ local function add(info: Remotes.MonsterSpawnInfo)
 	MonsterRegistry.set(entry)
 	if body then
 		body.model:PivotTo(CFrame.new(info.position) * CFrame.Angles(0, info.yaw, 0))
+		applyRarity(body, info.rarity)
 		body.model.Parent = folder
 	end
 	setHealth(monster, info.hp)
@@ -287,6 +318,10 @@ local function onDied(payload: Remotes.MonsterDiedPayload)
 	if not body then
 		remove(monster)
 		return
+	end
+	if body.highlight then
+		body.highlight:Destroy()
+		body.highlight = nil
 	end
 	for _, track in body.tracks do
 		track:Stop(settings.AnimationFade)

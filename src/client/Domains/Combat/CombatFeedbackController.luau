@@ -1,7 +1,8 @@
 --!strict
 -- Feedback de combate no cliente, tudo clonado de templates do Studio (§16):
 --   números de dano (Assets.VFX.DamageNumber), flash de acerto (Assets.VFX.HitFlash) e o aviso
---   do golpe de monstro (Assets.VFX.MonsterTelegraph). As barras de vida dos monstros ficam no
+--   do golpe de monstro (Assets.VFX.MonsterTelegraph: Disc para círculos, Line para faixas e
+--   anéis). As barras de vida dos monstros ficam no
 --   MonsterRenderer (os monstros são modelos locais).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,6 +11,7 @@ local TweenService = game:GetService("TweenService")
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
+local MonsterAttacks = require(ReplicatedStorage.Shared.Domains.World.MonsterAttacks)
 local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
 local VfxTemplates = require(script.Parent.Parent.Parent.Core.VfxTemplates)
 
@@ -91,18 +93,59 @@ local function flash(model: Model)
 	end)
 end
 
+local function telegraphPart(template: BasePart): BasePart
+	local part = template:Clone()
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	return part
+end
+
+-- Partes do aviso no chão: Disc (Circle) ou uma faixa Line por direção (Line/Projectile/Nova),
+-- com os MESMOS números do golpe do servidor (World/MonsterAttacks).
+local function telegraphParts(
+	template: Instance,
+	payload: Remotes.MonsterTelegraphPayload,
+	groundY: number
+): { BasePart }
+	local parts: { BasePart } = {}
+	local position = payload.position
+	if payload.shape == "Circle" then
+		local discTemplate = template:FindFirstChild("Disc")
+		if discTemplate and discTemplate:IsA("BasePart") then
+			local disc = telegraphPart(discTemplate)
+			disc.Size = Vector3.new(disc.Size.X, payload.radius * 2, payload.radius * 2)
+			disc.CFrame = CFrame.new(position.X, groundY + 0.05, position.Z) * CFrame.Angles(0, 0, math.rad(90))
+			table.insert(parts, disc)
+		end
+		return parts
+	end
+	local lineTemplate = template:FindFirstChild("Line")
+	local direction, length = payload.direction, payload.length
+	if not (lineTemplate and lineTemplate:IsA("BasePart") and direction and length and length > 0) then
+		return parts
+	end
+	local directions: { Vector3 } = if payload.shape == "Nova"
+		then MonsterAttacks.novaDirections(direction, payload.count or 1)
+		else { direction }
+	local origin = Vector3.new(position.X, groundY + 0.06, position.Z)
+	for _, along in directions do
+		local line = telegraphPart(lineTemplate)
+		line.Size = Vector3.new(payload.radius * 2, line.Size.Y, length)
+		local middle = origin + along * (length / 2)
+		line.CFrame = CFrame.lookAt(middle, middle + along)
+		table.insert(parts, line)
+	end
+	return parts
+end
+
 local function showTelegraph(payload: Remotes.MonsterTelegraphPayload)
 	local template = VfxTemplates.get("MonsterTelegraph")
-	local discTemplate = template and template:FindFirstChild("Disc")
-	if not template or not discTemplate or not discTemplate:IsA("BasePart") then
+	if not template then
 		return
 	end
 	local values = Attributes.read(template, CombatFeedbackController.TELEGRAPH_SPEC)
-	local disc = discTemplate:Clone()
-	disc.Anchored = true
-	disc.CanCollide = false
-	disc.CanQuery = false
-	disc.CanTouch = false
 	local ignore: { Instance } = MonsterRegistry.models()
 	for _, player in Players:GetPlayers() do
 		if player.Character then
@@ -110,15 +153,17 @@ local function showTelegraph(payload: Remotes.MonsterTelegraphPayload)
 		end
 	end
 	local groundY = VfxTemplates.groundY(payload.position, ignore)
-	disc.Size = Vector3.new(disc.Size.X, payload.radius * 2, payload.radius * 2)
-	disc.CFrame = CFrame.new(payload.position.X, groundY + 0.05, payload.position.Z) * CFrame.Angles(0, 0, math.rad(90))
-	disc.Transparency = values.StartTransparency
-	disc.Parent = workspace
-	TweenService:Create(disc, TweenInfo.new(payload.duration, Enum.EasingStyle.Linear), {
-		Transparency = values.EndTransparency,
-	}):Play()
+	local parts = telegraphParts(template, payload, groundY)
+	local fade = TweenInfo.new(payload.duration, Enum.EasingStyle.Linear)
+	for _, part in parts do
+		part.Transparency = values.StartTransparency
+		part.Parent = workspace
+		TweenService:Create(part, fade, { Transparency = values.EndTransparency }):Play()
+	end
 	task.delay(payload.duration + 0.1, function()
-		disc:Destroy()
+		for _, part in parts do
+			part:Destroy()
+		end
 	end)
 end
 
