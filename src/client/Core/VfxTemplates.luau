@@ -1,9 +1,10 @@
 --!strict
 -- Acesso aos templates visuais feitos no Studio: ReplicatedStorage.Assets.VFX.<Nome> (§16).
 -- Nunca monta visual em código: só encontra o template para quem vai clonar.
-local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local MonsterRegistry = require(script.Parent.MonsterRegistry)
 
 local VfxTemplates = {}
 
@@ -35,7 +36,8 @@ function VfxTemplates.prepare(root: Instance)
 	end
 end
 
--- Model de um combatente pelo id replicado (Attribute CombatantId): personagens e monstros.
+-- Model de um combatente pelo id: personagens (Attribute CombatantId) e monstros (modelo local
+-- do MonsterRenderer).
 function VfxTemplates.findCombatantModel(id: number): Model?
 	for _, player in Players:GetPlayers() do
 		local character = player.Character
@@ -43,12 +45,8 @@ function VfxTemplates.findCombatantModel(id: number): Model?
 			return character
 		end
 	end
-	for _, model in CollectionService:GetTagged("Monster") do
-		if model:IsA("Model") and model:GetAttribute("CombatantId") == id then
-			return model
-		end
-	end
-	return nil
+	local monster = MonsterRegistry.get(id)
+	return monster and monster.model
 end
 
 -- Altura do chão logo abaixo de `position` (para decalques/discos no chão).

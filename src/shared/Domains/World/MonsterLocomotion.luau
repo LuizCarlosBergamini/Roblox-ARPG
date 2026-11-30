@@ -1,7 +1,7 @@
 --!strict
--- Regra pura de qual animação de locomoção o monstro toca e em que velocidade.
--- O servidor toca as animações (replicam para todos); aqui só a decisão, testável.
-export type Locomotion = "Idle" | "Walk"
+-- Regra pura de qual animação o monstro toca e em que velocidade.
+-- O cliente toca as animações no modelo local (MonsterRenderer); aqui só a decisão, testável.
+export type Locomotion = "Idle" | "Walk" | "Attack"
 
 local MonsterLocomotion = {
 	-- Abaixo disso (studs/s no plano) o monstro está parado: evita "andar" por empurrões da física.
@@ -16,6 +16,17 @@ local MonsterLocomotion = {
 function MonsterLocomotion.pick(flatSpeed: number): Locomotion
 	if flatSpeed >= MonsterLocomotion.MIN_WALK_SPEED then
 		return "Walk"
+	end
+	return "Idle"
+end
+
+-- Animação para o estado do snapshot (MonsterSnapshot.AnimState). Sem animação de ataque no
+-- template, o aviso usa a parada (Idle).
+function MonsterLocomotion.trackFor(anim: string, hasAttack: boolean): Locomotion
+	if anim == "Move" then
+		return "Walk"
+	elseif anim == "Windup" and hasAttack then
+		return "Attack"
 	end
 	return "Idle"
 end

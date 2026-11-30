@@ -4,7 +4,6 @@
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
-local ServerStorage = game:GetService("ServerStorage")
 local StarterGui = game:GetService("StarterGui")
 local StarterPlayer = game:GetService("StarterPlayer")
 
@@ -24,6 +23,7 @@ local CelestialCannonVFX = require(ClientDomains.Techniques.VFX.CelestialCannon)
 local PhantomEchoVFX = require(ClientDomains.Techniques.VFX.PhantomEcho)
 local FlashStepVFX = require(ClientDomains.Techniques.VFX.FlashStep)
 local SupportPanelController = require(ClientDomains.Techniques.SupportPanelController)
+local MonsterRenderer = require(ClientDomains.World.MonsterRenderer)
 local Spawner = require(ServerScriptService.Server.Domains.World.Spawner)
 
 return function(t: any)
@@ -162,32 +162,46 @@ return function(t: any)
 		expectChild(aim, "Circle", "BasePart")
 	end)
 
-	-- Todo monstro tem template com Humanoid, HumanoidRootPart e barra de vida.
-	t.test("every monster has a template with Humanoid, root and HealthBar.Fill", function()
+	-- Monstros são desenhados pelo cliente (MonsterRenderer): todo monstro tem template em
+	-- ReplicatedStorage.Assets.Monsters com Root, animação, barra de vida e colisor local.
+	-- Sem Humanoid: o servidor não simula corpo e o Humanoid é o custo mais caro por monstro.
+	t.test("every monster has a client template with Root, animator, HealthBar and Collider", function()
+		local templates = find(ReplicatedStorage, { "Assets", "Monsters" })
+		if not templates then
+			error("falta ReplicatedStorage.Assets.Monsters")
+		end
+		expectNoProblems(templates :: Instance, MonsterRenderer.SPEC)
 		for _, def in Monsters do
-			local template = find(ServerStorage, { "Assets", "Monsters", def.templateName })
+			local template = (templates :: Instance):FindFirstChild(def.templateName)
 			if not (template and template:IsA("Model")) then
-				error(`falta ServerStorage.Assets.Monsters.{def.templateName}`)
+				error(`falta ReplicatedStorage.Assets.Monsters.{def.templateName}`)
 			end
 			local model = template :: Model
-			expectChild(model, "Humanoid", "Humanoid")
-			expectChild(model, "HumanoidRootPart", "BasePart")
+			local root = model:FindFirstChild("Root")
+			if not (root and root:IsA("BasePart")) then
+				error(`{model:GetFullName()}: falta a parte Root`)
+			end
+			if model.PrimaryPart ~= root then
+				error(`{model:GetFullName()}: PrimaryPart precisa ser Root (o pivot do monstro)`)
+			end
+			local controller = expectChild(model, "AnimationController", "AnimationController")
+			expectChild(controller, "Animator", "Animator")
 			local bar = expectChild(model, "HealthBar", "BillboardGui")
 			expectChild(bar, "Fill", "GuiObject")
-			-- Bug: com StreamingEnabled e modo Default, o monstro chegava em pedaços e a barra
-			-- não era ligada. Atomic faz o modelo chegar inteiro no cliente.
-			if model.ModelStreamingMode ~= Enum.ModelStreamingMode.Atomic then
-				error(`ServerStorage.Assets.Monsters.{def.templateName} precisa de ModelStreamingMode = Atomic`)
+			expectChild(model, "Collider", "BasePart")
+			if model:FindFirstChildWhichIsA("Humanoid", true) then
+				error(`{model:GetFullName()}: template de monstro não usa Humanoid`)
 			end
 		end
 	end)
 
-	-- Rig enxuto: o template não traz o que um inimigo não usa (scripts de avatar, ragdoll,
-	-- dados de roupa/rosto). Cada instância a mais é multiplicada por todo monstro no mapa.
-	-- Animações de locomoção ficam na pasta Animations (tocadas pelo servidor).
+	-- Rig enxuto: o template não traz o que um inimigo não usa (scripts, Humanoid, dados de
+	-- avatar, ragdoll) e tem poucas instâncias — cada uma é multiplicada por todo monstro na tela.
+	-- Partes além da Root ficam presas por juntas (o código só move a Root).
 	t.test("every monster template is lean and has Idle and Walk animations", function()
 		local FORBIDDEN = {
 			"LuaSourceContainer",
+			"Humanoid",
 			"BindableFunction",
 			"HumanoidDescription",
 			"BodyPartDescription",
@@ -197,9 +211,14 @@ return function(t: any)
 			"NoCollisionConstraint",
 			"ValueBase",
 		}
+		local MAX_INSTANCES = 60
 		for _, def in Monsters do
-			local model = find(ServerStorage, { "Assets", "Monsters", def.templateName }) :: Instance
-			for _, descendant in model:GetDescendants() do
+			local model = find(ReplicatedStorage, { "Assets", "Monsters", def.templateName }) :: Instance
+			local descendants = model:GetDescendants()
+			if #descendants > MAX_INSTANCES then
+				error(`{model:GetFullName()}: {#descendants} instâncias (máximo {MAX_INSTANCES})`)
+			end
+			for _, descendant in descendants do
 				for _, className in FORBIDDEN do
 					if descendant:IsA(className) then
 						error(`{descendant:GetFullName()} ({descendant.ClassName}) não deveria estar no template`)

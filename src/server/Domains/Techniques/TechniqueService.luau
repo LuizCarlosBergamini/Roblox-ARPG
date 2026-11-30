@@ -191,7 +191,7 @@ local function flatDirection(caster: CombatServiceModule.Combatant, direction: V
 	if flat.Magnitude > 0.01 then
 		return flat.Unit
 	end
-	local look = caster.root.CFrame.LookVector
+	local look = caster.getCFrame().LookVector
 	return Vector3.new(look.X, 0, look.Z).Unit
 end
 
@@ -228,7 +228,7 @@ local function performUse(
 )
 	local instance = state.loadout[slot]
 	local def = Techniques[instance.techniqueId]
-	local origin = caster.root.Position + Vector3.new(0, CAST_HEIGHT, 0)
+	local origin = caster.getPosition() + Vector3.new(0, CAST_HEIGHT, 0)
 	local direction = flatDirection(caster, rawDirection)
 	local ok, reason, resolved = TechniqueService.cast({
 		caster = caster,
@@ -282,7 +282,7 @@ local function endCharge(player: Player, state: PlayerState)
 	movement.setSpeedMultiplier(player, CHARGE_SOURCE, nil)
 	local caster = combat.getByPlayer(player)
 	if caster then
-		net.fireNear(caster.root.Position, Remotes.events.ChargeEnded, { casterId = caster.id })
+		net.fireNear(caster.getPosition(), Remotes.events.ChargeEnded, { casterId = caster.id })
 	end
 end
 
@@ -309,7 +309,7 @@ local function onChargeStart(player: Player, payload: Remotes.TechniqueChargeSta
 	end
 	state.charging = { slot = slot, startedAt = os.clock(), def = def }
 	movement.setSpeedMultiplier(player, CHARGE_SOURCE, charge.moveSpeedMultiplier)
-	net.fireNear(caster.root.Position, Remotes.events.ChargeStarted, {
+	net.fireNear(caster.getPosition(), Remotes.events.ChargeStarted, {
 		casterId = caster.id,
 		techniqueId = def.id,
 		fullTime = charge.fullTime,

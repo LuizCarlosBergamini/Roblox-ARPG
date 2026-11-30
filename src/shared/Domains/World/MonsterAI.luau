@@ -1,11 +1,15 @@
 --!strict
 -- IA pura de monstro corpo a corpo: Idle → Chase → Windup → (Strike) → Recover → Chase/Idle.
 -- O ponto do golpe é travado no início do aviso: rolar para fora do disco evita o golpe.
+-- Só persegue quem chega a até `aggroRange`. Longe demais de casa (coleira), desiste e volta
+-- (Return) sem aceitar alvo até chegar. Sem linha de visão até o alvo, pede um caminho (PathTo).
 -- O serviço faz os efeitos (andar, avisar, causar dano); aqui só se decide a ação.
 local HitShapes = require(script.Parent.Parent.Combat.HitShapes)
+local MonsterConfig = require(script.Parent.Data.MonsterConfig)
+local MonsterScheduler = require(script.Parent.MonsterScheduler)
 local Monsters = require(script.Parent.Data.Monsters)
 
-export type Phase = "Idle" | "Chase" | "Windup" | "Recover"
+export type Phase = "Idle" | "Chase" | "Windup" | "Recover" | "Return"
 
 export type AIState = {
 	phase: Phase,
@@ -20,13 +24,18 @@ export type Perception = {
 	selfPosition: Vector3,
 	targetId: number?,
 	targetPosition: Vector3?,
+	-- false = parede entre o monstro e o alvo (nil conta como true).
+	hasLineOfSight: boolean?,
+	-- Ponto de origem (coleira). nil = sem coleira.
+	homePosition: Vector3?,
 }
 
-export type ActionKind = "Idle" | "MoveTo" | "BeginWindup" | "Strike" | "Hold"
+export type ActionKind = "Idle" | "MoveTo" | "PathTo" | "ReturnHome" | "BeginWindup" | "Strike" | "Hold"
 
 export type Action = {
 	kind: ActionKind,
-	position: Vector3?, -- MoveTo: para onde; BeginWindup/Strike: centro do golpe
+	-- MoveTo/PathTo: para onde; ReturnHome: a casa; BeginWindup/Strike: centro do golpe
+	position: Vector3?,
 	targetId: number?,
 }
 
@@ -62,6 +71,20 @@ function MonsterAI.step(state: AIState, perception: Perception, def: Monsters.Mo
 		setPhase(state, "Chase", now)
 	end
 
+	local home = perception.homePosition
+	if state.phase == "Return" and home then
+		if not MonsterScheduler.beyondLeash(perception.selfPosition, home, MonsterConfig.HOME_ARRIVE_RADIUS) then
+			setPhase(state, "Idle", now)
+		else
+			return { kind = "ReturnHome", position = home }
+		end
+	end
+	if home and MonsterScheduler.beyondLeash(perception.selfPosition, home, MonsterConfig.LEASH_RADIUS) then
+		setPhase(state, "Return", now)
+		state.targetId = nil
+		return { kind = "ReturnHome", position = home }
+	end
+
 	local targetPosition = perception.targetPosition
 	local distance = if targetPosition
 		then (HitShapes.flat(targetPosition) - HitShapes.flat(perception.selfPosition)).Magnitude
@@ -95,7 +118,8 @@ function MonsterAI.step(state: AIState, perception: Perception, def: Monsters.Mo
 		return { kind = "Hold", targetId = state.targetId }
 	end
 
-	return { kind = "MoveTo", position = targetPosition, targetId = state.targetId }
+	local kind: ActionKind = if perception.hasLineOfSight == false then "PathTo" else "MoveTo"
+	return { kind = kind, position = targetPosition, targetId = state.targetId }
 end
 
 return MonsterAI

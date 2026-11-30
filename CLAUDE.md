@@ -150,7 +150,7 @@ src/
       Items/         Data/ItemBases.luau, Data/Affixes.luau, Data/EquipmentSlots.luau, ItemTypes.luau, ItemFactory.luau
       Forge/         ForgeRules.luau, ForgeOps/*.luau
       Loot/          Data/LootTables.luau, LootRoller.luau
-      World/         Data/Areas.luau, Data/Monsters.luau, WorldTypes.luau, MonsterAI.luau (IA pura), MonsterLocomotion.luau (animação Idle/Walk)
+      World/         Data/Areas.luau, Data/Monsters.luau, Data/MonsterConfig.luau, WorldTypes.luau, MonsterAI.luau (IA pura), MonsterLocomotion.luau (animação), MonsterSteering.luau (movimento sem Humanoid), MonsterScheduler.luau (fatias de IA, sono, coleira), PathFollow.luau, SpatialHash.luau, MonsterSnapshot.luau (formato binário da réplica), MonsterInterpolation.luau
       Movement/      Data/MovementConfig.luau, DodgeRules.luau (rolamento, esquiva perfeita), MovementCheck.luau (checagem anti speed hack)
   server/                          -> ServerScriptService.Server
     Bootstrap.server.luau          # único Script do servidor
@@ -165,7 +165,7 @@ src/
       Items/         InventoryService.luau
       Forge/         ForgeService.luau
       Loot/          LootService.luau
-      World/         AreaService.luau, MonsterService.luau, MonsterAI.luau, Spawner.luau, (futuro) InstanceService.luau
+      World/         AreaService.luau, MonsterService.luau (monstros só como dados), MonsterRecord.luau, MonsterNavigator.luau (PathfindingService), MonsterReplicator.luau (interesse + snapshots), Spawner.luau, MonsterStressTest.luau (só Studio), (futuro) InstanceService.luau
       Party/         PartyService.luau (P1)
       Movement/      MovementService.luau (autoridade do rolamento e checagem de deslocamento; resolveIncomingHit, isRolling, teleported)
   client/                          -> StarterPlayer.StarterPlayerScripts.Client
@@ -173,12 +173,14 @@ src/
     Core/
       State.luau                   # espelho local do estado replicado (somente leitura)
       VfxTemplates.luau            # acha templates em ReplicatedStorage.Assets.VFX
+      MonsterRegistry.luau         # monstros desenhados por este cliente (id → modelo local)
     Domains/
       Input/         InputController.luau (teclado, mouse, gamepad -> ações), TouchAimController.luau (mira por arrasto no mobile)
       Camera/        CameraController.luau, CameraConfig.luau, CameraMath.luau (contas puras)
       Movement/      MovementController.luau (rolamento, predição local)
       Techniques/    TechniqueController.luau, AimMath.luau (contas puras de mira), VFX/<TechniqueId>.luau
       Combat/        CombatFeedbackController.luau (números de dano, hit flash)
+      World/         MonsterRenderer.luau (pool de modelos, interpolação, barra de vida, colisor local)
       Items/         InventoryController.luau, UI/
       Forge/         ForgeController.luau, UI/
       HUD/           HUDController.luau, UI/
@@ -319,7 +321,7 @@ Código em **inglês**; textos para o jogador em **português**, em tabelas de s
 
 Itens P1 entram no lugar de polimento só se o P0 do bloco estiver pronto.
 
-**Nota para os dias 7–8 (muitos inimigos no mapa):** antes de adicionar mais tipos e ondas de inimigos, pesquisar a fundo uma forma de manter muitos inimigos no mapa ao mesmo tempo sem pesar no servidor nem no cliente. Ideia inicial: só carregar/simular de verdade os inimigos perto da tela do jogador, deixando os de fora "dormindo" (sem modelo completo, sem IA cara). Pontos a investigar: StreamingEnabled + `ModelStreamingMode` (Atomic/Persistent), IA em níveis de detalhe (LOD) por distância, rigs mais leves que o R15 completo (hoje o Grunt tem ~280 instâncias) e pooling de modelos. Decidir com o usuário depois da pesquisa.
+**Muitos inimigos no mapa (decidido nos dias 7–8):** monstros são **renderizados no cliente**. No servidor cada monstro é só dados (`MonsterRecord`: posição, IA, vida) e um combatente virtual no `CombatService` (`registerVirtual`); não existe Model nem Humanoid no servidor. O `MonsterReplicator` manda a cada jogador só os monstros no raio de interesse: cadastro confiável (`MonsterSpawned`/`MonsterDespawned`/`MonsterDied`) e snapshots binários não-confiáveis (~10 Hz, só o que mudou + keyframe). O cliente (`MonsterRenderer`) desenha com pool de rigs enxutos (sem Humanoid, `ReplicatedStorage.Assets.Monsters`) e interpola. Monstros sem jogador perto dormem; IA em fatias; caminho (PathfindingService) só sem linha de visão; colisor local bloqueia só o personagem do próprio cliente. Combate e acerto continuam no servidor, sempre por `combatant.getPosition()` (nunca `root.Position`). Teste de carga: Attribute `MonsterStressTest` no Workspace (só Studio).
 
 ## 15. Em aberto (use placeholders)
 
@@ -352,8 +354,8 @@ Objetivo: tudo que é visível ou ajustável por um designer pode ser visto e al
 **Onde ficam** (sempre FORA das pastas do Rojo — `Shared`, `Server`, `Client`, `Tests` são sobrescritas pelo Rojo e apagariam o asset):
 ```
 ReplicatedStorage.Config/<Nome> (Configuration)   # Attributes de configuração (ex.: Config.Camera)
-ReplicatedStorage.Assets/<Domínio>/...            # templates que o cliente e o servidor clonam (ex.: Assets.VFX.PerfectDodge)
-ServerStorage.Assets/...                          # templates só do servidor (ex.: Assets.Monsters.Grunt)
+ReplicatedStorage.Assets/<Domínio>/...            # templates que o cliente e o servidor clonam (ex.: Assets.VFX.PerfectDodge, Assets.Monsters.Grunt)
+ServerStorage.Assets/...                          # templates só do servidor
 Workspace/<Área>/...                              # objetos posicionados, achados por tag (ex.: Workspace.Arena.MonsterSpawn1, tag "MonsterSpawn")
 StarterGui/<Tela>                                 # UI (ex.: StarterGui.MobileControls)
 ```

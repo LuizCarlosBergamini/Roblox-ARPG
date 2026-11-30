@@ -49,7 +49,7 @@ local function finish(caster: CombatService.Combatant)
 	if echo then
 		echoes[caster] = nil
 		net.fireNear(
-			caster.root.Position,
+			caster.getPosition(),
 			Remotes.events.EchoEnded,
 			{ casterId = caster.id, techniqueId = echo.techniqueId }
 		)
@@ -96,7 +96,7 @@ function EchoSystem.summon(
 		formationRadius = formationRadius,
 		modifiers = modifiers,
 	}
-	net.fireNear(caster.root.Position, Remotes.events.EchoSummoned, {
+	net.fireNear(caster.getPosition(), Remotes.events.EchoSummoned, {
 		casterId = caster.id,
 		techniqueId = techniqueId,
 		count = count,
@@ -123,7 +123,7 @@ function EchoSystem.afterCast(request: CastRequest, resolved: SupportResolver.Re
 		table.insert(modifiers, modifier)
 	end
 	for index = 1, echo.count do
-		local position = EchoRules.worldPosition(caster.root.CFrame, index, echo.count, echo.formationRadius)
+		local position = EchoRules.worldPosition(caster.getCFrame(), index, echo.count, echo.formationRadius)
 		castFn({
 			caster = caster,
 			instance = request.instance,

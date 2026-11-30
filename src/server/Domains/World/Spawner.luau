@@ -29,16 +29,16 @@ local Spawner = {
 local getModule: (name: string) -> any
 type MonsterService = typeof(require(script.Parent.MonsterService))
 local monsterService: MonsterService
-local occupant: { [BasePart]: Model } = {}
+local occupant: { [BasePart]: number } = {}
 
 local function spawnAt(point: BasePart)
 	if not point.Parent then
 		return
 	end
 	local values = Attributes.read(point, Spawner.SPEC)
-	local model = monsterService.spawn(values.MonsterId, point.CFrame + Vector3.new(0, 3, 0))
-	if model then
-		occupant[point] = model
+	local id = monsterService.spawn(values.MonsterId, point.CFrame)
+	if id then
+		occupant[point] = id
 	end
 end
 
@@ -56,9 +56,9 @@ end
 
 function Spawner:start()
 	monsterService = getModule("MonsterService")
-	monsterService.removed:connect(function(model: Model)
+	monsterService.removed:connect(function(id: number)
 		for point, current in occupant do
-			if current == model then
+			if current == id then
 				occupant[point] = nil
 				local values = Attributes.read(point, Spawner.SPEC)
 				task.delay(values.RespawnDelay, spawnAt, point)

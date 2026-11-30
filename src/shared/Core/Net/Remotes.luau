@@ -113,7 +113,31 @@ export type DamageDealtPayload = {
 	isCrit: boolean,
 	damageType: string,
 }
-export type MonsterTelegraphPayload = { position: Vector3, radius: number, duration: number }
+-- `shape`: "Circle" (disco de raio `radius`). Formas novas (linha, anel) entram nos dias 7–8.
+export type MonsterTelegraphPayload = {
+	monsterId: number,
+	shape: string,
+	position: Vector3,
+	radius: number,
+	duration: number,
+}
+-- Monstros são só dados no servidor; o cliente desenha os que estão no seu raio de interesse.
+-- Entrar no raio manda o "cadastro" (confiável); posição/vida seguem nos snapshots.
+export type MonsterSpawnInfo = {
+	id: number, -- id do combatente (o mesmo de DamageDealt.targetId)
+	defId: string,
+	level: number,
+	rarity: string,
+	mods: { string },
+	position: Vector3,
+	yaw: number,
+	hp: number, -- fração 0..1
+}
+export type MonsterSpawnedPayload = { monsters: { MonsterSpawnInfo } }
+export type MonsterDespawnedPayload = { ids: { number } }
+export type MonsterDiedPayload = { id: number }
+-- Binário (World/MonsterSnapshot): várias entradas por pacote, até ~900 bytes.
+export type MonsterSnapshotPayload = buffer
 
 -- Eventos -------------------------------------------------------------------
 
@@ -285,6 +309,29 @@ local events = {
 		direction = "ToClient",
 		reliable = false,
 	}) :: Event<MonsterTelegraphPayload>,
+
+	-- Monstros entraram/saíram do raio de interesse do jogador. Confiáveis: perder um deles
+	-- deixaria um monstro fantasma (ou invisível) na tela.
+	MonsterSpawned = define("MonsterSpawned", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<MonsterSpawnedPayload>,
+	MonsterDespawned = define("MonsterDespawned", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<MonsterDespawnedPayload>,
+
+	-- Um monstro morreu (o cliente toca o sumiço). Confiável e só para quem está perto.
+	MonsterDied = define("MonsterDied", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<MonsterDiedPayload>,
+
+	-- Posição, rotação, animação e vida dos monstros perto do jogador (~10 Hz).
+	MonsterSnapshot = define("MonsterSnapshot", {
+		direction = "ToClient",
+		reliable = false,
+	}) :: Event<MonsterSnapshotPayload>,
 }
 
 return table.freeze({
