@@ -299,6 +299,7 @@ Código em **inglês**; textos para o jogador em **português**, em tabelas de s
 
 ## 13. Como trabalhar neste repo
 
+- **Skill `roblox-game` sempre que for escrever código.** Antes de implementar código novo ou alterar código existente (Luau, assets pelo MCP, rede, performance, segurança), invoque a skill `roblox-game` (ferramenta Skill) e siga as boas práticas dela. Se ela divergir deste arquivo, este arquivo vence. Para áreas específicas (profiling, testes, docs da API), carregue também a skill do MCP do Studio correspondente (`list_roblox_skills` → `get_roblox_skill`).
 - Prazo curto: prefira a solução mais simples **que não bloqueie a seção 3**. Não faça polimento antes de o P0 estar jogável.
 - Antes de implementar algo grande, apresente um plano curto e espere confirmação.
 - Mudanças pequenas e testáveis; uma feature por vez seguindo o plano abaixo.
