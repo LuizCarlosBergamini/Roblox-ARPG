@@ -24,6 +24,7 @@ local PhantomEchoVFX = require(ClientDomains.Techniques.VFX.PhantomEcho)
 local FlashStepVFX = require(ClientDomains.Techniques.VFX.FlashStep)
 local SupportPanelController = require(ClientDomains.Techniques.SupportPanelController)
 local MonsterRenderer = require(ClientDomains.World.MonsterRenderer)
+local MonsterVfxController = require(ClientDomains.World.MonsterVfxController)
 local Spawner = require(ServerScriptService.Server.Domains.World.Spawner)
 
 return function(t: any)
@@ -155,11 +156,24 @@ return function(t: any)
 
 		local telegraph = vfx("MonsterTelegraph")
 		expectChild(telegraph, "Disc", "BasePart")
+		expectChild(telegraph, "Line", "BasePart")
 		expectNoProblems(telegraph, CombatFeedbackController.TELEGRAPH_SPEC)
 
 		local aim = vfx("AimIndicator")
 		expectChild(aim, "Arrow", "BasePart")
 		expectChild(aim, "Circle", "BasePart")
+	end)
+
+	-- Visual dos monstros além do corpo: contorno dos raros e o projétil de cada ataque à
+	-- distância (Assets.VFX.<vfxId>.Projectile, MonsterVfxController).
+	t.test("rare highlight and every monster projectile template exist", function()
+		local highlight = vfx("RareHighlight")
+		expect.truthy(highlight:IsA("Highlight"))
+		expectNoProblems(highlight, MonsterRenderer.RARE_HIGHLIGHT_SPEC)
+		expect.truthy(#MonsterVfxController.VFX_IDS > 0)
+		for _, vfxId in MonsterVfxController.VFX_IDS do
+			expectChild(vfx(vfxId), "Projectile", "BasePart")
+		end
 	end)
 
 	-- Monstros são desenhados pelo cliente (MonsterRenderer): todo monstro tem template em

@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
+local MonsterRarity = require(ReplicatedStorage.Shared.Domains.World.Data.MonsterRarity)
 local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 
 local TAG = "MonsterSpawn"
@@ -36,7 +37,8 @@ local function spawnAt(point: BasePart)
 		return
 	end
 	local values = Attributes.read(point, Spawner.SPEC)
-	local id = monsterService.spawn(values.MonsterId, point.CFrame)
+	-- Chance de raro padrão até as áreas (AreaDef) dizerem a de cada pacote.
+	local id = monsterService.spawn(values.MonsterId, point.CFrame, { rareChance = MonsterRarity.DEFAULT_RARE_CHANCE })
 	if id then
 		occupant[point] = id
 	end

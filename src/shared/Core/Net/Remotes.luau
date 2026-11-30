@@ -113,12 +113,19 @@ export type DamageDealtPayload = {
 	isCrit: boolean,
 	damageType: string,
 }
--- `shape`: "Circle" (disco de raio `radius`). Formas novas (linha, anel) entram nos dias 7–8.
+-- Aviso do golpe (World/MonsterAttacks.telegraph). `shape`:
+--   • "Circle": disco de raio `radius` centrado em `position`;
+--   • "Line"/"Projectile": faixa de meia-largura `radius` e comprimento `length`, saindo de
+--     `position` na `direction`;
+--   • "Nova": `count` faixas em anel saindo de `position`, a primeira na `direction`.
 export type MonsterTelegraphPayload = {
 	monsterId: number,
 	shape: string,
 	position: Vector3,
+	direction: Vector3?,
 	radius: number,
+	length: number?,
+	count: number?,
 	duration: number,
 }
 -- Monstros são só dados no servidor; o cliente desenha os que estão no seu raio de interesse.
@@ -304,7 +311,7 @@ local events = {
 		reliable = false,
 	}) :: Event<DamageDealtPayload>,
 
-	-- Visual: aviso do golpe de um monstro (disco vermelho). Só para jogadores perto (Net.fireNear).
+	-- Visual: aviso do golpe de um monstro (disco/faixas). Só para jogadores perto (Net.fireNear).
 	MonsterTelegraph = define("MonsterTelegraph", {
 		direction = "ToClient",
 		reliable = false,
