@@ -15,7 +15,6 @@
 -- O pool e as faixas de animação vivem com o modelo; nada é montado em código.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
@@ -28,6 +27,7 @@ local MonsterInterpolation = require(ReplicatedStorage.Shared.Domains.World.Mons
 local MonsterLocomotion = require(ReplicatedStorage.Shared.Domains.World.MonsterLocomotion)
 local MonsterSnapshot = require(ReplicatedStorage.Shared.Domains.World.MonsterSnapshot)
 local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
+local MonsterFade = require(script.Parent.MonsterFade)
 local VfxTemplates = require(script.Parent.Parent.Parent.Core.VfxTemplates)
 
 -- Um modelo do pool, com o que foi preparado uma vez só (faixas, transparências originais).
@@ -39,6 +39,7 @@ type Body = {
 	fill: GuiObject?,
 	collider: BasePart?,
 	transparency: { [BasePart]: number },
+	fades: { Tween }, -- sumiço da morte em andamento (cancelado ao voltar ao pool)
 	highlight: Highlight?, -- só enquanto desenha um monstro raro
 }
 
@@ -146,6 +147,7 @@ local function createBody(templateName: string): Body?
 		fill = if fill and fill:IsA("GuiObject") then fill else nil,
 		collider = if collider and collider:IsA("BasePart") then collider else nil,
 		transparency = transparency,
+		fades = {},
 		highlight = nil,
 	}
 end
@@ -164,9 +166,7 @@ local function release(body: Body)
 	for _, track in body.tracks do
 		track:Stop(0)
 	end
-	for part, value in body.transparency do
-		part.Transparency = value
-	end
+	MonsterFade.restore(body.fades, body.transparency)
 	body.model.Parent = nil
 	local pool = pools[body.templateName]
 	if not pool then
@@ -326,10 +326,7 @@ local function onDied(payload: Remotes.MonsterDiedPayload)
 	for _, track in body.tracks do
 		track:Stop(settings.AnimationFade)
 	end
-	local fade = TweenInfo.new(settings.CorpseTime)
-	for part in body.transparency do
-		TweenService:Create(part, fade, { Transparency = 1 }):Play()
-	end
+	body.fades = MonsterFade.out(body.transparency, settings.CorpseTime)
 	task.delay(settings.CorpseTime, function()
 		if monsters[monster.id] == monster then
 			remove(monster)
