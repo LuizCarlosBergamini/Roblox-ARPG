@@ -18,6 +18,8 @@ Lifecycle.run({
 	Domains.Input.TouchAimController,
 	Domains.World.MonsterRenderer,
 	Domains.World.MonsterVfxController,
+	Domains.World.AreaController,
+	Domains.World.RespawnController,
 	Domains.Combat.CombatFeedbackController,
 	Domains.HUD.HUDController,
 }, { net = Net })

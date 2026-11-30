@@ -56,6 +56,12 @@ local strings: { [string]: string } = {
 	["monsterMod.Brutal.name"] = "Brutal",
 	["monsterMod.Vital.name"] = "Vigoroso",
 
+	["area.Area1.name"] = "Ravina das Cinzas",
+	["area.victory"] = "Chefe derrotado!",
+	["death.title"] = "Você morreu",
+	["death.respawn.Checkpoint"] = "Renascer no checkpoint",
+	["death.respawn.ArenaEntrance"] = "Renascer na entrada da arena",
+
 	["hud.health"] = "Vida",
 	["hud.energy"] = "Energia",
 	["hud.notEnoughEnergy"] = "Energia insuficiente!",

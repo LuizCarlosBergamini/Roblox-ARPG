@@ -1,0 +1,157 @@
+--!strict
+-- Lado do cliente da luta do chefe (AreaService/AreaRules no servidor):
+--   • portão de mão única: Workspace.<AreaId>.BossGate fica sólido SÓ neste cliente quando o
+--     jogador local é participante (a física do personagem é do cliente); durante a luta o portão
+--     muda de transparência para todos (Attributes LockedTransparency/OpenTransparency, §16);
+--   • faixa de vitória: StarterGui.Banner (Label com Attribute StringKey) por `Duration` s;
+--   • checkpoints (Workspace.<AreaId>.Checkpoints/<Part>): o ativo do jogador local fica com a
+--     cor ActiveColor, os outros com InactiveColor (Attributes de cada marcador), só neste cliente.
+-- O servidor garante a regra de qualquer jeito (participante fora da arena volta para dentro).
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
+local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
+local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
+local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
+local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
+local AreaRules = require(ReplicatedStorage.Shared.Domains.World.AreaRules)
+
+local AreaController = {
+	name = "AreaController",
+	GATE_NAME = "BossGate",
+	CHECKPOINTS_NAME = "Checkpoints",
+	BANNER_NAME = "Banner",
+	BANNER_LABEL = "Label",
+	GATE_SPEC = table.freeze({
+		LockedTransparency = { default = 0.2, min = 0, max = 1 },
+		OpenTransparency = { default = 0.8, min = 0, max = 1 },
+	} :: Attributes.Spec),
+	CHECKPOINT_SPEC = table.freeze({
+		ActiveColor = { default = Color3.fromRGB(90, 220, 255) },
+		InactiveColor = { default = Color3.fromRGB(110, 110, 120) },
+	} :: Attributes.Spec),
+	BANNER_SPEC = table.freeze({
+		Duration = { default = 4, min = 0.5, max = 30 },
+	} :: Attributes.Spec),
+	LABEL_SPEC = table.freeze({
+		StringKey = { default = "area.victory" },
+	} :: Attributes.Spec),
+}
+
+local net: NetModule.Net
+local player = Players.LocalPlayer
+-- Último estado de cada área (o portão pode chegar depois, por streaming).
+local latest: { [string]: Remotes.BossFightPayload } = {}
+-- Checkpoint ativo do jogador local em cada área ("" = nenhum).
+local activeCheckpoint: { [string]: string } = {}
+local bannerToken = 0
+
+local function applyGate(gate: BasePart, payload: Remotes.BossFightPayload)
+	local values = Attributes.read(gate, AreaController.GATE_SPEC)
+	local locked, solid = AreaRules.gateFor(payload.phase, payload.participants, player.UserId)
+	gate.CanCollide = solid
+	gate.Transparency = if locked then values.LockedTransparency else values.OpenTransparency
+end
+
+local function gateOf(areaId: string): BasePart?
+	local folder = workspace:FindFirstChild(areaId)
+	local gate = folder and folder:FindFirstChild(AreaController.GATE_NAME)
+	return if gate and gate:IsA("BasePart") then gate else nil
+end
+
+local function applyCheckpoint(areaId: string, part: BasePart)
+	local values = Attributes.read(part, AreaController.CHECKPOINT_SPEC)
+	part.Color = if activeCheckpoint[areaId] == part.Name then values.ActiveColor else values.InactiveColor
+end
+
+local function applyCheckpoints(areaId: string)
+	local folder = workspace:FindFirstChild(areaId)
+	local checkpoints = folder and folder:FindFirstChild(AreaController.CHECKPOINTS_NAME)
+	if not checkpoints then
+		return
+	end
+	for _, part in checkpoints:GetChildren() do
+		if part:IsA("BasePart") then
+			applyCheckpoint(areaId, part)
+		end
+	end
+end
+
+-- Com streaming, portão e checkpoints podem chegar depois (ou sair e voltar como Instances
+-- novas): aplica o estado mais recente sempre que aparecem.
+local watched: { [string]: boolean } = {}
+local function watchArea(areaId: string)
+	if watched[areaId] then
+		return
+	end
+	watched[areaId] = true
+	task.spawn(function()
+		local folder = workspace:WaitForChild(areaId)
+		folder.DescendantAdded:Connect(function(child: Instance)
+			if not child:IsA("BasePart") then
+				return
+			end
+			local payload = latest[areaId]
+			if child.Name == AreaController.GATE_NAME and child.Parent == folder and payload then
+				applyGate(child, payload)
+			elseif child.Parent and child.Parent.Name == AreaController.CHECKPOINTS_NAME then
+				applyCheckpoint(areaId, child)
+			end
+		end)
+		local gate, payload = gateOf(areaId), latest[areaId]
+		if gate and payload then
+			applyGate(gate, payload)
+		end
+		applyCheckpoints(areaId)
+	end)
+end
+
+local function showBanner()
+	local gui = player:WaitForChild("PlayerGui"):FindFirstChild(AreaController.BANNER_NAME)
+	if not gui or not gui:IsA("ScreenGui") then
+		return
+	end
+	local label = gui:FindFirstChild(AreaController.BANNER_LABEL, true)
+	if label and label:IsA("TextLabel") then
+		label.Text = Strings.get(Attributes.read(label, AreaController.LABEL_SPEC).StringKey)
+	end
+	bannerToken += 1
+	local token = bannerToken
+	gui.Enabled = true
+	task.delay(Attributes.read(gui, AreaController.BANNER_SPEC).Duration, function()
+		if token == bannerToken then
+			gui.Enabled = false
+		end
+	end)
+end
+
+local function onBossFight(payload: Remotes.BossFightPayload)
+	local previous = latest[payload.areaId]
+	latest[payload.areaId] = payload
+	watchArea(payload.areaId)
+	local gate = gateOf(payload.areaId)
+	if gate then
+		applyGate(gate, payload)
+	end
+	if payload.phase == "BossDefeated" and (not previous or previous.phase ~= "BossDefeated") then
+		showBanner()
+	end
+end
+
+local function onCheckpointReached(payload: Remotes.CheckpointReachedPayload)
+	activeCheckpoint[payload.areaId] = payload.checkpointId
+	watchArea(payload.areaId)
+	applyCheckpoints(payload.areaId)
+end
+
+function AreaController:init(ctx: Lifecycle.Context)
+	net = ctx.net
+end
+
+function AreaController:start()
+	net.onClient(Remotes.events.BossFight, onBossFight)
+	net.onClient(Remotes.events.CheckpointReached, onCheckpointReached)
+end
+
+return AreaController

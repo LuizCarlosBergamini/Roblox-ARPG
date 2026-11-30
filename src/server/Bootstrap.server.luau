@@ -30,7 +30,8 @@ Lifecycle.run({
 	Domains.Combat.CombatService,
 	Domains.Techniques.TechniqueService,
 	Domains.World.MonsterService,
-	Domains.World.Spawner,
+	Domains.World.AreaService,
+	Domains.World.RespawnService,
 	Domains.World.MonsterStressTest,
 }, { net = Net })
 

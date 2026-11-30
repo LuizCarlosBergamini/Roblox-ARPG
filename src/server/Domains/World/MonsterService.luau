@@ -39,7 +39,7 @@ local MonsterReplicator = require(script.Parent.MonsterReplicator)
 
 type Record = MonsterRecord.MonsterRecord
 
--- Quem cria o monstro (Spawner; AreaService depois) escolhe o nível e a chance de raro.
+-- Quem cria o monstro (AreaService) escolhe o nível e a chance de raro.
 export type SpawnOptions = {
 	level: number?, -- nil = MonsterDef.level
 	rareChance: number?, -- nil = 0 (sempre Normal)
@@ -52,7 +52,7 @@ local WALL_MARGIN = 0.2
 
 local MonsterService = {
 	name = "MonsterService",
-	-- (id) — o monstro morreu ou foi removido; o Spawner escuta para renascer.
+	-- (id) — o monstro morreu ou foi removido (AreaService e MonsterStressTest escutam).
 	removed = Signal.new() :: Signal.Signal<number>,
 }
 
@@ -408,6 +408,12 @@ function MonsterService.despawn(id: number)
 	combat.unregister(record.combatant)
 	MonsterReplicator.removed(id)
 	MonsterService.removed:fire(id)
+end
+
+-- O monstro está vivo e a IA dele tem um alvo (ex.: o chefe foi atraído e a luta começa).
+function MonsterService.isEngaged(id: number): boolean
+	local record = records[id]
+	return record ~= nil and record.ai.targetId ~= nil
 end
 
 function MonsterService.count(): number

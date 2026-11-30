@@ -1,13 +1,13 @@
 --!strict
 -- Teste de carga só no Studio: o Attribute `MonsterStressTest` (número) no Workspace cria essa
--- quantidade de Grunts em grade em volta do primeiro MonsterSpawn (ou da origem). Pode ser
+-- quantidade de Grunts em grade em volta da entrada da área padrão (ou da origem). Pode ser
 -- mudado durante o Play; 0 remove todos. Para medir servidor (Heartbeat), FPS e rede do cliente.
-local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
+local Areas = require(ReplicatedStorage.Shared.Domains.World.Data.Areas)
 
 local ATTRIBUTE = "MonsterStressTest"
 local SPACING = 6
@@ -26,9 +26,9 @@ local monsterService: MonsterService
 local spawned: { number } = {}
 
 local function center(): Vector3
-	local points = CollectionService:GetTagged("MonsterSpawn")
-	local first = points[1]
-	return if first and first:IsA("BasePart") then first.Position else Vector3.zero
+	local area = workspace:FindFirstChild(Areas.DEFAULT_AREA)
+	local entrance = area and area:FindFirstChild("AreaEntrance")
+	return if entrance and entrance:IsA("BasePart") then entrance.Position else Vector3.zero
 end
 
 local function apply()
