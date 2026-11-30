@@ -227,6 +227,7 @@ export type Module = {
 ## 9. Regras de arquitetura
 
 0. **Sempre crie uma nova branch.** Ao implementar uma nova feature ou fazer uma correção, sempre crie uma nova branch.
+   - **Nunca apague branches do MVP** (locais ou remotas), nem depois do merge: elas são o histórico do desenvolvimento e vão virar material de um dev-vlog. Não sugira apagá-las.
 1. **Servidor é a autoridade.** Cliente envia intenções (`UseTechnique(slot, direction)`, `Dodge(direction)`, `ForgeCraft(itemUid, op)`). O servidor valida recarga, energia, alcance, posse do item, potencial restante e taxa de chamadas. Nunca confie em dano, acerto ou resultado de craft vindos do cliente.
 2. **RNG só no servidor**, via `Random.new(seed)` injetado na lógica pura. Registre a seed de cada craft.
 3. **Data-driven.** Nenhum número de balanceamento solto no código. Adicionar técnica/suporte/affix/monstro/área = mexer em `Data/` (e no asset do Studio, se for visual novo). Valores visuais/de apresentação ficam em Attributes no Studio (§16).
