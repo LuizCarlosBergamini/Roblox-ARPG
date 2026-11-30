@@ -1,7 +1,6 @@
 --!strict
 -- Contrato entre o código e os assets feitos no Studio (CLAUDE.md §16).
 -- Se um designer apagar/renomear um asset ou colocar um valor inválido, este spec falha.
-local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 local StarterGui = game:GetService("StarterGui")
@@ -9,6 +8,8 @@ local StarterPlayer = game:GetService("StarterPlayer")
 
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local ptBR: { [string]: string } = require(ReplicatedStorage.Shared.Core.Strings["pt-BR"]) :: any
+local AreaRules = require(ReplicatedStorage.Shared.Domains.World.AreaRules)
+local Areas = require(ReplicatedStorage.Shared.Domains.World.Data.Areas)
 local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
 local ClientDomains = StarterPlayer.StarterPlayerScripts.Client.Domains
@@ -25,7 +26,8 @@ local FlashStepVFX = require(ClientDomains.Techniques.VFX.FlashStep)
 local SupportPanelController = require(ClientDomains.Techniques.SupportPanelController)
 local MonsterRenderer = require(ClientDomains.World.MonsterRenderer)
 local MonsterVfxController = require(ClientDomains.World.MonsterVfxController)
-local Spawner = require(ServerScriptService.Server.Domains.World.Spawner)
+local AreaController = require(ClientDomains.World.AreaController)
+local AreaService = require(ServerScriptService.Server.Domains.World.AreaService)
 
 return function(t: any)
 	local expect = t.expect
@@ -333,13 +335,81 @@ return function(t: any)
 		expect.truthy(ptBR["hud.notEnoughEnergy"])
 	end)
 
-	-- Todo ponto de spawn é uma Part com MonsterId conhecido; existe pelo menos um.
-	t.test("every MonsterSpawn is a part with a valid MonsterId", function()
-		local points = CollectionService:GetTagged(Spawner.TAG)
-		expect.truthy(#points > 0)
-		for _, instance in points do
-			expect.truthy(instance:IsA("BasePart"))
-			expectNoProblems(instance, Spawner.SPEC)
+	-- Greybox da área padrão (Workspace.<AreaId>): entrada, arena, portão, chefe e marcadores.
+	local function areaPart(folder: Instance, name: string, className: string): BasePart
+		local part = folder:FindFirstChild(name)
+		if not (part and part:IsA(className)) then
+			error(`{folder:GetFullName()}: falta {name} ({className})`)
 		end
+		return part :: BasePart
+	end
+
+	t.test("the default area has entrance, arena, gate and boss spawn", function()
+		local def = Areas.defs[Areas.DEFAULT_AREA]
+		local folder = workspace:FindFirstChild(def.id)
+		if not folder then
+			error(`falta Workspace.{def.id}`)
+		end
+		local parts = AreaService.PARTS
+		local entrance = areaPart(folder, parts.Entrance, "SpawnLocation") :: SpawnLocation
+		expect.truthy(entrance.Enabled)
+		expect.truthy(entrance.Neutral)
+		local arena = areaPart(folder, parts.Arena, "BasePart")
+		expect.falsy(arena.CanCollide)
+		expect.falsy(arena.CanQuery)
+		local gate = areaPart(folder, parts.Gate, "BasePart")
+		-- Sólido só no cliente do participante; não bloqueia raycasts de golpes e monstros.
+		expect.falsy(gate.CanCollide)
+		expect.falsy(gate.CanQuery)
+		expectNoProblems(gate, AreaController.GATE_SPEC)
+		expect.falsy(AreaRules.isInsideRegion(arena.CFrame, arena.Size, entrance.Position))
+		if def.boss then
+			local bossSpawn = areaPart(folder, parts.BossSpawn, "BasePart")
+			expect.truthy(AreaRules.isInsideRegion(arena.CFrame, arena.Size, bossSpawn.Position))
+		end
+		-- Uma única SpawnLocation no Workspace: a entrada (o jogador nasce nela).
+		for _, instance in workspace:GetDescendants() do
+			if instance:IsA("SpawnLocation") then
+				expect.equal(instance, entrance)
+			end
+		end
+	end)
+
+	-- Um marcador por pacote dos dados, sem colisão nem raycast (o chão é achado por raycast).
+	t.test("every pack of the default area has exactly one valid marker", function()
+		local def = Areas.defs[Areas.DEFAULT_AREA]
+		local folder = workspace:FindFirstChild(def.id) :: Instance
+		local packs = expectChild(folder, AreaService.PARTS.Packs, "Folder")
+		local seen: { [string]: number } = {}
+		for _, marker in packs:GetChildren() do
+			expect.truthy(marker:IsA("BasePart"))
+			local part = marker :: BasePart
+			expectNoProblems(part, AreaService.PACK_SPEC)
+			local packId = part:GetAttribute("PackId") :: string
+			if not def.packs[packId] then
+				error(`{part:GetFullName()}: pacote desconhecido {packId}`)
+			end
+			seen[packId] = (seen[packId] or 0) + 1
+			expect.falsy(part.CanCollide)
+			expect.falsy(part.CanQuery)
+		end
+		for packId in def.packs do
+			if seen[packId] ~= 1 then
+				error(`pacote {packId}: {seen[packId] or 0} marcadores (esperado 1)`)
+			end
+		end
+	end)
+
+	-- Faixa de vitória: ScreenGui desligada com um Label que tem StringKey conhecida.
+	t.test("StarterGui.Banner exists with a localized label", function()
+		local banner = StarterGui:FindFirstChild(AreaController.BANNER_NAME)
+		if not (banner and banner:IsA("ScreenGui")) then
+			error("falta StarterGui.Banner (ScreenGui)")
+		end
+		expect.falsy(banner.Enabled)
+		expectNoProblems(banner, AreaController.BANNER_SPEC)
+		local label = expectChild(banner, AreaController.BANNER_LABEL, "TextLabel")
+		expectNoProblems(label, AreaController.LABEL_SPEC)
+		expect.truthy(ptBR[label:GetAttribute("StringKey") :: string])
 	end)
 end

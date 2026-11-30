@@ -56,6 +56,9 @@ local strings: { [string]: string } = {
 	["monsterMod.Brutal.name"] = "Brutal",
 	["monsterMod.Vital.name"] = "Vigoroso",
 
+	["area.Area1.name"] = "Ravina das Cinzas",
+	["area.victory"] = "Chefe derrotado!",
+
 	["hud.health"] = "Vida",
 	["hud.energy"] = "Energia",
 	["hud.notEnoughEnergy"] = "Energia insuficiente!",

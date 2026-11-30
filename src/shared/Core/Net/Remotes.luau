@@ -145,6 +145,9 @@ export type MonsterDespawnedPayload = { ids: { number } }
 export type MonsterDiedPayload = { id: number }
 -- Binário (World/MonsterSnapshot): várias entradas por pacote, até ~900 bytes.
 export type MonsterSnapshotPayload = buffer
+-- Estado da luta do chefe de uma área (World/AreaRules). `phase`: "Idle" | "BossEngaged" |
+-- "BossDefeated". `participants`: UserIds presos na arena (o portão bloqueia só eles).
+export type BossFightPayload = { areaId: string, phase: string, participants: { number } }
 
 -- Eventos -------------------------------------------------------------------
 
@@ -339,6 +342,13 @@ local events = {
 		direction = "ToClient",
 		reliable = false,
 	}) :: Event<MonsterSnapshotPayload>,
+
+	-- A luta do chefe começou/mudou de participantes/terminou (portão e faixa de vitória).
+	-- Confiável e para todos: quem chega depois precisa saber se o portão está fechado.
+	BossFight = define("BossFight", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<BossFightPayload>,
 }
 
 return table.freeze({
