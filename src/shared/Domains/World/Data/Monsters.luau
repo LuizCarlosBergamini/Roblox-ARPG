@@ -1,6 +1,7 @@
 --!strict
--- Monstros (dados). Valores provisórios. O visual é um template no Studio:
--- ServerStorage.Assets.Monsters.<templateName> (§16). Scaling por nível vem nos dias 7–8.
+-- Monstros (dados). Valores provisórios. No servidor o monstro é só dados (MonsterService); o
+-- visual é um template no Studio que cada cliente clona: ReplicatedStorage.Assets.Monsters.
+-- <templateName> (§16). Scaling por nível vem nos dias 7–8.
 local Types = require(script.Parent.Parent.Parent.Parent.Core.Types)
 
 export type MonsterAttack = {
@@ -23,6 +24,8 @@ export type MonsterDef = {
 	moveSpeed: number,
 	aggroRange: number,
 	mitigation: number,
+	-- Raio do corpo: alvo dos golpes (hitRadius) e separação entre monstros.
+	bodyRadius: number,
 	attack: MonsterAttack,
 }
 
@@ -37,6 +40,7 @@ local Monsters: { [string]: MonsterDef } = {
 		moveSpeed = 12,
 		aggroRange = 40,
 		mitigation = 0,
+		bodyRadius = 2,
 		attack = {
 			range = 5,
 			radius = 5,

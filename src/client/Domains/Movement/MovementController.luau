@@ -3,8 +3,11 @@
 -- o servidor, que é quem decide a esquiva perfeita. As duas pontas usam as mesmas DodgeRules.
 -- O feedback visual é um asset do Studio: ReplicatedStorage.Assets.VFX.PerfectDodge
 -- (Highlight "Flash" + BillboardGui "Text"); aqui só clonamos e posicionamos.
+-- Rolando (e por mais Dodge.collisionGrace), o personagem atravessa os monstros: os colisores
+-- locais do MonsterRenderer são desligados. O dano não muda (decidido no servidor).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
@@ -23,9 +26,12 @@ local MovementController = {
 	} :: Attributes.Spec),
 }
 
+type MonsterRenderer = typeof(require(script.Parent.Parent.World.MonsterRenderer))
+
 local ctx: Lifecycle.Context
 local localState = DodgeRules.newState()
 local feedbackTemplate: Instance
+local passingThrough = false
 
 local function getCharacterParts(): (Humanoid?, BasePart?)
 	local character = Players.LocalPlayer.Character
@@ -129,9 +135,19 @@ function MovementController:start()
 	feedbackTemplate = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("VFX"):WaitForChild("PerfectDodge")
 
 	local input = ctx.get("InputController")
+	local monsterRenderer: MonsterRenderer = ctx.get("MonsterRenderer")
 	input.action:connect(function(action: string)
 		if action == "Dodge" then
 			tryDodge()
+		end
+	end)
+
+	-- Por frame, mas só avisa o renderer quando muda (rolamentos seguidos emendam sem piscar).
+	RunService.Heartbeat:Connect(function()
+		local passes = DodgeRules.passesThroughMonsters(localState, os.clock(), MovementConfig.Dodge)
+		if passes ~= passingThrough then
+			passingThrough = passes
+			monsterRenderer.setCollidersEnabled(not passes)
 		end
 	end)
 end

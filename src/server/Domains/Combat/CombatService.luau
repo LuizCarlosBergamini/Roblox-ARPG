@@ -20,12 +20,17 @@ local Classes = require(ReplicatedStorage.Shared.Domains.Progression.Data.Classe
 -- O pacote do Wally não reexporta o tipo; derivamos do construtor.
 type TroveObject = typeof(Trove.new())
 
+-- Um combatente é um personagem (Model com Humanoid) ou um combatente virtual (monstro só de
+-- dados, desenhado pelos clientes). Posição sempre por `getPosition`/`getCFrame`; os campos de
+-- Instance só existem nos personagens.
 export type Combatant = {
 	id: number,
 	team: CombatRules.Team,
-	model: Model,
-	root: BasePart,
-	humanoid: Humanoid,
+	model: Model?,
+	root: BasePart?,
+	humanoid: Humanoid?,
+	getPosition: () -> Vector3,
+	getCFrame: () -> CFrame,
 	health: number,
 	maxHealth: number,
 	stack: ModifierStack.ModifierStack,
@@ -69,37 +74,53 @@ local playerTroves: { [Player]: TroveObject } = {}
 -- Vivos por time, com listas de hostis em cache (sem alocar por consulta).
 local roster = TeamIndex.new() :: TeamIndex.TeamIndex<Combatant>
 
+-- Personagens espelham a vida no Humanoid e em Attributes; combatentes virtuais não têm
+-- Instance (o MonsterReplicator lê `health` direto para os snapshots).
 local function syncHealth(combatant: Combatant)
-	combatant.humanoid.MaxHealth = combatant.maxHealth
-	combatant.humanoid.Health = combatant.health
-	combatant.model:SetAttribute("Health", combatant.health)
-	combatant.model:SetAttribute("MaxHealth", combatant.maxHealth)
+	local humanoid, model = combatant.humanoid, combatant.model
+	if humanoid then
+		humanoid.MaxHealth = combatant.maxHealth
+		humanoid.Health = combatant.health
+	end
+	if model then
+		model:SetAttribute("Health", combatant.health)
+		model:SetAttribute("MaxHealth", combatant.maxHealth)
+	end
 end
 
-function CombatService.register(
-	model: Model,
-	info: {
-		team: CombatRules.Team,
-		maxHealth: number,
-		mitigation: number,
-		stack: ModifierStack.ModifierStack?,
-		hitRadius: number?,
-		player: Player?,
-	}
-): Combatant
-	local humanoid = model:FindFirstChildOfClass("Humanoid")
-	local root = model:FindFirstChild("HumanoidRootPart")
-	assert(
-		humanoid and root and root:IsA("BasePart"),
-		`[CombatService] {model:GetFullName()} precisa de Humanoid e HumanoidRootPart`
-	)
+export type CombatantInfo = {
+	team: CombatRules.Team,
+	maxHealth: number,
+	mitigation: number,
+	stack: ModifierStack.ModifierStack?,
+	hitRadius: number?,
+	player: Player?,
+}
+
+local function add(combatant: Combatant)
+	byId[combatant.id] = combatant
+	local model = combatant.model
+	if model then
+		byModel[model] = combatant
+	end
+	local player = combatant.player
+	if player then
+		byPlayer[player] = combatant
+	end
+	roster:add(combatant, combatant.team)
+	syncHealth(combatant)
+end
+
+local function newCombatant(info: CombatantInfo, getPosition: () -> Vector3, getCFrame: () -> CFrame): Combatant
 	nextId += 1
-	local combatant: Combatant = {
+	return {
 		id = nextId,
 		team = info.team,
-		model = model,
-		root = root,
-		humanoid = humanoid,
+		model = nil,
+		root = nil,
+		humanoid = nil,
+		getPosition = getPosition,
+		getCFrame = getCFrame,
 		health = info.maxHealth,
 		maxHealth = info.maxHealth,
 		stack = info.stack or ModifierStack.new(),
@@ -108,23 +129,52 @@ function CombatService.register(
 		player = info.player,
 		alive = true,
 	}
-	byId[combatant.id] = combatant
-	byModel[model] = combatant
-	if info.player then
-		byPlayer[info.player] = combatant
-	end
-	roster:add(combatant, combatant.team)
+end
+
+function CombatService.register(model: Model, info: CombatantInfo): Combatant
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	local root = model:FindFirstChild("HumanoidRootPart")
+	assert(
+		humanoid and root and root:IsA("BasePart"),
+		`[CombatService] {model:GetFullName()} precisa de Humanoid e HumanoidRootPart`
+	)
+	local rootPart = root :: BasePart
+	local combatant = newCombatant(info, function()
+		return rootPart.Position
+	end, function()
+		return rootPart.CFrame
+	end)
+	combatant.model = model
+	combatant.root = rootPart
+	combatant.humanoid = humanoid
 	model:SetAttribute("CombatantId", combatant.id)
-	syncHealth(combatant)
+	add(combatant)
 	return combatant
+end
+
+-- Combatente sem Instance no servidor (monstro só de dados). Quem registra é dono da posição.
+function CombatService.registerVirtual(
+	info: CombatantInfo,
+	getPosition: () -> Vector3,
+	getCFrame: () -> CFrame
+): Combatant
+	local combatant = newCombatant(info, getPosition, getCFrame)
+	add(combatant)
+	return combatant
+end
+
+-- Posição de qualquer combatente (personagem ou virtual).
+function CombatService.positionOf(combatant: Combatant): Vector3
+	return combatant.getPosition()
 end
 
 function CombatService.unregister(combatant: Combatant)
 	combatant.alive = false
 	roster:remove(combatant)
 	byId[combatant.id] = nil
-	if byModel[combatant.model] == combatant then
-		byModel[combatant.model] = nil
+	local model = combatant.model
+	if model and byModel[model] == combatant then
+		byModel[model] = nil
 	end
 	local player = combatant.player
 	if player and byPlayer[player] == combatant then
@@ -182,9 +232,10 @@ function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitS
 	target.health = newHealth
 	syncHealth(target)
 
-	net.fireNear(target.root.Position, Remotes.events.DamageDealt, {
+	local position = target.getPosition()
+	net.fireNear(position, Remotes.events.DamageDealt, {
 		targetId = target.id,
-		position = target.root.Position,
+		position = position,
 		amount = result.amount,
 		isCrit = result.isCrit,
 		damageType = hit.damageType,

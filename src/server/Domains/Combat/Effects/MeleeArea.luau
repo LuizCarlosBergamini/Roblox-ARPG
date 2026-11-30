@@ -16,7 +16,7 @@ local function cast(context: EffectTypes.CastContext)
 
 	local hit = EffectTypes.hitSpec(context)
 	for _, target in CombatService.hostilesOf(context.caster.team) do
-		if HitShapes.inSphere(center, radius, target.root.Position, target.hitRadius) then
+		if HitShapes.inSphere(center, radius, target.getPosition(), target.hitRadius) then
 			CombatService.dealHit(context.caster, target, hit)
 		end
 	end

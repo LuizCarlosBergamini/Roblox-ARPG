@@ -22,4 +22,13 @@ return function(t: any)
 		expect.equal(MonsterLocomotion.walkPlaybackSpeed(0), MonsterLocomotion.MIN_PLAYBACK)
 		expect.equal(MonsterLocomotion.walkPlaybackSpeed(1000), MonsterLocomotion.MAX_PLAYBACK)
 	end)
+
+	-- Estado do snapshot → animação; sem animação de ataque, o aviso fica parado.
+	t.test("trackFor maps snapshot states and falls back without an attack animation", function()
+		expect.equal(MonsterLocomotion.trackFor("Move", true), "Walk")
+		expect.equal(MonsterLocomotion.trackFor("Idle", true), "Idle")
+		expect.equal(MonsterLocomotion.trackFor("Windup", true), "Attack")
+		expect.equal(MonsterLocomotion.trackFor("Windup", false), "Idle")
+		expect.equal(MonsterLocomotion.trackFor("Recover", true), "Idle")
+	end)
 end

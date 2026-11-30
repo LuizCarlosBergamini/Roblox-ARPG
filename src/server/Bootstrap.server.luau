@@ -31,6 +31,7 @@ Lifecycle.run({
 	Domains.Techniques.TechniqueService,
 	Domains.World.MonsterService,
 	Domains.World.Spawner,
+	Domains.World.MonsterStressTest,
 }, { net = Net })
 
 print("[Server] pronto")

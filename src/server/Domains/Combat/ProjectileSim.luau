@@ -51,7 +51,7 @@ local function targetsFor(team: CombatRules.Team): { ProjectileRules.Target }
 	end
 	local targets: { ProjectileRules.Target } = {}
 	for _, combatant in CombatService.hostilesOf(team) do
-		table.insert(targets, { id = combatant.id, position = combatant.root.Position, radius = combatant.hitRadius })
+		table.insert(targets, { id = combatant.id, position = combatant.getPosition(), radius = combatant.hitRadius })
 	end
 	frameTargets[team] = targets
 	return targets

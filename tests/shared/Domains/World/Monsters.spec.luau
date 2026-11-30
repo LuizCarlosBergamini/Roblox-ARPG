@@ -3,6 +3,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Constants = require(ReplicatedStorage.Shared.Core.Constants)
 local ptBR: { [string]: string } = require(ReplicatedStorage.Shared.Core.Strings["pt-BR"]) :: any
+local MonsterConfig = require(ReplicatedStorage.Shared.Domains.World.Data.MonsterConfig)
 local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 
 return function(t: any)
@@ -26,6 +27,15 @@ return function(t: any)
 			expect.truthy(def.moveSpeed > 0)
 			expect.truthy(def.aggroRange > 0)
 			expect.truthy(def.mitigation >= 0 and def.mitigation <= Constants.MITIGATION_CAP)
+			expect.truthy(def.bodyRadius > 0)
+		end)
+	end)
+
+	-- Coleira maior que o aggro: senão o monstro desistiria antes de alcançar quem o puxou.
+	t.test("leash radius is larger than every aggro range", function()
+		each(function(_, def)
+			expect.truthy(MonsterConfig.LEASH_RADIUS > def.aggroRange)
+			expect.truthy(MonsterConfig.ACTIVATION_RADIUS >= def.aggroRange)
 		end)
 	end)
 

@@ -69,7 +69,7 @@ end
 local function landingSpot(context: EffectTypes.CastContext, targetPosition: Vector3): Vector3
 	local offset = context.def.effect.behindOffset or 0
 	local candidates = FlickerRules.landingCandidates(context.origin, targetPosition, offset, context.direction)
-	local character = context.caster.root.Parent
+	local character = context.caster.model
 	if context.echoIndex ~= nil or not character then
 		return clampToWall(targetPosition, candidates[1])
 	end
@@ -96,10 +96,11 @@ local function cast(context: EffectTypes.CastContext)
 	-- Só o personagem de verdade se move; o clone "salta" só no visual (FlickerStruck).
 	local player = caster.player
 	local lookAt = Vector3.new(picked.position.X, destination.Y, picked.position.Z)
-	if context.echoIndex == nil then
-		local from = caster.root.Position
-		caster.root.CFrame = CFrame.lookAt(destination, lookAt)
-		caster.root.AssemblyLinearVelocity = Vector3.zero
+	local root = caster.root
+	if context.echoIndex == nil and root then
+		local from = root.Position
+		root.CFrame = CFrame.lookAt(destination, lookAt)
+		root.AssemblyLinearVelocity = Vector3.zero
 		if player then
 			MovementService.teleported(player, from)
 		end
@@ -113,7 +114,7 @@ local function cast(context: EffectTypes.CastContext)
 	local radius =
 		math.max(0, TechniqueRules.effectStat(context.stack, def.tags, "AreaOfEffect", effect.splashRadius or 0))
 	for _, other in CombatService.hostilesOf(caster.team) do
-		if other ~= target and HitShapes.inSphere(picked.position, radius, other.root.Position, other.hitRadius) then
+		if other ~= target and HitShapes.inSphere(picked.position, radius, other.getPosition(), other.hitRadius) then
 			CombatService.dealHit(caster, other, splashHit)
 		end
 	end

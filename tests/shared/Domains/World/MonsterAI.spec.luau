@@ -2,6 +2,7 @@
 -- IA do monstro corpo a corpo: perseguir, avisar, golpear uma vez, recuperar, perder o alvo.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local MonsterAI = require(ReplicatedStorage.Shared.Domains.World.MonsterAI)
+local MonsterConfig = require(ReplicatedStorage.Shared.Domains.World.Data.MonsterConfig)
 
 -- Def fixa do teste: independe do balanceamento em Data/.
 local DEF: any = {
@@ -98,5 +99,71 @@ return function(t: any)
 		local perception = sees(3)
 		perception.alive = false
 		expect.equal(MonsterAI.step(MonsterAI.newState(0), perception, DEF, 0).kind, "Hold")
+	end)
+
+	-- Parede entre o monstro e o alvo: pede caminho em vez de andar reto.
+	t.test("asks for a path when there is no line of sight", function()
+		local perception = sees(20)
+		perception.hasLineOfSight = false
+		local action = MonsterAI.step(MonsterAI.newState(0), perception, DEF, 0)
+		expect.equal(action.kind, "PathTo")
+		expect.near((action.position :: Vector3).X, 20)
+		perception.hasLineOfSight = true
+		expect.equal(MonsterAI.step(MonsterAI.newState(0), perception, DEF, 0).kind, "MoveTo")
+	end)
+
+	t.describe("leash", function()
+		local LEASH = MonsterConfig.LEASH_RADIUS
+		local ARRIVE = MonsterConfig.HOME_ARRIVE_RADIUS
+
+		local function away(selfX: number, targetX: number?): MonsterAI.Perception
+			return {
+				alive = true,
+				selfPosition = at(selfX),
+				targetId = if targetX then 7 else nil,
+				targetPosition = if targetX then at(targetX) else nil,
+				homePosition = Vector3.zero,
+			}
+		end
+
+		-- Dentro da coleira (borda incluída): persegue normalmente.
+		t.test("chases normally up to the leash edge", function()
+			expect.equal(MonsterAI.step(MonsterAI.newState(0), away(LEASH, LEASH + 10), DEF, 0).kind, "MoveTo")
+		end)
+
+		-- Além da coleira: larga o alvo e volta para casa.
+		t.test("gives up and returns home beyond the leash", function()
+			local state = MonsterAI.newState(0)
+			local action = MonsterAI.step(state, away(LEASH + 0.01, LEASH + 10), DEF, 0)
+			expect.equal(action.kind, "ReturnHome")
+			expect.equal(action.position, Vector3.zero)
+			expect.equal(state.phase, "Return")
+			expect.equal(state.targetId, nil)
+		end)
+
+		-- Voltando, ignora alvos mesmo dentro do aggro até chegar em casa.
+		t.test("ignores targets while returning until it gets home", function()
+			local state = MonsterAI.newState(0)
+			MonsterAI.step(state, away(LEASH + 1, LEASH + 10), DEF, 0)
+			expect.equal(MonsterAI.step(state, away(20, 22), DEF, 1).kind, "ReturnHome")
+			-- Em casa (borda incluída): volta a aceitar alvo no mesmo passo.
+			local home = MonsterAI.step(state, away(ARRIVE, ARRIVE + 3), DEF, 2)
+			expect.equal(home.kind, "BeginWindup")
+		end)
+
+		-- Chegou em casa sem ninguém por perto: Idle.
+		t.test("idles once home with no target", function()
+			local state = MonsterAI.newState(0)
+			MonsterAI.step(state, away(LEASH + 1), DEF, 0)
+			expect.equal(MonsterAI.step(state, away(0), DEF, 1).kind, "Idle")
+			expect.equal(state.phase, "Idle")
+		end)
+
+		-- Sem casa (nil): sem coleira.
+		t.test("no home means no leash", function()
+			local perception = away(LEASH * 3, LEASH * 3 + 10)
+			perception.homePosition = nil
+			expect.equal(MonsterAI.step(MonsterAI.newState(0), perception, DEF, 0).kind, "MoveTo")
+		end)
 	end)
 end

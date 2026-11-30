@@ -8,7 +8,6 @@
 --   • suportes → `EquipSupport`/`UnequipSupport` (painel de suportes).
 -- O servidor decide. VFX tocam a partir dos eventos do servidor (mesmo caminho para mim,
 -- outros jogadores e clones do Eco Fantasma).
-local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -22,9 +21,8 @@ local ChargeRules = require(ReplicatedStorage.Shared.Domains.Techniques.ChargeRu
 local SupportResolver = require(ReplicatedStorage.Shared.Domains.Techniques.SupportResolver)
 local TechniqueRules = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueRules)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
+local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
 local AimMath = require(script.Parent.AimMath)
-
-local MONSTER_TAG = "Monster"
 
 -- Módulos de VFX por técnica (client/Domains/Techniques/VFX/<id>). Cada um define só o que usa:
 -- cast, projectileFired, projectileEnded, chargeStarted, chargeEnded, beamFired,
@@ -137,15 +135,7 @@ end
 
 -- Posições dos monstros vivos (para a auto-mira do toque).
 function TechniqueController.monsterPositions(): { Vector3 }
-	local positions = {}
-	for _, model in CollectionService:GetTagged(MONSTER_TAG) do
-		local root = model:FindFirstChild("HumanoidRootPart")
-		local health = model:GetAttribute("Health")
-		if root and root:IsA("BasePart") and (type(health) ~= "number" or health > 0) then
-			table.insert(positions, root.Position)
-		end
-	end
-	return positions
+	return MonsterRegistry.alivePositions()
 end
 
 -- Direção da mira e, quando há, o ponto mirado (relativo ao personagem → `aimOffset`).

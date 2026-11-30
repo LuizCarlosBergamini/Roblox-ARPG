@@ -1,0 +1,387 @@
+--!strict
+-- Desenha os monstros perto do jogador. No servidor eles são só dados; aqui cada um vira um
+-- modelo local tirado de um pool por template (ReplicatedStorage.Assets.Monsters.<templateName>,
+-- feito no Studio, §16), movido pela interpolação dos snapshots (MonsterInterpolation).
+--
+-- Contrato do template (testado em StudioAssets.spec):
+--   • PrimaryPart "Root" com o pivot no centro do corpo (MonsterConfig.ROOT_HEIGHT acima do
+--     chão); as outras partes presas a ela (Motor6D/Weld), soltas (o código ancora só a Root);
+--   • AnimationController > Animator e a pasta Animations (Idle, Walk; Attack opcional);
+--   • HealthBar (BillboardGui) > Fill;
+--   • Collider: parte invisível que bloqueia só o personagem deste cliente (o servidor não a
+--     conhece; a IA do servidor já desvia dos jogadores para o colisor não empurrar ninguém).
+--     Desligado enquanto o jogador rola (setCollidersEnabled) e em monstros morrendo.
+-- O pool e as faixas de animação vivem com o modelo; nada é montado em código.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
+local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
+local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
+local HitShapes = require(ReplicatedStorage.Shared.Domains.Combat.HitShapes)
+local MonsterConfig = require(ReplicatedStorage.Shared.Domains.World.Data.MonsterConfig)
+local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
+local MonsterInterpolation = require(ReplicatedStorage.Shared.Domains.World.MonsterInterpolation)
+local MonsterLocomotion = require(ReplicatedStorage.Shared.Domains.World.MonsterLocomotion)
+local MonsterSnapshot = require(ReplicatedStorage.Shared.Domains.World.MonsterSnapshot)
+local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
+
+-- Um modelo do pool, com o que foi preparado uma vez só (faixas, transparências originais).
+type Body = {
+	templateName: string,
+	model: Model,
+	root: BasePart,
+	tracks: { [string]: AnimationTrack },
+	fill: GuiObject?,
+	collider: BasePart?,
+	transparency: { [BasePart]: number },
+}
+
+type Monster = {
+	id: number,
+	def: Monsters.MonsterDef,
+	body: Body?,
+	samples: { MonsterInterpolation.Sample },
+	entry: MonsterRegistry.Entry,
+	anim: MonsterSnapshot.AnimState,
+	track: MonsterLocomotion.Locomotion?,
+	lastPosition: Vector3?,
+	dying: boolean,
+}
+
+local COLLIDER = "Collider"
+
+local MonsterRenderer = {
+	name = "MonsterRenderer",
+	-- Attributes na pasta ReplicatedStorage.Assets.Monsters.
+	SPEC = table.freeze({
+		CorpseTime = { default = 1, min = 0 },
+		AnimationFade = { default = 0.2, min = 0 },
+	} :: Attributes.Spec),
+	TEMPLATE_PARTS = table.freeze({ "Root", "AnimationController", "Animations", "HealthBar", COLLIDER }),
+}
+
+local monsters: { [number]: Monster } = {}
+local pools: { [string]: { Body } } = {}
+local folder: Folder
+local settings: { [string]: any } = { CorpseTime = 1, AnimationFade = 0.2 }
+local warned: { [string]: boolean } = {}
+local collidersEnabled = true
+-- Buffers reaproveitados para mover todos os modelos numa chamada só (BulkMoveTo).
+local moveParts: { BasePart } = {}
+local moveFrames: { CFrame } = {}
+
+local function templatesFolder(): Instance?
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	return assets and assets:FindFirstChild("Monsters")
+end
+
+local function loadTracks(model: Model): { [string]: AnimationTrack }
+	local tracks: { [string]: AnimationTrack } = {}
+	local controller = model:FindFirstChildOfClass("AnimationController")
+	local animator = controller and controller:FindFirstChildOfClass("Animator")
+	local animations = model:FindFirstChild("Animations")
+	if not animator or not animations then
+		return tracks
+	end
+	for _, name: MonsterLocomotion.Locomotion in { "Idle", "Walk", "Attack" } :: { MonsterLocomotion.Locomotion } do
+		local animation = animations:FindFirstChild(name)
+		if animation and animation:IsA("Animation") then
+			local track = animator:LoadAnimation(animation)
+			track.Looped = name ~= "Attack"
+			tracks[name] = track
+		end
+	end
+	return tracks
+end
+
+-- Prepara um clone novo uma vez: só a Root ancorada (o resto vai junto pelas juntas), nada
+-- consultável (raycasts de mira/câmera atravessam) e só o Collider colide.
+local function createBody(templateName: string): Body?
+	local templates = templatesFolder()
+	local template = templates and templates:FindFirstChild(templateName)
+	if not template or not template:IsA("Model") then
+		if not warned[templateName] then
+			warned[templateName] = true
+			warn(`[MonsterRenderer] template ReplicatedStorage.Assets.Monsters.{templateName} não encontrado`)
+		end
+		return nil
+	end
+	local model = template:Clone()
+	local root = model:FindFirstChild("Root")
+	if not root or not root:IsA("BasePart") then
+		warn(`[MonsterRenderer] {template:GetFullName()} precisa de uma parte Root`)
+		model:Destroy()
+		return nil
+	end
+	local transparency: { [BasePart]: number } = {}
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.Anchored = part == root
+			part.CanQuery = false
+			part.CanTouch = false
+			part.CanCollide = part.Name == COLLIDER
+			part.Massless = true
+			transparency[part] = part.Transparency
+		end
+	end
+	model.PrimaryPart = root
+	local bar = model:FindFirstChild("HealthBar", true)
+	local fill = bar and bar:FindFirstChild("Fill", true)
+	local collider = model:FindFirstChild(COLLIDER)
+	return {
+		templateName = templateName,
+		model = model,
+		root = root,
+		tracks = loadTracks(model),
+		fill = if fill and fill:IsA("GuiObject") then fill else nil,
+		collider = if collider and collider:IsA("BasePart") then collider else nil,
+		transparency = transparency,
+	}
+end
+
+local function acquire(templateName: string): Body?
+	local pool = pools[templateName]
+	local body = pool and table.remove(pool)
+	return body or createBody(templateName)
+end
+
+local function release(body: Body)
+	for _, track in body.tracks do
+		track:Stop(0)
+	end
+	for part, value in body.transparency do
+		part.Transparency = value
+	end
+	body.model.Parent = nil
+	local pool = pools[body.templateName]
+	if not pool then
+		pool = {}
+		pools[body.templateName] = pool
+	end
+	table.insert(pool, body)
+end
+
+local function setHealth(monster: Monster, hp: number)
+	monster.entry.hp = hp
+	local fill = monster.body and monster.body.fill
+	if fill then
+		fill.Size = UDim2.new(math.clamp(hp, 0, 1), 0, fill.Size.Y.Scale, fill.Size.Y.Offset)
+	end
+end
+
+local function playTrack(monster: Monster, wanted: MonsterLocomotion.Locomotion)
+	local body = monster.body
+	if not body or wanted == monster.track then
+		return
+	end
+	local fade = settings.AnimationFade
+	local previous = monster.track and body.tracks[monster.track]
+	if previous then
+		previous:Stop(fade)
+	end
+	local nextTrack = body.tracks[wanted]
+	if nextTrack then
+		nextTrack:Play(fade)
+	end
+	monster.track = wanted
+end
+
+-- Colisor bloqueia só com o jogador fora do rolamento e o monstro vivo (corpo não prende).
+local function applyCollision(monster: Monster)
+	local collider = monster.body and monster.body.collider
+	if collider then
+		collider.CanCollide = collidersEnabled and not monster.dying
+	end
+end
+
+local function remove(monster: Monster)
+	monsters[monster.id] = nil
+	MonsterRegistry.remove(monster.id)
+	if monster.body then
+		release(monster.body)
+	end
+end
+
+local function add(info: Remotes.MonsterSpawnInfo)
+	local existing = monsters[info.id]
+	if existing then
+		remove(existing)
+	end
+	local def = Monsters[info.defId]
+	if not def then
+		warn(`[MonsterRenderer] monstro desconhecido: {info.defId}`)
+		return
+	end
+	local body = acquire(def.templateName)
+	local entry: MonsterRegistry.Entry = {
+		id = info.id,
+		defId = info.defId,
+		model = body and body.model,
+		position = info.position,
+		hp = info.hp,
+		alive = true,
+	}
+	local monster: Monster = {
+		id = info.id,
+		def = def,
+		body = body,
+		samples = {},
+		entry = entry,
+		anim = "Idle",
+		track = nil,
+		lastPosition = nil,
+		dying = false,
+	}
+	MonsterInterpolation.push(
+		monster.samples,
+		{ time = workspace:GetServerTimeNow(), position = info.position, yaw = info.yaw },
+		MonsterConfig.MAX_SAMPLES
+	)
+	monsters[info.id] = monster
+	MonsterRegistry.set(entry)
+	if body then
+		body.model:PivotTo(CFrame.new(info.position) * CFrame.Angles(0, info.yaw, 0))
+		body.model.Parent = folder
+	end
+	setHealth(monster, info.hp)
+	applyCollision(monster)
+	playTrack(monster, "Idle")
+end
+
+local function onSnapshot(buf: buffer)
+	local packet = MonsterSnapshot.decode(buf)
+	if not packet then
+		return
+	end
+	for _, item in packet.entries do
+		local monster = monsters[item.id]
+		if monster and not monster.dying then
+			local accepted = MonsterInterpolation.push(
+				monster.samples,
+				{ time = packet.time, position = item.position, yaw = item.yaw },
+				MonsterConfig.MAX_SAMPLES
+			)
+			if accepted then
+				if item.hp ~= monster.entry.hp then
+					setHealth(monster, item.hp)
+				end
+				monster.anim = item.anim
+			end
+		end
+	end
+end
+
+-- Morreu: some aos poucos e volta para o pool.
+local function onDied(payload: Remotes.MonsterDiedPayload)
+	local monster = monsters[payload.id]
+	if not monster or monster.dying then
+		return
+	end
+	monster.dying = true
+	monster.entry.alive = false
+	setHealth(monster, 0)
+	applyCollision(monster)
+	local body = monster.body
+	if not body then
+		remove(monster)
+		return
+	end
+	for _, track in body.tracks do
+		track:Stop(settings.AnimationFade)
+	end
+	local fade = TweenInfo.new(settings.CorpseTime)
+	for part in body.transparency do
+		TweenService:Create(part, fade, { Transparency = 1 }):Play()
+	end
+	task.delay(settings.CorpseTime, function()
+		if monsters[monster.id] == monster then
+			remove(monster)
+		end
+	end)
+end
+
+local function onDespawned(payload: Remotes.MonsterDespawnedPayload)
+	for _, id in payload.ids do
+		local monster = monsters[id]
+		-- Quem está tocando a morte termina o sumiço sozinho.
+		if monster and not monster.dying then
+			remove(monster)
+		end
+	end
+end
+
+local function render(dt: number)
+	local renderTime = workspace:GetServerTimeNow() - MonsterConfig.INTERPOLATION_DELAY
+	table.clear(moveParts)
+	table.clear(moveFrames)
+	for _, monster in monsters do
+		local position, yaw = MonsterInterpolation.sample(monster.samples, renderTime)
+		if position and yaw then
+			monster.entry.position = position
+			local body = monster.body
+			if body and not monster.dying then
+				table.insert(moveParts, body.root)
+				table.insert(moveFrames, CFrame.new(position) * CFrame.Angles(0, yaw, 0))
+				local last = monster.lastPosition
+				local flatSpeed = if last and dt > 0 then HitShapes.flat(position - last).Magnitude / dt else 0
+				local hasAttack = if body.tracks.Attack then true else false
+				local wanted: MonsterLocomotion.Locomotion = MonsterLocomotion.trackFor(monster.anim, hasAttack)
+				playTrack(monster, wanted)
+				local walk = body.tracks.Walk
+				if wanted == "Walk" and walk then
+					walk:AdjustSpeed(MonsterLocomotion.walkPlaybackSpeed(flatSpeed))
+				end
+			end
+			monster.lastPosition = position
+		end
+	end
+	if #moveParts > 0 then
+		workspace:BulkMoveTo(moveParts, moveFrames, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+end
+
+local function readSettings()
+	local templates = templatesFolder()
+	if templates then
+		settings = Attributes.read(templates, MonsterRenderer.SPEC)
+	end
+end
+
+-- O MovementController desliga durante o rolamento (+ collisionGrace) para o jogador sair
+-- de um cerco. Só afeta o personagem deste cliente: os colisores só existem aqui.
+function MonsterRenderer.setCollidersEnabled(enabled: boolean)
+	if enabled == collidersEnabled then
+		return
+	end
+	collidersEnabled = enabled
+	for _, monster in monsters do
+		applyCollision(monster)
+	end
+end
+
+function MonsterRenderer:init(ctx: Lifecycle.Context)
+	folder = Instance.new("Folder") -- pasta de organização (exceção da §16)
+	folder.Name = "ClientMonsters"
+	folder.Parent = workspace
+	ctx.net.onClient(Remotes.events.MonsterSpawned, function(payload: Remotes.MonsterSpawnedPayload)
+		for _, info in payload.monsters do
+			add(info)
+		end
+	end)
+	ctx.net.onClient(Remotes.events.MonsterDespawned, onDespawned)
+	ctx.net.onClient(Remotes.events.MonsterDied, onDied)
+	ctx.net.onClient(Remotes.events.MonsterSnapshot, onSnapshot)
+end
+
+function MonsterRenderer:start()
+	readSettings()
+	local templates = templatesFolder()
+	if templates then
+		templates.AttributeChanged:Connect(readSettings)
+	end
+	RunService.RenderStepped:Connect(render)
+end
+
+return MonsterRenderer

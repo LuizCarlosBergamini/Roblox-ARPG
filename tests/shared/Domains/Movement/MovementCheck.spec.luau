@@ -7,7 +7,8 @@ local DodgeRules = require(Movement.DodgeRules)
 
 -- Valores fixos do teste: independem do balanceamento em Data/.
 local CFG = { interval = 0.5, speedTolerance = 1.5, slack = 2, teleportGrace = 0.75 }
-local DODGE = { duration = 0.4, distance = 14, cooldown = 0.75, perfectWindow = 0.2, latencyGrace = 0.1 }
+local DODGE =
+	{ duration = 0.4, distance = 14, cooldown = 0.75, perfectWindow = 0.2, latencyGrace = 0.1, collisionGrace = 0.3 }
 local SPEED = 16
 
 return function(t: any)
