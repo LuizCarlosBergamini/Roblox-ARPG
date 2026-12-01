@@ -70,4 +70,15 @@ return function(t: any)
 	t.test("VFX replication radius comfortably covers the camera view", function()
 		expect.truthy(Constants.VFX_REPLICATION_RADIUS >= 150)
 	end)
+
+	-- Defesa e sustento em faixas válidas (decisões Q11/Q12 do plano dos dias 9–10).
+	t.test("defense and sustain constants are in valid ranges", function()
+		expect.truthy(Constants.ARMOR_K > 0)
+		expect.equal(Constants.RESISTANCE_CAP, 0.75)
+		expect.truthy(Constants.RESISTANCE_CAP <= Constants.MITIGATION_CAP)
+		expect.equal(Constants.LEECH_CAP_PER_SEC, 0.1)
+		expect.truthy(Constants.LEECH_WINDOW > 0)
+		expect.truthy(Constants.HEALTH_REGEN_INTERVAL > 0 and Constants.HEALTH_REGEN_INTERVAL <= 1)
+		expect.truthy(Constants.MOVE_SPEED_CAP >= 1)
+	end)
 end

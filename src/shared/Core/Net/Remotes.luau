@@ -167,6 +167,26 @@ export type RefundAllPayload = {}
 -- O servidor recusou um desbloqueio/devolução (motivo de UnlockRules).
 export type UnlockRejectedPayload = { reason: string }
 
+-- Ficha de atributos do jogador (Progression/StatAggregator.Sheet; mesmos campos, plana).
+-- Frações para mitigação/resistências/crítico/roubo; MoveSpeed e AttackSpeed são multiplicadores.
+export type CharacterStatsPayload = {
+	MaxHealth: number,
+	MaxEnergy: number,
+	EnergyRegen: number,
+	HealthRegen: number,
+	Armor: number,
+	PhysicalMitigation: number,
+	FireResistance: number,
+	IceResistance: number,
+	LightningResistance: number,
+	ShadowResistance: number,
+	MoveSpeed: number,
+	CritChance: number,
+	CritMultiplier: number,
+	LifeLeech: number,
+	AttackSpeed: number,
+}
+
 -- Eventos -------------------------------------------------------------------
 
 local defs: { [string]: RemoteDef } = {}
@@ -431,6 +451,12 @@ local events = {
 		direction = "ToClient",
 		reliable = true,
 	}) :: Event<CheckpointReachedPayload>,
+
+	-- Estado: ficha de atributos do jogador (ao entrar em combate e quando os Modifiers mudam).
+	CharacterStats = define("CharacterStats", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<CharacterStatsPayload>,
 }
 
 return table.freeze({

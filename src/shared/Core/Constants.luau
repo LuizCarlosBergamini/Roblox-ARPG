@@ -44,6 +44,22 @@ local Constants = table.freeze({
 	-- recarga mais que 10× maior.
 	MIN_ATTACK_SPEED_MULTIPLIER = 0.1,
 
+	-- Defesa (Combat/DefenseRules). Armadura reduz só dano Physical:
+	--   redução = armadura / (armadura + ARMOR_K)  → 200 de armadura = 50%.
+	ARMOR_K = 200,
+	-- Teto de cada resistência elemental (Fire/Ice/Lightning/Shadow). Negativas são permitidas.
+	RESISTANCE_CAP = 0.75,
+
+	-- Sustento (Combat/SustainRules). Roubo de vida cura no máximo esta fração da vida máxima
+	-- a cada janela de LEECH_WINDOW segundos (a janela começa na primeira cura).
+	LEECH_CAP_PER_SEC = 0.1,
+	LEECH_WINDOW = 1,
+	-- De quanto em quanto tempo (s) o servidor aplica a regeneração de vida dos jogadores.
+	HEALTH_REGEN_INTERVAL = 0.25,
+
+	-- Teto do multiplicador de velocidade de andar vindo do stat MoveSpeed (1.5 = +50%).
+	MOVE_SPEED_CAP = 1.5,
+
 	-- Eventos só visuais (dano, projéteis, avisos) vão só para jogadores a até esta distância
 	-- (studs) de onde aconteceram. Bem maior que o que a câmera isométrica mostra.
 	VFX_REPLICATION_RADIUS = 250,

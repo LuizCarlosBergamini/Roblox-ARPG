@@ -2,10 +2,14 @@
 -- Dono de quem luta (jogadores e monstros) e de todo dano (CLAUDE.md §9.1).
 -- Todo golpe passa por `dealHit`: DamageCalculator (fórmula única) → CombatRules → réplica.
 -- Golpes em jogadores passam antes por MovementService.resolveIncomingHit (esquiva perfeita).
+-- Defesas do alvo (Armor/resistências) vêm do stack dele via DefenseRules; regeneração e roubo
+-- de vida dos jogadores via SustainRules.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Trove = require(ReplicatedStorage.Packages.trove)
+local Constants = require(ReplicatedStorage.Shared.Core.Constants)
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
@@ -13,10 +17,13 @@ local Signal = require(ReplicatedStorage.Shared.Core.Signal)
 local Types = require(ReplicatedStorage.Shared.Core.Types)
 local CombatRules = require(ReplicatedStorage.Shared.Domains.Combat.CombatRules)
 local DamageCalculator = require(ReplicatedStorage.Shared.Domains.Combat.DamageCalculator)
+local DefenseRules = require(ReplicatedStorage.Shared.Domains.Combat.DefenseRules)
 local ModifierStack = require(ReplicatedStorage.Shared.Domains.Combat.ModifierStack)
+local SustainRules = require(ReplicatedStorage.Shared.Domains.Combat.SustainRules)
 local TeamIndex = require(ReplicatedStorage.Shared.Domains.Combat.TeamIndex)
 local Classes = require(ReplicatedStorage.Shared.Domains.Progression.Data.Classes)
 local ProgressionRules = require(ReplicatedStorage.Shared.Domains.Progression.ProgressionRules)
+local StatAggregator = require(ReplicatedStorage.Shared.Domains.Progression.StatAggregator)
 local XpRules = require(ReplicatedStorage.Shared.Domains.Progression.XpRules)
 
 -- O pacote do Wally não reexporta o tipo; derivamos do construtor.
@@ -81,6 +88,10 @@ local playerTroves: { [Player]: TroveObject } = {}
 -- Stack de cada jogador, independente do personagem: sobrevive a morte/renascer e já existe
 -- antes do primeiro personagem. Cada fonte (nível, item, passiva) entra por setPlayerModifiers.
 local playerStacks: { [Player]: ModifierStack.ModifierStack } = {}
+-- Janela do teto de roubo de vida de cada jogador (SustainRules.leech).
+local leechStates: { [Player]: SustainRules.LeechState } = {}
+-- Tempo acumulado desde a última regeneração de vida (aplicada a cada HEALTH_REGEN_INTERVAL).
+local regenElapsed = 0
 -- Vivos por time, com listas de hostis em cache (sem alocar por consulta).
 local roster = TeamIndex.new() :: TeamIndex.TeamIndex<Combatant>
 
@@ -221,6 +232,26 @@ function CombatService.rosterVersion(): number
 	return roster.version
 end
 
+-- Roubo de vida: o jogador que causou o dano cura na hora (golpes dos clones do Eco Fantasma
+-- usam o combatente do lançador, então também contam). Teto por janela em SustainRules.
+local function applyLeech(player: Player, attacker: Combatant, hit: HitSpec, damage: number)
+	if damage <= 0 or not attacker.alive or attacker.health >= attacker.maxHealth then
+		return
+	end
+	local stack = hit.stack or attacker.stack
+	local leechPct = stack:evaluate({ "LifeLeech" }, hit.tags, 0)
+	if leechPct <= 0 then
+		return
+	end
+	local state = leechStates[player] or SustainRules.newLeechState()
+	local heal, newState = SustainRules.leech(state, damage, leechPct, attacker.maxHealth, os.clock())
+	leechStates[player] = newState
+	if heal > 0 then
+		attacker.health = math.min(attacker.maxHealth, attacker.health + heal)
+		syncHealth(attacker)
+	end
+end
+
 -- Aplica um golpe. Devolve o dano causado (0 se esquivado/bloqueado).
 function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitSpec): number
 	if not target.alive or not CombatRules.canHit(attacker.team, target.team) then
@@ -236,12 +267,13 @@ function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitS
 		damageType = hit.damageType,
 		tags = hit.tags,
 		attackerStack = hit.stack or attacker.stack,
-		mitigation = target.mitigation,
+		mitigation = DefenseRules.mitigation(target.stack, hit.damageType, target.mitigation),
 	}, rng)
 
 	local attackerPlayer = attacker.player
 	if attackerPlayer then
 		XpRules.recordHit(target.contributors, attackerPlayer.UserId, os.clock())
+		applyLeech(attackerPlayer, attacker, hit, result.amount)
 	end
 
 	local newHealth, died = CombatRules.applyDamage(target.health, result.amount)
@@ -294,6 +326,44 @@ local function playerMaxHealth(player: Player): number
 	return CombatService.playerStack(player):evaluate({ "MaxHealth" }, {}, baseStatsOf(player).MaxHealth)
 end
 
+-- Ficha de atributos do jogador (mesmas regras do combate), para a UI.
+function CombatService.statSheet(player: Player): StatAggregator.Sheet
+	return StatAggregator.sheet(CombatService.playerStack(player), baseStatsOf(player))
+end
+
+local function sendStats(player: Player)
+	if player.Parent ~= Players then
+		return
+	end
+	net.fireClient(player, Remotes.events.CharacterStats, CombatService.statSheet(player))
+end
+
+-- Regenera a vida dos jogadores vivos (HealthRegen do stack, base da classe ou 0).
+local function regenPlayers(dt: number)
+	for player, combatant in byPlayer do
+		if not combatant.alive or combatant.health >= combatant.maxHealth then
+			continue
+		end
+		local base = baseStatsOf(player).HealthRegen or 0
+		local regenPerSec = combatant.stack:evaluate({ "HealthRegen" }, {}, base)
+		local newHealth = SustainRules.regen(combatant.health, combatant.maxHealth, regenPerSec, dt)
+		if newHealth ~= combatant.health then
+			combatant.health = newHealth
+			syncHealth(combatant)
+		end
+	end
+end
+
+local function onHeartbeat(dt: number)
+	regenElapsed += dt
+	if regenElapsed < Constants.HEALTH_REGEN_INTERVAL then
+		return
+	end
+	local elapsed = regenElapsed
+	regenElapsed = 0
+	regenPlayers(elapsed)
+end
+
 -- Troca os Modifiers de uma fonte do jogador (ex.: "level"). A vida máxima do personagem atual
 -- acompanha (o que cresceu entra também na vida atual) e quem escuta playerStatsChanged recalcula.
 function CombatService.setPlayerModifiers(player: Player, source: string, modifiers: { Types.Modifier })
@@ -311,6 +381,7 @@ function CombatService.setPlayerModifiers(player: Player, source: string, modifi
 		syncHealth(combatant)
 	end
 	CombatService.playerStatsChanged:fire(player)
+	sendStats(player)
 end
 
 local function onCharacterAdded(player: Player, character: Model)
@@ -331,6 +402,7 @@ local function onCharacterAdded(player: Player, character: Model)
 		player = player,
 	})
 	CombatService.playerRegistered:fire(combatant)
+	sendStats(player)
 	-- Morte fora do combate (queda, reset, vida zerada por outro sistema): deixa de ser alvo na
 	-- hora. Sem isso o corpo seguiria "vivo" até o personagem sumir, e sem renascer automático
 	-- (RespawnService) isso é para sempre: monstros mirariam o corpo e a luta do chefe voltaria.
@@ -381,6 +453,7 @@ local function onPlayerRemoving(player: Player)
 		playerTroves[player] = nil
 	end
 	playerStacks[player] = nil
+	leechStates[player] = nil
 end
 
 function CombatService:init(ctx: Lifecycle.Context)
@@ -395,6 +468,7 @@ function CombatService:start()
 	for _, player in Players:GetPlayers() do
 		onPlayerAdded(player)
 	end
+	RunService.Heartbeat:Connect(onHeartbeat)
 end
 
 return CombatService
