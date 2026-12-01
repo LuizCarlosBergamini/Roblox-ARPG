@@ -303,7 +303,7 @@ return function(t: any)
 			local c = character()
 			c.inventory[3] = item("a", "ShortBlade")
 			c.equipment.Helmet = item("b", "Bandana")
-			expect.equal(SaveSchema.sanitizeItems(c), 0)
+			expect.equal(SaveSchema.sanitizeItems(c, {}), 0)
 			expect.equal(c.inventory[3].uid, "a")
 			expect.equal(c.equipment.Helmet.uid, "b")
 			expect.equal(#c.inventory, Constants.INVENTORY_SIZE)
@@ -314,14 +314,14 @@ return function(t: any)
 			local c = character()
 			c.inventory = 5
 			c.equipment = "x"
-			SaveSchema.sanitizeItems(c)
+			SaveSchema.sanitizeItems(c, {})
 			expect.equal(#c.inventory, Constants.INVENTORY_SIZE)
 			expect.deepEqual(c.equipment, {})
 		end)
 
-		-- Base ou raridade desconhecidas: o item some. Affix desconhecido: só o affix some e o
-		-- item fica com os demais. Tudo conta como correção.
-		t.test("sanitizeItems drops unknown base/rarity items but only the unknown affix", function()
+		-- Base ou raridade que sumiram dos dados: o item FICA (inutilizável, nada é apagado).
+		-- Affix desconhecido: só o affix some. Só lixo (não é item) é descartado.
+		t.test("sanitizeItems keeps unknown base/rarity items and drops only the unknown affix", function()
 			local c = character()
 			local badBase = item("a", "ShortBlade")
 			badBase.baseId = "Gone"
@@ -334,10 +334,14 @@ return function(t: any)
 			c.inventory[3] = badRarity
 			c.inventory[4] = "lixo"
 			local keptAffixes = #badAffix.affixes - 1
-			expect.equal(SaveSchema.sanitizeItems(c), 4) -- base + raridade + lixo + 1 affix
-			expect.equal(c.inventory[1], false)
-			expect.equal(c.inventory[3], false)
-			expect.equal(c.inventory[4], false)
+			local equippedGone = item("d", "ShortBlade")
+			equippedGone.baseId = "Gone"
+			c.equipment.Weapon = equippedGone -- base desconhecida equipada: sai do slot, não do jogo
+			expect.equal(SaveSchema.sanitizeItems(c, {}), 3) -- lixo + 1 affix + base desconhecida equipada
+			expect.equal(c.equipment.Weapon, nil)
+			expect.equal(c.inventory[4].uid, "d")
+			expect.equal(c.inventory[1].baseId, "Gone")
+			expect.equal(c.inventory[3].rarity, "Mythic")
 			expect.equal(c.inventory[2].uid, "b")
 			expect.equal(#c.inventory[2].affixes, keptAffixes)
 			for _, roll in c.inventory[2].affixes do
@@ -355,7 +359,7 @@ return function(t: any)
 				{ id = weapon.affixes[2].id, tier = -3, roll = 0 / 0 },
 			}
 			c.inventory[1] = weapon
-			SaveSchema.sanitizeItems(c)
+			SaveSchema.sanitizeItems(c, {})
 			local cleaned = c.inventory[1]
 			expect.equal(cleaned.affixes[1].roll, 1)
 			expect.truthy(cleaned.affixes[1].tier < 99)
@@ -370,7 +374,7 @@ return function(t: any)
 			c.inventory[1] = item("same", "ShortBlade")
 			c.inventory[2] = item("same", "Bandana")
 			c.inventory[3] = item("other", "Bandana")
-			expect.equal(SaveSchema.sanitizeItems(c), 2)
+			expect.equal(SaveSchema.sanitizeItems(c, {}), 2)
 			expect.equal(c.equipment.Weapon.uid, "same")
 			expect.equal(c.inventory[1], false)
 			expect.equal(c.inventory[2], false)
@@ -382,22 +386,27 @@ return function(t: any)
 			local c = character()
 			c.inventory[1] = item("a", "Bandana")
 			c.equipment.Weapon = item("b", "Bandana") -- elmo no slot de arma
-			expect.equal(SaveSchema.sanitizeItems(c), 1)
+			expect.equal(SaveSchema.sanitizeItems(c, {}), 1)
 			expect.equal(c.equipment.Weapon, nil)
 			expect.equal(c.inventory[2].uid, "b")
 		end)
 
-		-- Slot errado com inventário cheio: o item se perde (nunca estoura o inventário).
-		t.test("sanitizeItems drops wrong-slot equipment when the inventory is full", function()
+		-- Slot errado com inventário cheio: o item vai para o baú (nada se perde, e o inventário
+		-- nunca estoura).
+		t.test("sanitizeItems sends wrong-slot equipment to the stash when the inventory is full", function()
 			local c = character()
 			for cell = 1, Constants.INVENTORY_SIZE do
 				c.inventory[cell] = item(`i{cell}`, "ShortBlade")
 			end
 			c.equipment.Weapon = item("b", "Bandana")
-			expect.equal(SaveSchema.sanitizeItems(c), 2) -- slot errado + sem espaço
+			local stash: { any } = {}
+			expect.equal(SaveSchema.sanitizeItems(c, stash), 2) -- slot errado + sem espaço
 			expect.equal(c.equipment.Weapon, nil)
 			expect.equal(#c.inventory, Constants.INVENTORY_SIZE)
-			expect.equal(SaveSchema.sanitizeItems(c), 0)
+			expect.equal(#stash, 1)
+			expect.equal(stash[1].uid, "b")
+			expect.equal(SaveSchema.sanitizeItems(c, stash), 0)
+			expect.equal(#stash, 1)
 		end)
 
 		-- Inventário maior que o atual: células a mais com item vão para a primeira livre;
@@ -406,7 +415,7 @@ return function(t: any)
 			local c = character()
 			c.inventory = { false, item("a", "ShortBlade") }
 			c.inventory[Constants.INVENTORY_SIZE + 5] = item("far", "Bandana")
-			SaveSchema.sanitizeItems(c)
+			SaveSchema.sanitizeItems(c, {})
 			expect.equal(#c.inventory, Constants.INVENTORY_SIZE)
 			expect.equal(c.inventory[2].uid, "a")
 			expect.equal(c.inventory[1].uid, "far")
@@ -417,7 +426,7 @@ return function(t: any)
 		t.test("sanitizeItems moves an item from an unknown slot to the inventory", function()
 			local c = character()
 			c.equipment.Amulet = item("a", "Bandana")
-			SaveSchema.sanitizeItems(c)
+			SaveSchema.sanitizeItems(c, {})
 			expect.equal(c.equipment.Amulet, nil)
 			expect.equal(c.inventory[1].uid, "a")
 		end)
@@ -434,7 +443,7 @@ return function(t: any)
 			bad.appearanceId = {}
 			c.inventory[1] = good
 			c.inventory[2] = bad
-			SaveSchema.sanitizeItems(c)
+			SaveSchema.sanitizeItems(c, {})
 			expect.equal(c.inventory[1].uniqueId, "u")
 			expect.equal(c.inventory[1].appearanceId, "ap")
 			expect.equal(c.inventory[1].legendaryPotential, 3)

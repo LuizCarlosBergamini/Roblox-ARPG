@@ -86,7 +86,7 @@ local function onPlayerAdded(player: Player)
 	local classDef = Classes.defs[character.classId] or Classes.defs[Classes.DEFAULT_CLASS]
 	local fixes = SaveSchema.ensureStartingKit(character, classDef)
 	fixes += SaveSchema.sanitize(character, Techniques, Supports)
-	fixes += SaveSchema.sanitizeItems(character)
+	fixes += SaveSchema.sanitizeItems(character, profile.Data.realms[Constants.DEFAULT_REALM].stash)
 	if fixes > 0 then
 		warn(`[PlayerDataService] {player.Name}: {fixes} correção(ões) no save`)
 	end

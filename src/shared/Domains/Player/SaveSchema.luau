@@ -41,7 +41,7 @@ export type RealmData = {
 	activeCharacterId: string?,
 	nextCharacterNumber: number,
 	characters: { [string]: CharacterData },
-	stash: { any },
+	stash: { ItemTypes.ItemInstance }, -- itens recuperados de um inventário cheio (sanitizeItems)
 	materials: { [string]: number }, -- nunca negociáveis (§3), separados dos itens
 }
 
@@ -364,17 +364,17 @@ local function cleanRoll(raw: any, defs: ItemTypes.ItemDefs): ItemTypes.AffixRol
 	}
 end
 
--- Item cru do save → cópia limpa, ou nil se não der para salvar (base, raridade ou affix
--- desconhecido; campos inválidos). Tier e roll são presos à faixa dos dados atuais.
--- Affix desconhecido NÃO descarta o item: só o affix some (o segundo valor conta quantos).
+-- Item cru do save → cópia limpa, ou nil se não der para salvar (campos inválidos: uid,
+-- baseId, rarity ou affixes com tipo errado). Tier e roll são presos à faixa dos dados atuais.
+-- Base ou raridade que sumiram dos dados NÃO descartam o item (renomear conteúdo não pode
+-- apagar o equipamento do jogador): ele fica guardado, inutilizável até o id voltar ou uma
+-- migração remapeá-lo (ItemFactory.slotOf devolve nil, então equipar dá UnknownBase).
+-- Affix desconhecido também não descarta o item: só o affix some (o segundo valor conta quantos).
 local function cleanItem(raw: any, defs: ItemTypes.ItemDefs): (ItemTypes.ItemInstance?, number)
 	if type(raw) ~= "table" or type(raw.uid) ~= "string" or raw.uid == "" then
 		return nil, 0
 	end
-	if type(raw.baseId) ~= "string" or not defs.bases[raw.baseId] then
-		return nil, 0
-	end
-	if type(raw.rarity) ~= "string" or not defs.rarities[raw.rarity] then
+	if type(raw.baseId) ~= "string" or type(raw.rarity) ~= "string" then
 		return nil, 0
 	end
 	if type(raw.affixes) ~= "table" then
@@ -416,14 +416,19 @@ local function cleanItem(raw: any, defs: ItemTypes.ItemDefs): (ItemTypes.ItemIns
 end
 
 -- Limpa inventário e equipamento contra os dados atuais:
---   • descarta item inválido (base ou raridade desconhecida) ou com uid repetido (o equipado
---     vence); affix desconhecido NÃO descarta o item, só o affix sai;
---   • tira do equipamento o que está no slot errado (vai para o inventário; se estiver cheio,
---     some);
+--   • descarta item malformado ou com uid repetido (o equipado vence). Base/raridade que sumiram
+--     dos dados NÃO descartam o item (fica inutilizável) e affix desconhecido só sai do item;
+--   • tira do equipamento o que está no slot errado (inclusive base desconhecida), indo para o
+--     inventário;
 --   • ajusta o inventário a `Constants.INVENTORY_SIZE` (item em célula além do tamanho vai para
 --     a primeira livre).
+-- Item que não cabe no inventário vai para `stash` (o baú do realm) em vez de se perder.
 -- Nunca falha. Devolve quantas correções fez.
-function SaveSchema.sanitizeItems(character: CharacterData, defs: ItemTypes.ItemDefs?): number
+function SaveSchema.sanitizeItems(
+	character: CharacterData,
+	stash: { ItemTypes.ItemInstance },
+	defs: ItemTypes.ItemDefs?
+): number
 	local d = defs or ItemFactory.DEFAULT_DEFS
 	local fixes = 0
 	local seen: { [string]: boolean } = {}
@@ -498,7 +503,8 @@ function SaveSchema.sanitizeItems(character: CharacterData, defs: ItemTypes.Item
 			if free then
 				inventory[free] = item
 			else
-				fixes += 1 -- sem espaço: o item se perde
+				fixes += 1
+				table.insert(stash, item) -- sem espaço: vai para o baú, nunca se perde
 			end
 		end
 	end
