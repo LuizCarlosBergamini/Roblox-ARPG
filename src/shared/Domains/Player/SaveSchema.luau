@@ -366,26 +366,29 @@ end
 
 -- Item cru do save → cópia limpa, ou nil se não der para salvar (base, raridade ou affix
 -- desconhecido; campos inválidos). Tier e roll são presos à faixa dos dados atuais.
-local function cleanItem(raw: any, defs: ItemTypes.ItemDefs): ItemTypes.ItemInstance?
+-- Affix desconhecido NÃO descarta o item: só o affix some (o segundo valor conta quantos).
+local function cleanItem(raw: any, defs: ItemTypes.ItemDefs): (ItemTypes.ItemInstance?, number)
 	if type(raw) ~= "table" or type(raw.uid) ~= "string" or raw.uid == "" then
-		return nil
+		return nil, 0
 	end
 	if type(raw.baseId) ~= "string" or not defs.bases[raw.baseId] then
-		return nil
+		return nil, 0
 	end
 	if type(raw.rarity) ~= "string" or not defs.rarities[raw.rarity] then
-		return nil
+		return nil, 0
 	end
 	if type(raw.affixes) ~= "table" then
-		return nil
+		return nil, 0
 	end
 	local affixes: { ItemTypes.AffixRoll } = {}
+	local removed = 0
 	for _, entry in raw.affixes do
 		local affix = cleanRoll(entry, defs)
-		if not affix then
-			return nil
+		if affix then
+			table.insert(affixes, affix)
+		else
+			removed += 1
 		end
-		table.insert(affixes, affix)
 	end
 	local item: ItemTypes.ItemInstance = {
 		uid = raw.uid,
@@ -409,14 +412,17 @@ local function cleanItem(raw: any, defs: ItemTypes.ItemDefs): ItemTypes.ItemInst
 	if raw.sealedAffix ~= nil then
 		item.sealedAffix = cleanRoll(raw.sealedAffix, defs)
 	end
-	return item
+	return item, removed
 end
 
--- Limpa inventário e equipamento contra os dados atuais: descarta item inválido ou com uid
--- repetido (o equipado vence), tira do equipamento o que está no slot errado (vai para o
--- inventário; se estiver cheio, some) e ajusta o inventário a `Constants.INVENTORY_SIZE`
--- (item em célula além do tamanho vai para a primeira livre). Nunca falha. Devolve quantas
--- correções fez.
+-- Limpa inventário e equipamento contra os dados atuais:
+--   • descarta item inválido (base ou raridade desconhecida) ou com uid repetido (o equipado
+--     vence); affix desconhecido NÃO descarta o item, só o affix sai;
+--   • tira do equipamento o que está no slot errado (vai para o inventário; se estiver cheio,
+--     some);
+--   • ajusta o inventário a `Constants.INVENTORY_SIZE` (item em célula além do tamanho vai para
+--     a primeira livre).
+-- Nunca falha. Devolve quantas correções fez.
 function SaveSchema.sanitizeItems(character: CharacterData, defs: ItemTypes.ItemDefs?): number
 	local d = defs or ItemFactory.DEFAULT_DEFS
 	local fixes = 0
@@ -432,10 +438,11 @@ function SaveSchema.sanitizeItems(character: CharacterData, defs: ItemTypes.Item
 	end
 	table.sort(slots) -- ordem estável: quem sobra de um inventário cheio não depende do hash
 	for _, slot in slots do
-		local item = cleanItem(rawEquipment[slot], d)
+		local item, removed = cleanItem(rawEquipment[slot], d)
 		if not item or seen[item.uid] then
 			fixes += 1
 		else
+			fixes += removed
 			seen[item.uid] = true
 			if ItemFactory.slotOf(item, d) == slot then
 				equipment[slot] = item
@@ -450,11 +457,12 @@ function SaveSchema.sanitizeItems(character: CharacterData, defs: ItemTypes.Item
 		if raw == false or raw == nil then
 			return nil
 		end
-		local item = cleanItem(raw, d)
+		local item, removed = cleanItem(raw, d)
 		if not item or seen[item.uid] then
 			fixes += 1
 			return nil
 		end
+		fixes += removed
 		seen[item.uid] = true
 		return item
 	end

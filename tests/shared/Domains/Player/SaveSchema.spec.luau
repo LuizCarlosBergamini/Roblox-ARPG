@@ -319,8 +319,9 @@ return function(t: any)
 			expect.deepEqual(c.equipment, {})
 		end)
 
-		-- Base, affix ou raridade desconhecidos: o item some e conta como correção.
-		t.test("sanitizeItems drops items with unknown base, affix or rarity", function()
+		-- Base ou raridade desconhecidas: o item some. Affix desconhecido: só o affix some e o
+		-- item fica com os demais. Tudo conta como correção.
+		t.test("sanitizeItems drops unknown base/rarity items but only the unknown affix", function()
 			local c = character()
 			local badBase = item("a", "ShortBlade")
 			badBase.baseId = "Gone"
@@ -332,9 +333,15 @@ return function(t: any)
 			c.inventory[2] = badAffix
 			c.inventory[3] = badRarity
 			c.inventory[4] = "lixo"
-			expect.equal(SaveSchema.sanitizeItems(c), 4)
-			for cell = 1, 4 do
-				expect.equal(c.inventory[cell], false)
+			local keptAffixes = #badAffix.affixes - 1
+			expect.equal(SaveSchema.sanitizeItems(c), 4) -- base + raridade + lixo + 1 affix
+			expect.equal(c.inventory[1], false)
+			expect.equal(c.inventory[3], false)
+			expect.equal(c.inventory[4], false)
+			expect.equal(c.inventory[2].uid, "b")
+			expect.equal(#c.inventory[2].affixes, keptAffixes)
+			for _, roll in c.inventory[2].affixes do
+				expect.truthy(roll.id ~= "Gone")
 			end
 		end)
 
