@@ -7,7 +7,11 @@
 --   1 — realms → personagens (classe, nível, XP, técnicas + barra, suportes possuídos).
 --   2 — desbloqueio por pontos: quem tinha tudo de graça (kit de teste dos dias 5–6) volta ao
 --       kit inicial; nível e XP ficam (os pontos são derivados do nível, UnlockRules).
+--   3 — itens: `inventory` vira lista densa de células (`false` = vazia) e `equipment` um item
+--       por slot (ItemInstance, CLAUDE.md §9.9).
 local Constants = require(script.Parent.Parent.Parent.Core.Constants)
+local ItemFactory = require(script.Parent.Parent.Items.ItemFactory)
+local ItemTypes = require(script.Parent.Parent.Items.ItemTypes)
 local SupportResolver = require(script.Parent.Parent.Techniques.SupportResolver)
 local SupportRules = require(script.Parent.Parent.Techniques.SupportRules)
 local TechniqueTypes = require(script.Parent.Parent.Techniques.TechniqueTypes)
@@ -26,9 +30,10 @@ export type CharacterData = {
 		bar: { BarSlot },
 	},
 	ownedSupports: { string },
-	-- Escopo futuro, já no schema 1 (vazios no MVP).
-	equipment: { [string]: any },
-	inventory: { any },
+	-- Itens (schema 3): lista densa de INVENTORY_SIZE células e um item por slot.
+	equipment: { [string]: ItemTypes.ItemInstance },
+	inventory: { ItemTypes.ItemInstance | false },
+	-- Escopo futuro, já no schema 1 (vazio no MVP).
 	passives: { [string]: any },
 }
 
@@ -56,8 +61,13 @@ export type ClassLike = {
 type TechniqueDefs = { [string]: TechniqueTypes.TechniqueDef }
 
 local SaveSchema = {
-	VERSION = 2,
+	VERSION = 3,
 }
+
+-- Tamanho do inventário QUANDO o schema 3 nasceu. Congelado de propósito (como os kits do v2):
+-- a migração descreve aquela transição; mudar `Constants.INVENTORY_SIZE` depois é trabalho do
+-- `sanitizeItems`, não da migração.
+local V3_INVENTORY_SIZE = 30
 
 -- Kit inicial de cada classe QUANDO o schema 2 nasceu. Fica congelado aqui de propósito: uma
 -- migração descreve aquela transição e não pode mudar se a classe mudar depois.
@@ -92,6 +102,24 @@ local function migrateCharacterToV2(character: any)
 	end
 end
 
+-- 2 → 3 em um personagem: inventário vira lista densa (`false` nas células vazias) e o
+-- equipamento vira tabela. Tolerante a save malformado (o sanitizeItems termina a limpeza).
+local function migrateCharacterToV3(character: any)
+	if type(character) ~= "table" then
+		return
+	end
+	local inventory = if type(character.inventory) == "table" then character.inventory else {}
+	for cell = 1, V3_INVENTORY_SIZE do
+		if inventory[cell] == nil then
+			inventory[cell] = false
+		end
+	end
+	character.inventory = inventory
+	if type(character.equipment) ~= "table" then
+		character.equipment = {}
+	end
+end
+
 -- Migrações: [n] leva um save da versão n-1 para n. Sempre puras e testadas.
 local MIGRATIONS: { [number]: (data: any) -> () } = {
 	-- 0 → 1: save vazio/sem versão (antes do schema) ganha a estrutura do schema 1.
@@ -105,6 +133,16 @@ local MIGRATIONS: { [number]: (data: any) -> () } = {
 			if type(realm) == "table" and type(realm.characters) == "table" then
 				for _, character in realm.characters do
 					migrateCharacterToV2(character)
+				end
+			end
+		end
+	end,
+	-- 2 → 3: inventário e equipamento de itens.
+	[3] = function(data: any)
+		for _, realm in data.realms do
+			if type(realm) == "table" and type(realm.characters) == "table" then
+				for _, character in realm.characters do
+					migrateCharacterToV3(character)
 				end
 			end
 		end
@@ -136,6 +174,15 @@ function SaveSchema.migrate(data: any): boolean
 	return changed
 end
 
+-- Inventário vazio do tamanho atual (`false` em todas as células).
+function SaveSchema.emptyInventory(): { ItemTypes.ItemInstance | false }
+	local inventory: { ItemTypes.ItemInstance | false } = {}
+	for cell = 1, Constants.INVENTORY_SIZE do
+		inventory[cell] = false
+	end
+	return inventory
+end
+
 function SaveSchema.newCharacter(id: string, classDef: ClassLike): CharacterData
 	local bar: { BarSlot } = {}
 	for slot = 1, TechniqueTypes.BAR_SIZE do
@@ -155,7 +202,7 @@ function SaveSchema.newCharacter(id: string, classDef: ClassLike): CharacterData
 		},
 		ownedSupports = table.clone(classDef.startingSupports),
 		equipment = {},
-		inventory = {},
+		inventory = SaveSchema.emptyInventory(),
 		passives = {},
 	}
 end
@@ -295,6 +342,161 @@ end
 function SaveSchema.writeOwned(character: CharacterData, ownedTechniques: { string }, ownedSupports: { string })
 	character.techniques.owned = table.clone(ownedTechniques)
 	character.ownedSupports = table.clone(ownedSupports)
+end
+
+local function finite(value: any, fallback: number): number
+	local number = tonumber(value)
+	if number == nil or number ~= number or number == math.huge or number == -math.huge then
+		return fallback
+	end
+	return number
+end
+
+local function cleanRoll(raw: any, defs: ItemTypes.ItemDefs): ItemTypes.AffixRoll?
+	local def = if type(raw) == "table" and type(raw.id) == "string" then defs.affixes[raw.id] else nil
+	if not def then
+		return nil
+	end
+	return {
+		id = raw.id,
+		tier = math.clamp(math.floor(finite(raw.tier, 1)), 1, #def.tiers),
+		roll = math.clamp(finite(raw.roll, 0), 0, 1),
+	}
+end
+
+-- Item cru do save → cópia limpa, ou nil se não der para salvar (base, raridade ou affix
+-- desconhecido; campos inválidos). Tier e roll são presos à faixa dos dados atuais.
+local function cleanItem(raw: any, defs: ItemTypes.ItemDefs): ItemTypes.ItemInstance?
+	if type(raw) ~= "table" or type(raw.uid) ~= "string" or raw.uid == "" then
+		return nil
+	end
+	if type(raw.baseId) ~= "string" or not defs.bases[raw.baseId] then
+		return nil
+	end
+	if type(raw.rarity) ~= "string" or not defs.rarities[raw.rarity] then
+		return nil
+	end
+	if type(raw.affixes) ~= "table" then
+		return nil
+	end
+	local affixes: { ItemTypes.AffixRoll } = {}
+	for _, entry in raw.affixes do
+		local affix = cleanRoll(entry, defs)
+		if not affix then
+			return nil
+		end
+		table.insert(affixes, affix)
+	end
+	local item: ItemTypes.ItemInstance = {
+		uid = raw.uid,
+		baseId = raw.baseId,
+		rarity = raw.rarity,
+		itemLevel = math.max(1, math.floor(finite(raw.itemLevel, 1))),
+		affixes = affixes,
+		forgePotential = math.clamp(math.floor(finite(raw.forgePotential, 0)), 0, Constants.FORGE_POTENTIAL_MAX),
+		seed = math.floor(finite(raw.seed, 0)),
+	}
+	-- Escopo futuro (§3): só passa o que tiver o tipo certo.
+	if type(raw.uniqueId) == "string" then
+		item.uniqueId = raw.uniqueId
+	end
+	if type(raw.appearanceId) == "string" then
+		item.appearanceId = raw.appearanceId
+	end
+	if type(raw.legendaryPotential) == "number" then
+		item.legendaryPotential = raw.legendaryPotential
+	end
+	if raw.sealedAffix ~= nil then
+		item.sealedAffix = cleanRoll(raw.sealedAffix, defs)
+	end
+	return item
+end
+
+-- Limpa inventário e equipamento contra os dados atuais: descarta item inválido ou com uid
+-- repetido (o equipado vence), tira do equipamento o que está no slot errado (vai para o
+-- inventário; se estiver cheio, some) e ajusta o inventário a `Constants.INVENTORY_SIZE`
+-- (item em célula além do tamanho vai para a primeira livre). Nunca falha. Devolve quantas
+-- correções fez.
+function SaveSchema.sanitizeItems(character: CharacterData, defs: ItemTypes.ItemDefs?): number
+	local d = defs or ItemFactory.DEFAULT_DEFS
+	local fixes = 0
+	local seen: { [string]: boolean } = {}
+	local rawEquipment: any = if type(character.equipment) == "table" then character.equipment else {}
+	local rawInventory: any = if type(character.inventory) == "table" then character.inventory else {}
+
+	local equipment: { [string]: ItemTypes.ItemInstance } = {}
+	local displaced: { ItemTypes.ItemInstance } = {}
+	local slots: { string } = {}
+	for slot in rawEquipment do
+		table.insert(slots, tostring(slot))
+	end
+	table.sort(slots) -- ordem estável: quem sobra de um inventário cheio não depende do hash
+	for _, slot in slots do
+		local item = cleanItem(rawEquipment[slot], d)
+		if not item or seen[item.uid] then
+			fixes += 1
+		else
+			seen[item.uid] = true
+			if ItemFactory.slotOf(item, d) == slot then
+				equipment[slot] = item
+			else
+				fixes += 1
+				table.insert(displaced, item)
+			end
+		end
+	end
+
+	local function take(raw: any): ItemTypes.ItemInstance?
+		if raw == false or raw == nil then
+			return nil
+		end
+		local item = cleanItem(raw, d)
+		if not item or seen[item.uid] then
+			fixes += 1
+			return nil
+		end
+		seen[item.uid] = true
+		return item
+	end
+	local size = Constants.INVENTORY_SIZE
+	local inventory: { ItemTypes.ItemInstance | false } = {}
+	for cell = 1, size do
+		inventory[cell] = take(rawInventory[cell]) or false
+	end
+	local extraCells: { number } = {}
+	for key in rawInventory do
+		if type(key) == "number" and key > size then
+			table.insert(extraCells, key)
+		end
+	end
+	table.sort(extraCells)
+	local overflow: { ItemTypes.ItemInstance } = {}
+	for _, key in extraCells do
+		local item = take(rawInventory[key])
+		if item then
+			fixes += 1
+			table.insert(overflow, item)
+		end
+	end
+	for _, list in { displaced, overflow } do
+		for _, item in list do
+			local free: number? = nil
+			for cell = 1, size do
+				if not inventory[cell] then
+					free = cell
+					break
+				end
+			end
+			if free then
+				inventory[free] = item
+			else
+				fixes += 1 -- sem espaço: o item se perde
+			end
+		end
+	end
+	character.equipment = equipment
+	character.inventory = inventory
+	return fixes
 end
 
 -- Corrige um personagem vindo do save contra os dados atuais (técnica/suporte removido de

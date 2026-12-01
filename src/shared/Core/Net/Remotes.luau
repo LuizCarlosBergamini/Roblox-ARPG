@@ -8,6 +8,8 @@
 --   • `Remotes.events.<Nome>` é o handle tipado que se passa ao Net. Assim o checador de tipos
 --     garante que o payload enviado/recebido é o do evento (campo errado = erro de tipo).
 
+local ItemTypes = require(script.Parent.Parent.Parent.Domains.Items.ItemTypes)
+
 export type Direction = "ToServer" | "ToClient"
 
 export type FieldType = "number" | "integer" | "string" | "boolean" | "Vector3"
@@ -192,6 +194,19 @@ export type CharacterStatsPayload = {
 	LifeLeech: number,
 	AttackSpeed: number,
 }
+
+-- Inventário (Items): snapshot completo, só do dono. Células vazias são `false`.
+export type InventoryPayload = {
+	inventory: { ItemTypes.ItemInstance | false },
+	equipment: { [string]: ItemTypes.ItemInstance },
+}
+export type EquipItemPayload = { uid: string }
+-- `cell` 0 = primeira célula livre.
+export type UnequipItemPayload = { slot: string, cell: number }
+export type MoveItemPayload = { uid: string, cell: number }
+export type DropItemPayload = { uid: string }
+-- Motivo da recusa: código de InventoryRules (string `inventory.error.<code>`) ou do serviço.
+export type InventoryRejectedPayload = { code: string }
 
 -- Eventos -------------------------------------------------------------------
 
@@ -474,6 +489,60 @@ local events = {
 		direction = "ToClient",
 		reliable = true,
 	}) :: Event<CheckpointReachedPayload>,
+
+	-- Estado: inventário e equipamento do jogador (no join e a cada mudança).
+	Inventory = define("Inventory", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<InventoryPayload>,
+
+	-- Intenção: equipar um item do inventário (o slot vem da base; nível checado no servidor).
+	EquipItem = define("EquipItem", {
+		direction = "ToServer",
+		reliable = true,
+		schema = {
+			uid = { type = "string", maxLen = 64 },
+		},
+		rateLimit = { count = 10, window = 1 },
+	}) :: Event<EquipItemPayload>,
+
+	-- Intenção: tirar o item de um slot de equipamento.
+	UnequipItem = define("UnequipItem", {
+		direction = "ToServer",
+		reliable = true,
+		schema = {
+			slot = { type = "string", maxLen = 32 },
+			cell = { type = "integer", min = 0, max = 200 },
+		},
+		rateLimit = { count = 10, window = 1 },
+	}) :: Event<UnequipItemPayload>,
+
+	-- Intenção: mover um item para outra célula (troca se ocupada).
+	MoveItem = define("MoveItem", {
+		direction = "ToServer",
+		reliable = true,
+		schema = {
+			uid = { type = "string", maxLen = 64 },
+			cell = { type = "integer", min = 1, max = 200 },
+		},
+		rateLimit = { count = 20, window = 1 },
+	}) :: Event<MoveItemPayload>,
+
+	-- Intenção: jogar um item no chão.
+	DropItem = define("DropItem", {
+		direction = "ToServer",
+		reliable = true,
+		schema = {
+			uid = { type = "string", maxLen = 64 },
+		},
+		rateLimit = { count = 5, window = 1 },
+	}) :: Event<DropItemPayload>,
+
+	-- O servidor recusou uma operação de inventário.
+	InventoryRejected = define("InventoryRejected", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<InventoryRejectedPayload>,
 
 	-- Estado: ficha de atributos do jogador (ao entrar em combate e quando os Modifiers mudam).
 	CharacterStats = define("CharacterStats", {

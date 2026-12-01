@@ -283,4 +283,27 @@ return function(t: any)
 			expect.equal(ItemFactory.slotOf(gone, DEFS), nil)
 		end)
 	end)
+
+	t.describe("equipmentModifiers", function()
+		-- Junta os modifiers de todos os itens equipados, todos com a mesma fonte.
+		t.test("merges every equipped item under one source", function()
+			local equipment = {
+				Weapon = make("Normal", 1, 1, nil, "Low"),
+				Helmet = make("Normal", 5, 2, nil, "High"),
+			}
+			local mods = ItemFactory.equipmentModifiers(equipment, "equipment", DEFS)
+			expect.equal(#mods, 2)
+			local total = 0
+			for _, modifier in mods do
+				expect.equal(modifier.source, "equipment")
+				total += modifier.value
+			end
+			expect.equal(total, 16) -- 7 (Low) + 9 (High)
+		end)
+
+		-- Sem equipamento: lista vazia (limpa a fonte no stack).
+		t.test("is empty without equipment", function()
+			expect.equal(#ItemFactory.equipmentModifiers({}, "equipment", DEFS), 0)
+		end)
+	end)
 end

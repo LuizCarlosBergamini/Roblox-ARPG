@@ -31,6 +31,7 @@ Lifecycle.run({
 	Domains.Techniques.TechniqueService,
 	Domains.World.MonsterService,
 	Domains.Progression.ProgressionService,
+	Domains.Items.InventoryService,
 	Domains.World.AreaService,
 	Domains.World.RespawnService,
 	Domains.World.MonsterStressTest,

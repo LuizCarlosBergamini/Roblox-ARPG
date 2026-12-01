@@ -150,6 +150,7 @@ local strings: { [string]: string } = {
 	["inventory.error.WrongSlot"] = "Este item não vai neste espaço.",
 	["inventory.error.LevelTooLow"] = "Nível insuficiente para equipar.",
 	["inventory.error.EmptySlot"] = "Não há nada equipado aqui.",
+	["inventory.error.DropUnavailable"] = "Não dá para jogar itens fora agora.",
 }
 
 return table.freeze(strings)

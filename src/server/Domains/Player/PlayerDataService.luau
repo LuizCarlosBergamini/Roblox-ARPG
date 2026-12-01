@@ -14,6 +14,7 @@ local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
 local SaveSchema = require(ReplicatedStorage.Shared.Domains.Player.SaveSchema)
 local Classes = require(ReplicatedStorage.Shared.Domains.Progression.Data.Classes)
+local ItemTypes = require(ReplicatedStorage.Shared.Domains.Items.ItemTypes)
 local Supports = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Supports)
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
@@ -85,6 +86,7 @@ local function onPlayerAdded(player: Player)
 	local classDef = Classes.defs[character.classId] or Classes.defs[Classes.DEFAULT_CLASS]
 	local fixes = SaveSchema.ensureStartingKit(character, classDef)
 	fixes += SaveSchema.sanitize(character, Techniques, Supports)
+	fixes += SaveSchema.sanitizeItems(character)
 	if fixes > 0 then
 		warn(`[PlayerDataService] {player.Name}: {fixes} correção(ões) no save`)
 	end
@@ -130,6 +132,20 @@ function PlayerDataService.setProgress(player: Player, level: number, xp: number
 	if character then
 		character.level = level
 		character.xp = xp
+	end
+end
+
+-- API pública: grava inventário e equipamento do personagem ativo (cópias rasas das listas;
+-- os itens são imutáveis).
+function PlayerDataService.setItems(
+	player: Player,
+	inventory: { ItemTypes.ItemInstance | false },
+	equipment: { [string]: ItemTypes.ItemInstance }
+)
+	local character = PlayerDataService.getCharacter(player)
+	if character then
+		character.inventory = table.clone(inventory)
+		character.equipment = table.clone(equipment)
 	end
 end
 

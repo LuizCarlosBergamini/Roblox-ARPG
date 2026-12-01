@@ -1,6 +1,8 @@
 --!strict
 -- Save: modelo, migração 0→1, personagem ativo por realm e limpeza contra os dados atuais.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Constants = require(ReplicatedStorage.Shared.Core.Constants)
+local ItemFactory = require(ReplicatedStorage.Shared.Domains.Items.ItemFactory)
 local SaveSchema = require(ReplicatedStorage.Shared.Domains.Player.SaveSchema)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
 
@@ -18,6 +20,10 @@ local CLASS = {
 	startingSupports = { "Multi", "Wide" },
 	supportSlotsPerTechnique = 2,
 }
+
+local function item(uid: string, baseId: string): any
+	return ItemFactory.create({ uid = uid, baseId = baseId, rarity = "Rare", itemLevel = 20, seed = 7 })
+end
 
 return function(t: any)
 	local expect = t.expect
@@ -237,5 +243,196 @@ return function(t: any)
 			SaveSchema.sanitize(character, TECHNIQUES, SUPPORTS)
 			expect.equal(character.xp, 0)
 		end
+	end)
+
+	t.describe("items (schema 3)", function()
+		local function character(): any
+			local c: any = SaveSchema.newCharacter("c1", CLASS)
+			return c
+		end
+
+		-- Personagem novo nasce com inventário denso do tamanho atual e equipamento vazio.
+		t.test("a new character has a dense empty inventory", function()
+			local c = character()
+			expect.equal(#c.inventory, Constants.INVENTORY_SIZE)
+			for cell = 1, Constants.INVENTORY_SIZE do
+				expect.equal(c.inventory[cell], false)
+			end
+			expect.deepEqual(c.equipment, {})
+		end)
+
+		-- v2 -> v3: inventário vazio vira 30 células `false`; o que já havia nas células fica.
+		t.test("v2 to v3 pads the inventory and keeps existing items", function()
+			local kept = item("a", "ShortBlade")
+			local data: any = {
+				dataVersion = 2,
+				transmog = {},
+				realms = {
+					permanent = {
+						characters = { c1 = { classId = "Fighter", inventory = { kept }, equipment = {} } },
+					},
+				},
+			}
+			expect.truthy(SaveSchema.migrate(data))
+			expect.equal(data.dataVersion, 3)
+			local inventory = data.realms.permanent.characters.c1.inventory
+			expect.equal(#inventory, 30)
+			expect.equal(inventory[1].uid, "a")
+			expect.equal(inventory[2], false)
+			expect.equal(inventory[30], false)
+		end)
+
+		-- v2 -> v3 tolera save malformado (inventário/equipamento que não são tabelas).
+		t.test("v2 to v3 tolerates malformed characters", function()
+			local data: any = {
+				dataVersion = 2,
+				transmog = {},
+				realms = {
+					a = "lixo",
+					b = { characters = { c1 = { inventory = 5, equipment = "x" }, c2 = 7 } },
+				},
+			}
+			expect.truthy(SaveSchema.migrate(data))
+			local c1 = data.realms.b.characters.c1
+			expect.equal(#c1.inventory, 30)
+			expect.deepEqual(c1.equipment, {})
+		end)
+
+		-- Save limpo não muda; item válido sai idêntico.
+		t.test("sanitizeItems leaves a clean save alone", function()
+			local c = character()
+			c.inventory[3] = item("a", "ShortBlade")
+			c.equipment.Helmet = item("b", "Bandana")
+			expect.equal(SaveSchema.sanitizeItems(c), 0)
+			expect.equal(c.inventory[3].uid, "a")
+			expect.equal(c.equipment.Helmet.uid, "b")
+			expect.equal(#c.inventory, Constants.INVENTORY_SIZE)
+		end)
+
+		-- Inventário/equipamento que não são tabelas viram vazios.
+		t.test("sanitizeItems recovers from non-table fields", function()
+			local c = character()
+			c.inventory = 5
+			c.equipment = "x"
+			SaveSchema.sanitizeItems(c)
+			expect.equal(#c.inventory, Constants.INVENTORY_SIZE)
+			expect.deepEqual(c.equipment, {})
+		end)
+
+		-- Base, affix ou raridade desconhecidos: o item some e conta como correção.
+		t.test("sanitizeItems drops items with unknown base, affix or rarity", function()
+			local c = character()
+			local badBase = item("a", "ShortBlade")
+			badBase.baseId = "Gone"
+			local badAffix = item("b", "ShortBlade")
+			badAffix.affixes[1] = { id = "Gone", tier = 1, roll = 0.5 }
+			local badRarity = item("c", "ShortBlade")
+			badRarity.rarity = "Mythic"
+			c.inventory[1] = badBase
+			c.inventory[2] = badAffix
+			c.inventory[3] = badRarity
+			c.inventory[4] = "lixo"
+			expect.equal(SaveSchema.sanitizeItems(c), 4)
+			for cell = 1, 4 do
+				expect.equal(c.inventory[cell], false)
+			end
+		end)
+
+		-- Tier e roll fora da faixa são presos; NaN vira o valor de reserva.
+		t.test("sanitizeItems clamps tier and roll", function()
+			local c = character()
+			local weapon = item("a", "ShortBlade")
+			expect.truthy(#weapon.affixes >= 2)
+			weapon.affixes = {
+				{ id = weapon.affixes[1].id, tier = 99, roll = 5 },
+				{ id = weapon.affixes[2].id, tier = -3, roll = 0 / 0 },
+			}
+			c.inventory[1] = weapon
+			SaveSchema.sanitizeItems(c)
+			local cleaned = c.inventory[1]
+			expect.equal(cleaned.affixes[1].roll, 1)
+			expect.truthy(cleaned.affixes[1].tier < 99)
+			expect.equal(cleaned.affixes[2].tier, 1)
+			expect.equal(cleaned.affixes[2].roll, 0)
+		end)
+
+		-- uid repetido: o equipado vence, as cópias somem.
+		t.test("sanitizeItems removes duplicate uids", function()
+			local c = character()
+			c.equipment.Weapon = item("same", "ShortBlade")
+			c.inventory[1] = item("same", "ShortBlade")
+			c.inventory[2] = item("same", "Bandana")
+			c.inventory[3] = item("other", "Bandana")
+			expect.equal(SaveSchema.sanitizeItems(c), 2)
+			expect.equal(c.equipment.Weapon.uid, "same")
+			expect.equal(c.inventory[1], false)
+			expect.equal(c.inventory[2], false)
+			expect.equal(c.inventory[3].uid, "other")
+		end)
+
+		-- Equipado no slot errado vai para o inventário (primeira célula livre).
+		t.test("sanitizeItems moves wrong-slot equipment to the inventory", function()
+			local c = character()
+			c.inventory[1] = item("a", "Bandana")
+			c.equipment.Weapon = item("b", "Bandana") -- elmo no slot de arma
+			expect.equal(SaveSchema.sanitizeItems(c), 1)
+			expect.equal(c.equipment.Weapon, nil)
+			expect.equal(c.inventory[2].uid, "b")
+		end)
+
+		-- Slot errado com inventário cheio: o item se perde (nunca estoura o inventário).
+		t.test("sanitizeItems drops wrong-slot equipment when the inventory is full", function()
+			local c = character()
+			for cell = 1, Constants.INVENTORY_SIZE do
+				c.inventory[cell] = item(`i{cell}`, "ShortBlade")
+			end
+			c.equipment.Weapon = item("b", "Bandana")
+			expect.equal(SaveSchema.sanitizeItems(c), 2) -- slot errado + sem espaço
+			expect.equal(c.equipment.Weapon, nil)
+			expect.equal(#c.inventory, Constants.INVENTORY_SIZE)
+			expect.equal(SaveSchema.sanitizeItems(c), 0)
+		end)
+
+		-- Inventário maior que o atual: células a mais com item vão para a primeira livre;
+		-- inventário menor é completado com `false`.
+		t.test("sanitizeItems adjusts the inventory to the current size", function()
+			local c = character()
+			c.inventory = { false, item("a", "ShortBlade") }
+			c.inventory[Constants.INVENTORY_SIZE + 5] = item("far", "Bandana")
+			SaveSchema.sanitizeItems(c)
+			expect.equal(#c.inventory, Constants.INVENTORY_SIZE)
+			expect.equal(c.inventory[2].uid, "a")
+			expect.equal(c.inventory[1].uid, "far")
+			expect.equal(c.inventory[Constants.INVENTORY_SIZE], false)
+		end)
+
+		-- Slot de equipamento desconhecido (slot removido dos dados): o item volta ao inventário.
+		t.test("sanitizeItems moves an item from an unknown slot to the inventory", function()
+			local c = character()
+			c.equipment.Amulet = item("a", "Bandana")
+			SaveSchema.sanitizeItems(c)
+			expect.equal(c.equipment.Amulet, nil)
+			expect.equal(c.inventory[1].uid, "a")
+		end)
+
+		-- Os campos opcionais do futuro (§3) sobrevivem; com tipo errado são descartados.
+		t.test("sanitizeItems keeps valid optional fields and drops invalid ones", function()
+			local c = character()
+			local good = item("a", "ShortBlade")
+			good.uniqueId = "u"
+			good.appearanceId = "ap"
+			good.legendaryPotential = 3
+			local bad = item("b", "ShortBlade")
+			bad.uniqueId = 5
+			bad.appearanceId = {}
+			c.inventory[1] = good
+			c.inventory[2] = bad
+			SaveSchema.sanitizeItems(c)
+			expect.equal(c.inventory[1].uniqueId, "u")
+			expect.equal(c.inventory[1].appearanceId, "ap")
+			expect.equal(c.inventory[1].legendaryPotential, 3)
+			expect.equal(c.inventory[2].uniqueId, nil)
+			expect.equal(c.inventory[2].appearanceId, nil)
+		end)
 	end)
 end
