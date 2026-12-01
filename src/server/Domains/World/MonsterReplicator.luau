@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local MonsterConfig = require(ReplicatedStorage.Shared.Domains.World.Data.MonsterConfig)
+local MonsterScheduler = require(ReplicatedStorage.Shared.Domains.World.MonsterScheduler)
 local MonsterSnapshot = require(ReplicatedStorage.Shared.Domains.World.MonsterSnapshot)
 local SpatialHash = require(ReplicatedStorage.Shared.Domains.World.SpatialHash)
 local MonsterRecord = require(script.Parent.MonsterRecord)
@@ -33,6 +34,7 @@ local function entryOf(record: MonsterRecord.MonsterRecord): MonsterSnapshot.Ent
 		yaw = record.yaw,
 		anim = record.anim,
 		hp = if combatant.maxHealth > 0 then combatant.health / combatant.maxHealth else 0,
+		time = record.sampledAt,
 	}
 end
 
@@ -46,6 +48,7 @@ local function spawnInfo(record: MonsterRecord.MonsterRecord, entry: MonsterSnap
 		position = entry.position,
 		yaw = entry.yaw,
 		hp = entry.hp,
+		time = entry.time or workspace:GetServerTimeNow(),
 	}
 end
 
@@ -135,11 +138,11 @@ function MonsterReplicator.step(
 	records: { [number]: MonsterRecord.MonsterRecord },
 	hash: SpatialHash.SpatialHash<number>
 )
-	accumulator += dt
-	if accumulator < MonsterConfig.SNAPSHOT_INTERVAL then
+	local fire
+	fire, accumulator = MonsterScheduler.tick(accumulator, dt, MonsterConfig.SNAPSHOT_INTERVAL)
+	if not fire then
 		return
 	end
-	accumulator = 0
 	local serverTime = workspace:GetServerTimeNow()
 	for _, player in Players:GetPlayers() do
 		-- Sem personagem (renascendo): mantém o que o cliente já conhece até voltar.

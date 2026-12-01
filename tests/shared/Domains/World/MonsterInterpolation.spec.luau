@@ -32,6 +32,39 @@ return function(t: any)
 			expect.equal(samples[1].time, 3)
 			expect.equal(samples[3].time, 5)
 		end)
+
+		-- Silêncio longo (monstro parado não é reenviado) seguido de posição nova: segura a posição
+		-- antiga até `holdGap/2` antes do passo, em vez de deslizar por todo o silêncio.
+		t.test("inserts a hold sample after a long silence with movement", function()
+			local samples = {}
+			MonsterInterpolation.push(samples, sample(1, 0), 8, 0.25)
+			expect.truthy(MonsterInterpolation.push(samples, sample(2, 1), 8, 0.25))
+			expect.equal(#samples, 3)
+			expect.equal(samples[2].time, 2 - 0.125)
+			expect.equal(samples[2].position.X, 0)
+			expect.equal(samples[3].position.X, 1)
+			-- Desenhado no meio do silêncio: ainda parado.
+			local position = MonsterInterpolation.sample(samples, 1.5)
+			expect.equal((position :: Vector3).X, 0)
+		end)
+
+		-- Buraco normal, posição igual ou sem holdGap: nada extra.
+		t.test("no hold sample for a normal gap, no movement or no holdGap", function()
+			local normal = {}
+			MonsterInterpolation.push(normal, sample(1, 0), 8, 0.25)
+			MonsterInterpolation.push(normal, sample(1.1, 1), 8, 0.25)
+			expect.equal(#normal, 2)
+
+			local still = {}
+			MonsterInterpolation.push(still, sample(1, 0), 8, 0.25)
+			MonsterInterpolation.push(still, sample(3, 0), 8, 0.25)
+			expect.equal(#still, 2)
+
+			local legacy = {}
+			MonsterInterpolation.push(legacy, sample(1, 0), 8)
+			MonsterInterpolation.push(legacy, sample(3, 1), 8)
+			expect.equal(#legacy, 2)
+		end)
 	end)
 
 	t.describe("sample", function()

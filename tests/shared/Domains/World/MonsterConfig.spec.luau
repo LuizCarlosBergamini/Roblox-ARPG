@@ -19,10 +19,27 @@ return function(t: any)
 	end)
 
 	-- O cliente desenha no passado o bastante para sempre ter dois snapshots para interpolar.
+	-- (O atraso agora é adaptativo: os limites do buffer substituem o antigo INTERPOLATION_DELAY.)
 	t.test("interpolation delay covers at least one snapshot interval", function()
-		expect.truthy(C.INTERPOLATION_DELAY >= C.SNAPSHOT_INTERVAL)
-		-- E guarda snapshots suficientes para cobrir o atraso.
-		expect.truthy(C.MAX_SAMPLES * C.SNAPSHOT_INTERVAL > C.INTERPOLATION_DELAY)
+		expect.truthy(C.MIN_BUFFER >= C.SNAPSHOT_INTERVAL)
+		expect.truthy(C.MAX_BUFFER > C.MIN_BUFFER)
+		-- E guarda snapshots suficientes para cobrir o maior atraso.
+		expect.truthy(C.MAX_SAMPLES * C.SNAPSHOT_INTERVAL > C.MAX_BUFFER)
+	end)
+
+	-- Relógio adaptativo: alfa em (0, 1], velocidade nunca para nem anda para trás, e o pulo só
+	-- acontece além do maior buffer (ajuste normal do buffer nunca pula).
+	t.test("snapshot clock parameters are coherent", function()
+		expect.truthy(C.JITTER_SMOOTHING <= 1)
+		expect.truthy(C.CLOCK_SLEW < 1)
+		expect.truthy(C.CLOCK_SNAP >= C.MAX_BUFFER)
+		expect.truthy(C.GAP_WINDOW >= 1)
+	end)
+
+	-- "Parado" = silêncio maior que um envio normal, mas menor que o keyframe dos parados.
+	t.test("hold gap sits between the snapshot and keyframe intervals", function()
+		expect.truthy(C.HOLD_GAP > C.SNAPSHOT_INTERVAL + C.AI_TICK)
+		expect.truthy(C.HOLD_GAP < C.KEYFRAME_INTERVAL)
 	end)
 
 	-- Keyframe nunca mais frequente que o próprio snapshot.

@@ -2,10 +2,12 @@
 -- Formato binário dos snapshots de monstros (servidor → cliente, UnreliableRemoteEvent) e as
 -- regras puras de o que mandar para quem. Compacto porque vai a ~10 Hz para cada jogador.
 --
--- Pacote: [f64 tempo do servidor][u8 quantidade] + N × entrada de 17 bytes:
---   [u32 id][f32 x][f32 z][i16 y × 8][u8 yaw][u8 animação][u8 vida]
+-- Pacote: [f64 tempo do servidor][u8 quantidade] + N × entrada de 19 bytes:
+--   [u32 id][f32 x][f32 z][i16 y × 8][u8 yaw][u8 animação][u8 vida][u16 idade em ms]
 -- x/z em f32 (mapa de qualquer tamanho); y com 1/8 de stud (±4095 studs de altura);
 -- yaw em 256 passos; vida em 255 passos (vida > 0 nunca vira 0).
+-- Idade = quanto antes do envio a posição foi calculada (o monstro só anda quando a IA pensa,
+-- não no instante do envio). O cliente interpola pelo tempo real do passo, sem trancos.
 export type AnimState = "Idle" | "Move" | "Windup" | "Recover"
 
 export type Entry = {
@@ -14,6 +16,9 @@ export type Entry = {
 	yaw: number, -- radianos
 	anim: AnimState,
 	hp: number, -- fração 0..1
+	-- Tempo do servidor em que a posição foi calculada. nil = o tempo do pacote (idade 0).
+	-- Sempre preenchido no decode.
+	time: number?,
 }
 
 export type Packet = { time: number, entries: { Entry } }
@@ -25,7 +30,8 @@ for index, name in ANIM_STATES do
 end
 
 local HEADER_BYTES = 9
-local ENTRY_BYTES = 17
+local ENTRY_BYTES = 19
+local MAX_AGE_MS = 65535
 local Y_SCALE = 8
 local Y_LIMIT = 32767 / Y_SCALE
 local TAU = 2 * math.pi
@@ -63,6 +69,15 @@ local function quantizeY(y: number): number
 	return math.floor(math.clamp(y, -Y_LIMIT, Y_LIMIT) * Y_SCALE + 0.5)
 end
 
+-- Idade (ms) de uma entrada calculada em `entryTime` num pacote enviado em `packetTime`.
+-- Tempo no futuro vira 0; mais velho que ~65 s fica no máximo do u16.
+function MonsterSnapshot.quantizeAge(packetTime: number, entryTime: number?): number
+	if entryTime == nil or entryTime ~= entryTime then
+		return 0
+	end
+	return math.clamp(math.floor((packetTime - entryTime) * 1000 + 0.5), 0, MAX_AGE_MS)
+end
+
 -- Quantas entradas cabem num pacote de até `maxBytes`.
 function MonsterSnapshot.capacity(maxBytes: number): number
 	return math.clamp(math.floor((maxBytes - HEADER_BYTES) / ENTRY_BYTES), 0, MonsterSnapshot.MAX_ENTRIES_PER_PACKET)
@@ -86,6 +101,7 @@ function MonsterSnapshot.encode(time: number, entries: { Entry }, first: number?
 		buffer.writeu8(buf, offset + 14, MonsterSnapshot.quantizeYaw(entry.yaw))
 		buffer.writeu8(buf, offset + 15, ANIM_INDEX[entry.anim] or 0)
 		buffer.writeu8(buf, offset + 16, MonsterSnapshot.quantizeHp(entry.hp))
+		buffer.writeu16(buf, offset + 17, MonsterSnapshot.quantizeAge(time, entry.time))
 		offset += ENTRY_BYTES
 	end
 	return buf
@@ -115,6 +131,7 @@ function MonsterSnapshot.decode(buf: buffer): Packet?
 	if length ~= HEADER_BYTES + n * ENTRY_BYTES then
 		return nil
 	end
+	local time = buffer.readf64(buf, 0)
 	local entries = table.create(n)
 	local offset = HEADER_BYTES
 	for i = 1, n do
@@ -128,10 +145,11 @@ function MonsterSnapshot.decode(buf: buffer): Packet?
 			yaw = MonsterSnapshot.dequantizeYaw(buffer.readu8(buf, offset + 14)),
 			anim = (ANIM_STATES[buffer.readu8(buf, offset + 15) + 1] or "Idle") :: AnimState,
 			hp = MonsterSnapshot.dequantizeHp(buffer.readu8(buf, offset + 16)),
+			time = time - buffer.readu16(buf, offset + 17) / 1000,
 		}
 		offset += ENTRY_BYTES
 	end
-	return { time = buffer.readf64(buf, 0), entries = entries }
+	return { time = time, entries = entries }
 end
 
 -- Vale mandar esta entrada de novo para um jogador? Sim se nunca mandou, se algo visível mudou

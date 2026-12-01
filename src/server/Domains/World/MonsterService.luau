@@ -139,9 +139,13 @@ local function strike(record: Record, action: MonsterAI.Action, now: number)
 			reachEnd = origin + offset.Unit * wall
 		end
 	end
+	-- Jogador: o CombatService confirma com a posição mais nova (a favor dele).
 	for _, target in combat.hostilesOf("Monsters") do
-		if MonsterAttacks.hits(attack, point, origin, reachEnd, target.getPosition(), target.hitRadius) then
-			combat.dealHit(record.combatant, target, hit)
+		local radius = target.hitRadius
+		if MonsterAttacks.hits(attack, point, origin, reachEnd, target.getPosition(), radius) then
+			combat.confirmHit(record.combatant, target, hit, function(position: Vector3): boolean
+				return MonsterAttacks.hits(attack, point, origin, reachEnd, position, radius)
+			end)
 		end
 	end
 
@@ -237,9 +241,12 @@ local function move(record: Record, goal: Vector3?, stopDistance: number, dt: nu
 	record.anim = MonsterSnapshot.animFor(record.ai.phase, flatSpeed, MonsterLocomotion.MIN_WALK_SPEED)
 end
 
-local function think(record: Record, now: number)
+-- `serverNow` (relógio do servidor) marca a que instante a posição deste pensar corresponde;
+-- vai nos snapshots. Inclusive dormindo: parado também é uma posição "fresca".
+local function think(record: Record, now: number, serverNow: number)
 	local dt = math.min(now - record.lastThink, MAX_THINK_DT)
 	record.lastThink = now
+	record.sampledAt = serverNow
 	if not MonsterScheduler.anyWithin(record.position, playerPositions, MonsterConfig.ACTIVATION_RADIUS) then
 		record.anim = "Idle"
 		return -- dormindo
@@ -355,6 +362,7 @@ end
 
 local function step(dt: number)
 	local now = os.clock()
+	local serverNow = workspace:GetServerTimeNow()
 	collectPlayers()
 	rebuildHash()
 	local count
@@ -364,7 +372,7 @@ local function step(dt: number)
 			break
 		end
 		cursor = cursor % #order + 1
-		think(order[cursor], now)
+		think(order[cursor], now, serverNow)
 	end
 	MonsterReplicator.step(dt, now, records, hash)
 end
@@ -409,6 +417,7 @@ function MonsterService.spawn(monsterId: string, cframe: CFrame, options: SpawnO
 		home = position,
 		ai = MonsterAI.newState(now),
 		lastThink = now,
+		sampledAt = workspace:GetServerTimeNow(),
 		lastGroundCheck = now,
 		anim = "Idle",
 		dash = nil,

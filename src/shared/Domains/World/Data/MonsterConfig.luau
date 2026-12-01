@@ -46,9 +46,21 @@ local MonsterConfig = table.freeze({
 	-- Tamanho máximo de um pacote não-confiável (o limite do Roblox é ~1000 bytes).
 	MAX_PACKET_BYTES = 900,
 
-	-- Cliente: desenha o passado (INTERPOLATION_DELAY atrás do servidor) para sempre ter dois
-	-- snapshots entre os quais interpolar. Guarda no máximo MAX_SAMPLES por monstro.
-	INTERPOLATION_DELAY = 0.15,
+	-- Cliente: desenha o passado para sempre ter dois snapshots entre os quais interpolar. O
+	-- atraso não é fixo: SnapshotClock mede a chegada dos pacotes (latência + jitter) e ajusta o
+	-- buffer entre MIN_BUFFER e MAX_BUFFER (s). JITTER_SMOOTHING é o alfa das médias móveis;
+	-- GAP_WINDOW quantos buracos entre pacotes lembrar; CLOCK_SLEW quanto a reprodução pode
+	-- acelerar/frear (±10%) para mudar o buffer sem pular; erro maior que CLOCK_SNAP (s) pula.
+	MIN_BUFFER = 0.1,
+	MAX_BUFFER = 0.5,
+	JITTER_SMOOTHING = 0.1,
+	GAP_WINDOW = 20,
+	CLOCK_SLEW = 0.1,
+	CLOCK_SNAP = 0.5,
+	-- Silêncio (s) entre dois snapshots de um monstro que indica que ele estava parado (o servidor
+	-- não reenvia quem não mexeu): o cliente o segura no lugar até o novo passo, sem "deslizar".
+	HOLD_GAP = 0.25,
+	-- Guarda no máximo MAX_SAMPLES por monstro.
 	MAX_SAMPLES = 8,
 })
 

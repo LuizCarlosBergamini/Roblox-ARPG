@@ -40,11 +40,37 @@ return function(t: any)
 			expect.equal(b.hp, 1)
 		end)
 
-		-- Tamanho exato: cabeçalho + 17 bytes por entrada.
+		-- Tamanho exato: cabeçalho + 19 bytes por entrada (17 + u16 da idade).
 		t.test("has the exact byte size", function()
+			expect.equal(MonsterSnapshot.ENTRY_BYTES, 19)
 			local buf = MonsterSnapshot.encode(0, { entry(1), entry(2), entry(3) })
 			expect.equal(buffer.len(buf), MonsterSnapshot.HEADER_BYTES + 3 * MonsterSnapshot.ENTRY_BYTES)
 			expect.equal(#(MonsterSnapshot.decode(MonsterSnapshot.encode(0, {})) :: any).entries, 0)
+		end)
+
+		-- Cada entrada leva o instante em que a posição foi calculada (precisão de 1 ms); sem
+		-- tempo, vale o do pacote.
+		t.test("round-trips the per-entry time", function()
+			local moved = entry(1)
+			moved.time = 49.9374
+			local packet =
+				MonsterSnapshot.decode(MonsterSnapshot.encode(50, { moved, entry(2) })) :: MonsterSnapshot.Packet
+			expect.near(packet.entries[1].time :: number, 49.9374, 0.0005)
+			expect.equal(packet.entries[2].time, 50)
+		end)
+
+		-- Idade: futuro vira 0; velha demais fica no máximo do u16 (~65 s); NaN vira 0.
+		t.test("clamps the entry age", function()
+			expect.equal(MonsterSnapshot.quantizeAge(10, 10), 0)
+			expect.equal(MonsterSnapshot.quantizeAge(10, 10.5), 0)
+			expect.equal(MonsterSnapshot.quantizeAge(10, nil), 0)
+			expect.equal(MonsterSnapshot.quantizeAge(10, 0 / 0), 0)
+			expect.equal(MonsterSnapshot.quantizeAge(10, 9.9), 100)
+			expect.equal(MonsterSnapshot.quantizeAge(100, 0), 65535)
+			local old = entry(1)
+			old.time = 0
+			local packet = MonsterSnapshot.decode(MonsterSnapshot.encode(100, { old })) :: MonsterSnapshot.Packet
+			expect.near(packet.entries[1].time :: number, 100 - 65.535, 1e-9)
 		end)
 
 		-- Altura fora da faixa é presa no limite (não dá a volta no i16).

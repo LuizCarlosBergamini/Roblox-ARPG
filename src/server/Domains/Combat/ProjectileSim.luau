@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local CombatRules = require(ReplicatedStorage.Shared.Domains.Combat.CombatRules)
+local HitShapes = require(ReplicatedStorage.Shared.Domains.Combat.HitShapes)
 local ProjectileRules = require(ReplicatedStorage.Shared.Domains.Combat.ProjectileRules)
 local CombatQuery = require(script.Parent.CombatQuery)
 local CombatService = require(script.Parent.CombatService)
@@ -67,11 +68,19 @@ local function step(dt: number)
 		local targets = targetsFor(entry.caster.team)
 		local wall = CombatQuery.wallDistance(projectile.position, ProjectileRules.nextDelta(projectile, dt))
 
+		local from = projectile.position
 		local hits, finished = ProjectileRules.step(projectile, dt, targets, wall)
+		local to = projectile.position
 		for _, targetId in hits do
 			local target = CombatService.get(targetId)
 			if target then
-				CombatService.dealHit(entry.caster, target, entry.hit)
+				-- Em jogador, confirma com a posição mais nova contra o trecho que o projétil
+				-- percorreu neste passo (a favor dele); em monstro acerta na hora.
+				local reach = projectile.radius
+				local targetRadius = target.hitRadius
+				CombatService.confirmHit(entry.caster, target, entry.hit, function(position: Vector3): boolean
+					return HitShapes.inSegment(from, to, reach, position, targetRadius)
+				end)
 			end
 		end
 		if finished then
