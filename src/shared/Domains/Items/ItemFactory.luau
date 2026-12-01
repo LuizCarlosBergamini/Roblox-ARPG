@@ -212,6 +212,22 @@ function ItemFactory.modifiers(
 	return result
 end
 
+-- Modifiers de todo o equipamento (um item por slot), todos com a mesma `source`. É a lista
+-- que o servidor põe no stack ao equipar/desequipar: uma fonte só, troca atômica.
+function ItemFactory.equipmentModifiers(
+	equipment: { [ItemTypes.SlotId]: ItemTypes.ItemInstance },
+	source: string,
+	defs: ItemTypes.ItemDefs?
+): { Types.Modifier }
+	local result: { Types.Modifier } = {}
+	for _, item in equipment do
+		for _, modifier in ItemFactory.modifiers(item, source, defs) do
+			table.insert(result, modifier)
+		end
+	end
+	return result
+end
+
 -- Requisito para equipar = levelReq da base. nil = base desconhecida.
 function ItemFactory.levelReq(item: ItemTypes.ItemInstance, defs: ItemTypes.ItemDefs?): number?
 	local base = (defs or DEFAULT_DEFS).bases[item.baseId]
