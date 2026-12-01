@@ -208,6 +208,14 @@ export type DropItemPayload = { uid: string }
 -- Motivo da recusa: código de InventoryRules (string `inventory.error.<code>`) ou do serviço.
 export type InventoryRejectedPayload = { code: string }
 
+-- Loot no chão (Loot): só o dono recebe. `dropId` é único no servidor.
+export type GroundDrop = { dropId: number, item: ItemTypes.ItemInstance, position: Vector3 }
+export type LootDroppedPayload = { drops: { GroundDrop } }
+export type LootRemovedPayload = { dropIds: { number } }
+export type PickupLootPayload = { dropId: number }
+-- Motivo da recusa: "InventoryFull" | "TooFar" | "Unknown" (string `loot.error.<code>`).
+export type PickupRejectedPayload = { dropId: number, code: string }
+
 -- Eventos -------------------------------------------------------------------
 
 local defs: { [string]: RemoteDef } = {}
@@ -549,6 +557,34 @@ local events = {
 		direction = "ToClient",
 		reliable = true,
 	}) :: Event<CharacterStatsPayload>,
+
+	-- Itens que caíram no chão para o jogador (só ele os vê).
+	LootDropped = define("LootDropped", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<LootDroppedPayload>,
+
+	-- Itens saíram do chão (pegos, expirados ou fim da sessão).
+	LootRemoved = define("LootRemoved", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<LootRemovedPayload>,
+
+	-- Intenção: pegar o item do chão (dono, distância e espaço checados no servidor).
+	PickupLoot = define("PickupLoot", {
+		direction = "ToServer",
+		reliable = true,
+		schema = {
+			dropId = { type = "integer", min = 1, max = 2 ^ 31 },
+		},
+		rateLimit = { count = 10, window = 1 },
+	}) :: Event<PickupLootPayload>,
+
+	-- O servidor recusou o pegar (o item continua no chão, salvo `Unknown`).
+	PickupRejected = define("PickupRejected", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<PickupRejectedPayload>,
 }
 
 return table.freeze({

@@ -74,6 +74,13 @@ local Constants = table.freeze({
 	GROUND_ITEM_LIFETIME = 300,
 	-- Distância (studs) para pegar um item do chão ao chegar nele.
 	PICKUP_RADIUS = 6,
+	-- Folga (studs) do servidor ao checar a distância do pegar: o cliente decide "cheguei" com a
+	-- posição dele, que pode estar um pouco à frente da replicada.
+	PICKUP_TOLERANCE = 4,
+	-- A caminhada automática até um item desiste depois disto (s): evita ficar preso numa parede.
+	AUTOWALK_TIMEOUT = 15,
+	-- Move-vector do jogador acima disto cancela a caminhada automática (analógico/teclas).
+	AUTOWALK_CANCEL_INPUT = 0.1,
 	-- Só itens a até esta distância (studs) mostram o rótulo clicável.
 	LABEL_RADIUS = 60,
 

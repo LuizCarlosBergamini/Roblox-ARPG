@@ -13,6 +13,8 @@ Lifecycle.run({
 	Domains.Input.InputController,
 	Domains.Camera.CameraController,
 	Domains.Movement.MovementController,
+	Domains.Movement.AutoWalk,
+	Domains.Loot.LootController,
 	Domains.Techniques.TechniqueController,
 	Domains.Techniques.SupportPanelController,
 	Domains.Progression.ProgressionController,
