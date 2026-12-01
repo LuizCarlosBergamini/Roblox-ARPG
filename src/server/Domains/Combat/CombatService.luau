@@ -2,6 +2,9 @@
 -- Dono de quem luta (jogadores e monstros) e de todo dano (CLAUDE.md §9.1).
 -- Todo golpe passa por `dealHit`: DamageCalculator (fórmula única) → CombatRules → réplica.
 -- Golpes em jogadores passam antes por MovementService.resolveIncomingHit (esquiva perfeita).
+-- Golpes de área/projéteis entram por `confirmHit`: em monstro acertam na hora; em jogador
+-- esperam a posição mais nova dele (MovementService.positionLag) e só acertam se ele continuar
+-- dentro — na dúvida, a favor do jogador (HitConfirmRules).
 -- Defesas do alvo (Armor/resistências) vêm do stack dele via DefenseRules; regeneração e roubo
 -- de vida dos jogadores via SustainRules.
 local Players = game:GetService("Players")
@@ -18,6 +21,7 @@ local Types = require(ReplicatedStorage.Shared.Core.Types)
 local CombatRules = require(ReplicatedStorage.Shared.Domains.Combat.CombatRules)
 local DamageCalculator = require(ReplicatedStorage.Shared.Domains.Combat.DamageCalculator)
 local DefenseRules = require(ReplicatedStorage.Shared.Domains.Combat.DefenseRules)
+local HitConfirmRules = require(ReplicatedStorage.Shared.Domains.Combat.HitConfirmRules)
 local ModifierStack = require(ReplicatedStorage.Shared.Domains.Combat.ModifierStack)
 local SustainRules = require(ReplicatedStorage.Shared.Domains.Combat.SustainRules)
 local TeamIndex = require(ReplicatedStorage.Shared.Domains.Combat.TeamIndex)
@@ -62,6 +66,17 @@ export type HitSpec = {
 
 local PLAYER_HIT_RADIUS = 1.5
 
+-- Diz se uma posição ainda está dentro da área do golpe (mesma forma usada na hora do golpe).
+export type StillHits = (position: Vector3) -> boolean
+
+-- Golpe em jogador esperando a confirmação.
+type PendingHit = {
+	attacker: Combatant,
+	target: Combatant,
+	hit: HitSpec,
+	stillHits: StillHits,
+}
+
 local CombatService = {
 	name = "CombatService",
 	-- (combatant, killer?) — Loot e XP se conectam aqui depois.
@@ -94,6 +109,7 @@ local leechStates: { [Player]: SustainRules.LeechState } = {}
 local regenElapsed = 0
 -- Vivos por time, com listas de hostis em cache (sem alocar por consulta).
 local roster = TeamIndex.new() :: TeamIndex.TeamIndex<Combatant>
+local pendingHits: { HitConfirmRules.Pending<PendingHit> } = {}
 
 -- Personagens espelham a vida no Humanoid e em Attributes; combatentes virtuais não têm
 -- Instance (o MonsterReplicator lê `health` direto para os snapshots).
@@ -301,6 +317,46 @@ function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitS
 	return result.amount
 end
 
+-- Golpe de área ou projétil que o atacante já viu acertar `target` (na posição que o servidor
+-- tem agora). Em monstro (ou qualquer alvo sem jogador) acerta na hora. Em jogador, espera
+-- MovementService.positionLag e só acerta se `stillHits` ainda valer na posição mais nova
+-- dele (e atacante e alvo seguirem vivos): quem saiu da área na tela dele não leva o golpe.
+function CombatService.confirmHit(attacker: Combatant, target: Combatant, hit: HitSpec, stillHits: StillHits)
+	local player = target.player
+	if not player then
+		CombatService.dealHit(attacker, target, hit)
+		return
+	end
+	if not target.alive then
+		return
+	end
+	HitConfirmRules.enqueue(
+		pendingHits,
+		{ attacker = attacker, target = target, hit = hit, stillHits = stillHits },
+		os.clock() + movement.positionLag(player)
+	)
+end
+
+local function resolvePendingHits()
+	if #pendingHits == 0 then
+		return
+	end
+	for _, pending in HitConfirmRules.takeDue(pendingHits, os.clock()) do
+		local target = pending.target
+		local player = target.player
+		local landed = HitConfirmRules.shouldLand({
+			attackerAlive = pending.attacker.alive,
+			targetAlive = target.alive,
+			sameTarget = player ~= nil and byPlayer[player] == target,
+			insideAtStrike = true, -- quem chama confirmHit já viu o golpe pegar o alvo
+			insideNow = pending.stillHits(target.getPosition()),
+		})
+		if landed then
+			CombatService.dealHit(pending.attacker, target, pending.hit)
+		end
+	end
+end
+
 -- Quem acertou o combatente recentemente (UserId → instante do último acerto).
 function CombatService.contributorsOf(combatant: Combatant): XpRules.Contributors
 	return combatant.contributors
@@ -468,6 +524,7 @@ function CombatService:start()
 	for _, player in Players:GetPlayers() do
 		onPlayerAdded(player)
 	end
+	RunService.Heartbeat:Connect(resolvePendingHits)
 	RunService.Heartbeat:Connect(onHeartbeat)
 end
 

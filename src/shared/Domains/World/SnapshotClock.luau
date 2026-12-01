@@ -1,0 +1,117 @@
+--!strict
+-- Relógio de reprodução dos snapshots no cliente (buffer de jitter adaptativo, como num vídeo
+-- que carrega um pouco antes de tocar). Decide QUE instante do servidor o cliente desenha agora.
+--
+-- Por que não um atraso fixo: o snapshot chega com a latência da rede já "dentro" dele. Com
+-- atraso fixo pequeno e latência de celular, o cliente passa do último snapshot recebido, o
+-- monstro para e depois pula. Aqui o relógio é medido pela CHEGADA dos pacotes:
+--   • offset ≈ tempoDoServidor − chegada (média móvel): já inclui a latência;
+--   • jitter = média móvel de |amostra − offset| (quanto a chegada varia);
+--   • buffer = clamp(max(intervalo de envio, maior buraco recente) + idade + 2 × jitter, MIN, MAX)
+--     (fórmula da biblioteca Chrono + `sampleAge`: cada entrada pode ser até um tick da IA mais
+--     velha que o pacote, porque o monstro só anda quando pensa);
+--   • renderTime anda com o tempo, acelerando/freando no máximo `slew` para alcançar
+--     `agora + offset − buffer` sem pular; erro maior que `snap` (app em segundo plano) pula.
+-- Tudo puro: o tempo (`arrival`, `now`) é injetado.
+export type Config = {
+	sendInterval: number,
+	sampleAge: number, -- quanto uma entrada pode ser mais velha que o pacote (tick da IA)
+	minBuffer: number,
+	maxBuffer: number,
+	smoothing: number, -- alfa das médias móveis (0..1)
+	gapWindow: number, -- quantos buracos entre chegadas lembrar
+	slew: number, -- variação máxima da velocidade de reprodução (0.1 = ±10%)
+	snap: number, -- erro (s) a partir do qual pula direto para o alvo
+	gain: number?, -- quanto o erro (s) vira correção de velocidade (padrão 1)
+}
+
+export type Clock = {
+	initialized: boolean,
+	offset: number,
+	jitter: number,
+	buffer: number,
+	lastServerTime: number,
+	lastArrival: number,
+	gaps: { number },
+	renderTime: number?,
+}
+
+local SnapshotClock = {}
+
+function SnapshotClock.new(): Clock
+	return {
+		initialized = false,
+		offset = 0,
+		jitter = 0,
+		buffer = 0,
+		lastServerTime = -math.huge,
+		lastArrival = -math.huge,
+		gaps = {},
+		renderTime = nil,
+	}
+end
+
+local function computeBuffer(clock: Clock, config: Config): number
+	local largestGap = config.sendInterval
+	for _, gap in clock.gaps do
+		if gap > largestGap then
+			largestGap = gap
+		end
+	end
+	return math.clamp(largestGap + config.sampleAge + 2 * clock.jitter, config.minBuffer, config.maxBuffer)
+end
+
+-- Registra a chegada de um pacote com tempo `serverTime` no instante local `arrival`.
+-- Pacote repetido ou mais velho (fora de ordem; os pedaços de um mesmo envio têm o mesmo tempo)
+-- é ignorado. Devolve se o pacote contou.
+function SnapshotClock.onPacket(clock: Clock, serverTime: number, arrival: number, config: Config): boolean
+	if serverTime <= clock.lastServerTime then
+		return false
+	end
+	local sample = serverTime - arrival
+	if not clock.initialized then
+		clock.initialized = true
+		clock.offset = sample
+		clock.jitter = 0
+	else
+		local alpha = config.smoothing
+		clock.jitter += (math.abs(sample - clock.offset) - clock.jitter) * alpha
+		clock.offset += (sample - clock.offset) * alpha
+		table.insert(clock.gaps, arrival - clock.lastArrival)
+		while #clock.gaps > math.max(1, config.gapWindow) do
+			table.remove(clock.gaps, 1)
+		end
+	end
+	clock.lastServerTime = serverTime
+	clock.lastArrival = arrival
+	clock.buffer = computeBuffer(clock, config)
+	return true
+end
+
+-- Instante do servidor que deve ser desenhado em `now` (tempo local), andando `dt`.
+-- nil antes do primeiro pacote. Nunca anda para trás.
+function SnapshotClock.advance(clock: Clock, now: number, dt: number, config: Config): number?
+	if not clock.initialized then
+		return nil
+	end
+	local target = now + clock.offset - clock.buffer
+	local current = clock.renderTime
+	if current == nil then
+		clock.renderTime = target
+		return target
+	end
+	local step = math.max(0, dt)
+	-- Quanto ficaria atrás (+) ou à frente (−) do alvo andando em velocidade normal.
+	local lag = target - (current + step)
+	local nextTime
+	if math.abs(lag) > config.snap then
+		nextTime = math.max(current, target)
+	else
+		local scale = math.clamp(1 + lag * (config.gain or 1), 1 - config.slew, 1 + config.slew)
+		nextTime = current + step * scale
+	end
+	clock.renderTime = nextTime
+	return nextTime
+end
+
+return SnapshotClock

@@ -129,6 +129,11 @@ function MovementController:init(context)
 	ctx.net.onClient(Remotes.events.PerfectDodge, function(_payload: Remotes.PerfectDodgePayload)
 		showPerfectDodge()
 	end)
+	-- Sonda de latência: devolve na hora (o servidor mede a ida e volta para confirmar golpes
+	-- a favor deste jogador; ver HitConfirmRules).
+	ctx.net.onClient(Remotes.events.LatencyProbe, function(payload: Remotes.LatencyProbePayload)
+		ctx.net.fireServer(Remotes.events.LatencyEcho, { id = payload.id })
+	end)
 end
 
 function MovementController:start()
