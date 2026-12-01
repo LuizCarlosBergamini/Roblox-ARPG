@@ -16,6 +16,7 @@ local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
 local HitConfirmConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.HitConfirmConfig)
 local HitConfirmRules = require(ReplicatedStorage.Shared.Domains.Combat.HitConfirmRules)
+local ModifierStack = require(ReplicatedStorage.Shared.Domains.Combat.ModifierStack)
 local MovementConfig = require(ReplicatedStorage.Shared.Domains.Movement.Data.MovementConfig)
 local DodgeRules = require(ReplicatedStorage.Shared.Domains.Movement.DodgeRules)
 local MovementCheck = require(ReplicatedStorage.Shared.Domains.Movement.MovementCheck)
@@ -51,6 +52,17 @@ local HIT_GRACE_ATTRIBUTE = "HitGrace"
 
 local states: { [Player]: PlayerState } = {}
 local net: NetModule.Net
+local getModule: (name: string) -> any
+-- Só o que este serviço usa do CombatService. Tipo escrito à mão: o CombatService já faz
+-- `typeof(require(MovementService))`, e o checador não aceita o ciclo de volta.
+type CombatPort = {
+	playerStatsChanged: Signal.Signal<Player>,
+	playerStack: (player: Player) -> ModifierStack.ModifierStack,
+}
+local combat: CombatPort
+
+-- Fonte do multiplicador vindo do stat MoveSpeed (itens, passivas...).
+local STATS_SOURCE = "stats"
 
 local function getRoot(player: Player): (BasePart?, Humanoid?)
 	local character = player.Character
@@ -93,11 +105,16 @@ end
 local function setupCharacter(player: Player, character: Model)
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
 	local state = states[player]
+	local speed = MovementConfig.WALK_SPEED
 	if state then
-		-- Personagem novo começa sem lentidões/bônus do anterior.
+		-- Personagem novo começa sem lentidões/bônus temporários do anterior, mas o bônus dos
+		-- stats (MoveSpeed do stack do jogador) continua valendo.
 		table.clear(state.speedMultipliers)
+		state.speedMultipliers[STATS_SOURCE] = SpeedRules.statMultiplier(combat.playerStack(player))
+		speed = SpeedRules.walkSpeed(MovementConfig.WALK_SPEED, state.speedMultipliers)
+		state.speedPeak = math.max(state.speedPeak, speed)
 	end
-	humanoid.WalkSpeed = MovementConfig.WALK_SPEED
+	humanoid.WalkSpeed = speed
 	-- ARPG não pula; JumpHeight replica e também esconde o botão de pulo no mobile.
 	humanoid.UseJumpPower = false
 	humanoid.JumpHeight = 0
@@ -212,11 +229,17 @@ end
 
 function MovementService:init(ctx: Lifecycle.Context)
 	net = ctx.net
+	getModule = ctx.get -- usado só no start (não chamar outros módulos no init)
 	net.onServer(Remotes.events.Dodge, onDodge)
 	net.onServer(Remotes.events.LatencyEcho, onLatencyEcho)
 end
 
 function MovementService:start()
+	combat = getModule("CombatService")
+	-- MoveSpeed dos Modifiers do jogador (nível, itens...) vira o multiplicador "stats".
+	combat.playerStatsChanged:connect(function(player: Player)
+		MovementService.setSpeedMultiplier(player, STATS_SOURCE, SpeedRules.statMultiplier(combat.playerStack(player)))
+	end)
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
 	for _, player in Players:GetPlayers() do
