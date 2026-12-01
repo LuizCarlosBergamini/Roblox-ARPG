@@ -48,6 +48,19 @@ local Constants = table.freeze({
 	-- (studs) de onde aconteceram. Bem maior que o que a câmera isométrica mostra.
 	VFX_REPLICATION_RADIUS = 250,
 
+	-- Itens e loot (Items/, Loot/).
+	-- Células do inventário (1 item por célula). Cheio = o item fica no chão.
+	INVENTORY_SIZE = 30,
+	-- Potencial de forja rolado em cada item novo (inteiro, bordas inclusas).
+	FORGE_POTENTIAL_MIN = 15,
+	FORGE_POTENTIAL_MAX = 40,
+	-- Itens no chão somem depois disto (s). Só do dono; nunca salvos.
+	GROUND_ITEM_LIFETIME = 300,
+	-- Distância (studs) para pegar um item do chão ao chegar nele.
+	PICKUP_RADIUS = 6,
+	-- Só itens a até esta distância (studs) mostram o rótulo clicável.
+	LABEL_RADIUS = 60,
+
 	-- Save (ProfileStore). No Studio, por padrão, usa o store de teste (Mock): cada Play começa
 	-- com perfil novo e nunca suja os saves reais. `true` = testar persistência de verdade
 	-- (precisa de "Enable Studio Access to API Services").
