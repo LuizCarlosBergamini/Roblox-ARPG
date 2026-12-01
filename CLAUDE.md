@@ -333,6 +333,7 @@ Itens P1 entram no lugar de polimento só se o P0 do bloco estiver pronto.
 - Pontos da árvore de técnicas → 1 por nível (configurável em `Constants`).
 - Se suportes também dropam → por enquanto não; manter possível via `LootRoller`.
 - Biblioteca de UI (Instances puras, Vide, Fusion ou React) → MVP com Instances e componentes simples por domínio; decidir antes de crescer a UI.
+- **Compensação de lag nos golpes do jogador (futuro, só se precisar).** O cliente desenha os monstros no passado (latência + buffer do `SnapshotClock`, ~100–300 ms no mobile), mas o servidor checa o acerto contra a posição atual: técnicas estreitas podem "errar" um monstro rápido que parecia atingido. Solução padrão, se o playtest mostrar isso: o servidor guarda um histórico curto de posições por monstro; `UseTechnique` leva o instante que o cliente estava desenhando (`renderTime`); o servidor checa o acerto contra as posições daquele instante, com o retrocesso limitado (~250–300 ms, anti-cheat). O servidor continua a autoridade (§9, regra 1); a regra de retrocesso vira lógica pura testada. Não implementar sem pedido.
 
 ## 16. Assets e configuração no Studio (obrigatório)
 
