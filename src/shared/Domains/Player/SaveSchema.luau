@@ -5,6 +5,8 @@
 --
 -- Versões:
 --   1 — realms → personagens (classe, nível, XP, técnicas + barra, suportes possuídos).
+--   2 — desbloqueio por pontos: quem tinha tudo de graça (kit de teste dos dias 5–6) volta ao
+--       kit inicial; nível e XP ficam (os pontos são derivados do nível, UnlockRules).
 local Constants = require(script.Parent.Parent.Parent.Core.Constants)
 local SupportResolver = require(script.Parent.Parent.Techniques.SupportResolver)
 local SupportRules = require(script.Parent.Parent.Techniques.SupportRules)
@@ -54,8 +56,41 @@ export type ClassLike = {
 type TechniqueDefs = { [string]: TechniqueTypes.TechniqueDef }
 
 local SaveSchema = {
-	VERSION = 1,
+	VERSION = 2,
 }
+
+-- Kit inicial de cada classe QUANDO o schema 2 nasceu. Fica congelado aqui de propósito: uma
+-- migração descreve aquela transição e não pode mudar se a classe mudar depois.
+local V2_STARTING_KITS: { [string]: { techniques: { string }, supports: { string } } } = {
+	Fighter = { techniques = { "GaleSlash" }, supports = {} },
+}
+local V2_DEFAULT_CLASS = "Fighter"
+
+-- 1 → 2 em um personagem: possuídos = kit inicial; barra sem as técnicas não possuídas e sem
+-- suportes (nenhum é possuído). Tolerante a save malformado (o sanitize termina a limpeza).
+local function migrateCharacterToV2(character: any)
+	if type(character) ~= "table" then
+		return
+	end
+	local kit = V2_STARTING_KITS[character.classId] or V2_STARTING_KITS[V2_DEFAULT_CLASS]
+	local techniques = if type(character.techniques) == "table" then character.techniques else {}
+	character.techniques = techniques
+	techniques.owned = table.clone(kit.techniques)
+	character.ownedSupports = table.clone(kit.supports)
+	local bar = if type(techniques.bar) == "table" then techniques.bar else {}
+	techniques.bar = bar
+	for slot, entry in bar do
+		if type(entry) ~= "table" or not table.find(kit.techniques, entry.techniqueId) then
+			bar[slot] = false
+		elseif type(entry.supportSlots) == "table" then
+			for index, supportId in entry.supportSlots do
+				if not table.find(kit.supports, supportId) then
+					entry.supportSlots[index] = false
+				end
+			end
+		end
+	end
+end
 
 -- Migrações: [n] leva um save da versão n-1 para n. Sempre puras e testadas.
 local MIGRATIONS: { [number]: (data: any) -> () } = {
@@ -63,6 +98,16 @@ local MIGRATIONS: { [number]: (data: any) -> () } = {
 	[1] = function(data: any)
 		data.realms = if type(data.realms) == "table" then data.realms else {}
 		data.transmog = if type(data.transmog) == "table" then data.transmog else {}
+	end,
+	-- 1 → 2: kit de teste (tudo possuído) → kit inicial de desbloqueio por pontos.
+	[2] = function(data: any)
+		for _, realm in data.realms do
+			if type(realm) == "table" and type(realm.characters) == "table" then
+				for _, character in realm.characters do
+					migrateCharacterToV2(character)
+				end
+			end
+		end
 	end,
 }
 
@@ -212,6 +257,46 @@ local function dedupeKnown(ids: { string }, known: { [string]: any }): { string 
 	return result
 end
 
+-- Garante o kit inicial da classe possuído (a classe ganhou uma técnica inicial depois que o
+-- personagem nasceu, ou o save perdeu uma). O kit não custa pontos e não pode ser devolvido,
+-- então faltar nele travaria o jogador. Técnica que entra vai para o primeiro slot vazio.
+-- Devolve quantos itens foram adicionados.
+function SaveSchema.ensureStartingKit(character: CharacterData, classDef: ClassLike): number
+	local added = 0
+	for _, techniqueId in classDef.startingTechniques do
+		if not table.find(character.techniques.owned, techniqueId) then
+			table.insert(character.techniques.owned, techniqueId)
+			added += 1
+			local onBar = false
+			for _, entry in character.techniques.bar do
+				if type(entry) == "table" and entry.techniqueId == techniqueId then
+					onBar = true
+				end
+			end
+			for slot = 1, TechniqueTypes.BAR_SIZE do
+				if not onBar and not character.techniques.bar[slot] then
+					character.techniques.bar[slot] =
+						TechniqueTypes.newInstance(techniqueId, classDef.supportSlotsPerTechnique)
+					onBar = true
+				end
+			end
+		end
+	end
+	for _, supportId in classDef.startingSupports do
+		if not table.find(character.ownedSupports, supportId) then
+			table.insert(character.ownedSupports, supportId)
+			added += 1
+		end
+	end
+	return added
+end
+
+-- Grava o que o personagem possui (cópias; a barra vai por writeLoadout).
+function SaveSchema.writeOwned(character: CharacterData, ownedTechniques: { string }, ownedSupports: { string })
+	character.techniques.owned = table.clone(ownedTechniques)
+	character.ownedSupports = table.clone(ownedSupports)
+end
+
 -- Corrige um personagem vindo do save contra os dados atuais (técnica/suporte removido de
 -- Data/, save editado, bug antigo). Nunca falha: o que é inválido some. Devolve quantas
 -- correções fez (0 = save já estava limpo).
@@ -250,6 +335,8 @@ function SaveSchema.sanitize(
 	end
 	character.techniques.bar = bar
 	character.level = math.clamp(math.floor(tonumber(character.level) or 1), 1, Constants.MAX_LEVEL)
+	local xp = tonumber(character.xp) or 0
+	character.xp = if xp == xp then math.max(0, xp) else 0
 
 	fixes += SupportRules.sanitize(barView(character), supports, techniqueDefs, supportDefs)
 	return fixes

@@ -106,6 +106,47 @@ function TechniqueRules.cooldownFraction(remaining: number, duration: number): n
 	return math.clamp(remaining / duration, 0, 1)
 end
 
+-- Slot da barra onde a técnica está (nil se não está).
+function TechniqueRules.slotOf(loadout: TechniqueTypes.Loadout, techniqueId: string): number?
+	for slot = 1, TechniqueTypes.BAR_SIZE do
+		local instance = loadout[slot]
+		if instance and instance.techniqueId == techniqueId then
+			return slot
+		end
+	end
+	return nil
+end
+
+-- Técnica recém-desbloqueada entra sozinha no primeiro slot vazio da barra, com
+-- `supportSlotCount` slots de suporte vazios. Devolve o slot, ou nil se ela já está na barra
+-- ou se a barra está cheia (a técnica continua possuída, só fora da barra).
+function TechniqueRules.autoFill(
+	loadout: TechniqueTypes.Loadout,
+	techniqueId: string,
+	supportSlotCount: number
+): number?
+	if TechniqueRules.slotOf(loadout, techniqueId) then
+		return nil
+	end
+	for slot = 1, TechniqueTypes.BAR_SIZE do
+		if loadout[slot] == nil then
+			loadout[slot] = TechniqueTypes.newInstance(techniqueId, supportSlotCount)
+			return slot
+		end
+	end
+	return nil
+end
+
+-- Tira a técnica da barra (os suportes encaixados nela saem junto, mas continuam possuídos).
+-- Devolve o slot esvaziado, ou nil se ela não estava na barra.
+function TechniqueRules.removeTechnique(loadout: TechniqueTypes.Loadout, techniqueId: string): number?
+	local slot = TechniqueRules.slotOf(loadout, techniqueId)
+	if slot then
+		loadout[slot] = nil
+	end
+	return slot
+end
+
 -- Valor de efeito (ProjectileCount, Pierce, AreaOfEffect...) passando pelo ModifierStack,
 -- para que suportes, nós e itens mudem efeitos só adicionando Modifiers (§9.6).
 function TechniqueRules.effectStat(

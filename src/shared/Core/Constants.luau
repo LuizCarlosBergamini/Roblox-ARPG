@@ -30,6 +30,11 @@ local DAMAGE_TYPES = table.freeze({
 
 local Constants = table.freeze({
 	MAX_LEVEL = 100,
+	-- XP do nível L para o L+1 (Progression/XpCurve):
+	--   base + linear·(L−1) + quadratic·(L−1)²  → 30, 50, 80, 120, 170, 230...
+	XP_CURVE = table.freeze({ base = 30, linear = 15, quadratic = 5 }),
+	-- Pontos de desbloqueio (técnicas/suportes) ganhos por nível acima do 1.
+	POINTS_PER_LEVEL = 1,
 
 	BASE_CRIT_CHANCE = 0.05,
 	BASE_CRIT_MULTIPLIER = 1.5,
@@ -42,6 +47,19 @@ local Constants = table.freeze({
 	-- Eventos só visuais (dano, projéteis, avisos) vão só para jogadores a até esta distância
 	-- (studs) de onde aconteceram. Bem maior que o que a câmera isométrica mostra.
 	VFX_REPLICATION_RADIUS = 250,
+
+	-- Itens e loot (Items/, Loot/).
+	-- Células do inventário (1 item por célula). Cheio = o item fica no chão.
+	INVENTORY_SIZE = 30,
+	-- Potencial de forja rolado em cada item novo (inteiro, bordas inclusas).
+	FORGE_POTENTIAL_MIN = 15,
+	FORGE_POTENTIAL_MAX = 40,
+	-- Itens no chão somem depois disto (s). Só do dono; nunca salvos.
+	GROUND_ITEM_LIFETIME = 300,
+	-- Distância (studs) para pegar um item do chão ao chegar nele.
+	PICKUP_RADIUS = 6,
+	-- Só itens a até esta distância (studs) mostram o rótulo clicável.
+	LABEL_RADIUS = 60,
 
 	-- Save (ProfileStore). No Studio, por padrão, usa o store de teste (Mock): cada Play começa
 	-- com perfil novo e nunca suja os saves reais. `true` = testar persistência de verdade

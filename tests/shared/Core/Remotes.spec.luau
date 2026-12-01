@@ -121,4 +121,25 @@ return function(t: any)
 		expect.falsy(Validate.check(schema, { id = "1" }))
 		expect.falsy(Validate.check(schema, {}))
 	end)
+
+	-- Unlock/Refund: kind e id string com tamanho limitado; nada de campo a mais ou faltando.
+	t.test("Unlock and Refund validate kind and id", function()
+		for _, name in { "Unlock", "Refund" } do
+			local schema = Remotes.defs[name].schema :: any
+			expect.truthy(Validate.check(schema, { kind = "Technique", id = "PhantomEcho" }))
+			expect.falsy(Validate.check(schema, { kind = "Technique" }))
+			expect.falsy(Validate.check(schema, { kind = 1, id = "PhantomEcho" }))
+			expect.falsy(Validate.check(schema, { kind = "Technique", id = string.rep("x", 33) }))
+			expect.falsy(Validate.check(schema, { kind = string.rep("x", 17), id = "Spiral" }))
+			expect.falsy(Validate.check(schema, { kind = "Support", id = "Spiral", level = 99 }))
+		end
+	end)
+
+	-- RefundAll: só aceita payload vazio.
+	t.test("RefundAll accepts only an empty payload", function()
+		local schema = Remotes.defs.RefundAll.schema :: any
+		expect.truthy(Validate.check(schema, {}))
+		expect.falsy(Validate.check(schema, { all = true }))
+		expect.falsy(Validate.check(schema, nil))
+	end)
 end

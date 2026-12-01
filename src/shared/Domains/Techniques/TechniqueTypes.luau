@@ -39,6 +39,13 @@ export type Effect = {
 	damageMore: number?, -- "More" de dano das técnicas repetidas pelos clones
 }
 
+-- Desbloqueio por pontos (Progression/UnlockRules): nível mínimo e custo em pontos.
+-- O kit inicial da classe já vem possuído e não gasta pontos.
+export type UnlockReq = {
+	level: number,
+	cost: number,
+}
+
 -- Carga (castType "Charge"): segurar carrega, soltar dispara (§ plano dias 5–6).
 export type ChargeParams = {
 	minTime: number, -- soltar antes disso cancela sem custo
@@ -51,6 +58,7 @@ export type ChargeParams = {
 export type TechniqueDef = {
 	id: string,
 	displayNameKey: string,
+	descriptionKey: string,
 	tags: { Types.Tag },
 	damageType: Types.DamageType,
 	baseDamage: number,
@@ -60,6 +68,7 @@ export type TechniqueDef = {
 	castType: CastType,
 	effect: Effect,
 	charge: ChargeParams?, -- obrigatório quando castType = "Charge"
+	unlock: UnlockReq,
 	repeatableByEcho: boolean?, -- nil = true; o próprio Eco Fantasma é false
 	miniTreeId: string?, -- futuro (mini-árvore por técnica)
 }
@@ -79,6 +88,7 @@ export type SupportDef = {
 	excludedTags: { Types.Tag }?,
 	modifiers: { Types.Modifier }, -- entram no ModifierStack da técnica suportada
 	costMultiplier: number, -- multiplica o custo de energia
+	unlock: UnlockReq,
 	overrides: SupportOverrides?,
 }
 

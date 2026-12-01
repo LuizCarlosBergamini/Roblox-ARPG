@@ -1,6 +1,6 @@
 --!strict
--- Liga a tela StarterGui.HUD (feita no Studio, §16): barra de vida, barra de energia e
--- a barra de técnicas (nome, tecla, recarga, custo). Layout e cores ficam no Studio; aqui só dados.
+-- Liga a tela StarterGui.HUD (feita no Studio, §16): barra de vida, barra de energia, barra de
+-- XP com o nível (e o aviso de nível novo) e a barra de técnicas (nome, tecla, recarga, custo). Layout e cores ficam no Studio; aqui só dados.
 -- Cada slot da barra tem DOIS widgets que ficam sempre em dia (só um aparece por vez):
 --   • PC: HUD.TechniqueBar.SlotN (quadrado, com nome e tecla);
 --   • toque: MobileControls.TechN (redondo; o mesmo botão que lança e mira, TouchAimController).
@@ -20,6 +20,7 @@ local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
 local CombatRules = require(ReplicatedStorage.Shared.Domains.Combat.CombatRules)
+local XpCurve = require(ReplicatedStorage.Shared.Domains.Progression.XpCurve)
 local TechniqueRules = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueRules)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
 local TouchAimController = require(script.Parent.Parent.Input.TouchAimController)
@@ -70,6 +71,17 @@ local HUDController = {
 	SLOT_MESSAGE = "Message",
 	TOUCH_MESSAGE = "TechniqueMessage",
 	-- Attributes do véu de recarga (Cooldown) de cada widget.
+	-- Peças da progressão na HUD (StudioAssets.spec usa). XpBar tem Fill e Label como as outras.
+	PROGRESS_PARTS = table.freeze({
+		XpBar = "GuiObject",
+		LevelLabel = "TextLabel",
+		LevelUp = "TextLabel",
+	} :: { [string]: string }),
+	-- Attributes do aviso HUD.LevelUp (sobe e some).
+	LEVEL_UP_SPEC = table.freeze({
+		Duration = { default = 2, min = 0.1, max = 10 },
+		Rise = { default = 30, min = 0, max = 300 },
+	} :: Attributes.Spec),
 	COOLDOWN_SPEC = table.freeze({
 		FillMode = { default = "Vertical", oneOf = HudMath.COOLDOWN_FILLS },
 	} :: Attributes.Spec),
@@ -85,10 +97,17 @@ local HUDController = {
 local ctx: Lifecycle.Context
 type InputController = typeof(require(script.Parent.Parent.Input.InputController))
 type TechniqueController = typeof(require(script.Parent.Parent.Techniques.TechniqueController))
+type ProgressionController = typeof(require(script.Parent.Parent.Progression.ProgressionController))
 local input: InputController
 local techniques: TechniqueController
+local progression: ProgressionController
 local healthBar: Bar
 local energyBar: Bar
+local xpBar: Bar
+local levelLabel: TextLabel?
+local levelUp: TextLabel?
+local levelUpHome: UDim2?
+local levelUpTween: Tween?
 local slots: { [number]: Slot } = {}
 local techniqueBar: GuiObject?
 -- slot → widgets (o do PC e o do toque; só um aparece por vez, os dois ficam em dia)
@@ -306,6 +325,54 @@ local function update()
 	end
 end
 
+-- Barra de XP (fração do nível atual) e "Nv. N".
+local function refreshProgress()
+	if xpBar.fill then
+		local fraction = XpCurve.fraction(progression.xp, progression.xpToNext)
+		xpBar.fill.Size = UDim2.fromScale(fraction, xpBar.fill.Size.Y.Scale)
+	end
+	if xpBar.label then
+		xpBar.label.Text = if progression.xpToNext > 0
+			then Strings.format("hud.xp", {
+				xp = tostring(math.floor(progression.xp)),
+				next = tostring(progression.xpToNext),
+			})
+			else Strings.get("hud.xpMax")
+	end
+	if levelLabel then
+		levelLabel.Text = Strings.format("hud.level", { level = tostring(progression.level) })
+	end
+end
+
+-- "Nível N!" sobe e some (tempos nos Attributes de HUD.LevelUp).
+local function playLevelUp(level: number)
+	local label, home = levelUp, levelUpHome
+	if not label or not home then
+		return
+	end
+	if levelUpTween then
+		levelUpTween:Cancel()
+	end
+	local values = Attributes.read(label, HUDController.LEVEL_UP_SPEC)
+	label.Text = Strings.format("hud.levelUp", { level = tostring(level) })
+	label.Position = home
+	label.TextTransparency = 0
+	label.Visible = true
+	local info = TweenInfo.new(values.Duration, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	local tween = TweenService:Create(label, info, {
+		Position = home - UDim2.fromOffset(0, values.Rise),
+		TextTransparency = 1,
+	})
+	tween.Completed:Connect(function(state)
+		if state == Enum.PlaybackState.Completed then
+			label.Visible = false
+			label.Position = home
+		end
+	end)
+	levelUpTween = tween
+	tween:Play()
+end
+
 -- Botões de toque: espera o MobileControls (pode chegar ao cliente depois da HUD; sem esperar,
 -- os botões ficavam sem custo/aviso/recarga). Não trava o start: roda à parte e redesenha.
 local function bindTouchButtons(playerGui: Instance)
@@ -334,6 +401,7 @@ end
 function HUDController:start()
 	input = ctx.get("InputController")
 	techniques = ctx.get("TechniqueController")
+	progression = ctx.get("ProgressionController")
 
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 	local hud = playerGui:WaitForChild("HUD", 10)
@@ -345,6 +413,14 @@ function HUDController:start()
 	local energy = hud:FindFirstChild("EnergyBar", true)
 	healthBar = { fill = guiObject(health, "Fill"), label = textLabel(health, "Label") }
 	energyBar = { fill = guiObject(energy, "Fill"), label = textLabel(energy, "Label") }
+	local xp = hud:FindFirstChild("XpBar", true)
+	xpBar = { fill = guiObject(xp, "Fill"), label = textLabel(xp, "Label") }
+	levelLabel = textLabel(hud, "LevelLabel")
+	levelUp = textLabel(hud, "LevelUp")
+	if levelUp then
+		levelUpHome = levelUp.Position
+		levelUp.Visible = false
+	end
 
 	local bar = hud:FindFirstChild("TechniqueBar", true)
 	techniqueBar = if bar and bar:IsA("GuiObject") then bar else nil
@@ -376,6 +452,9 @@ function HUDController:start()
 
 	refreshSlots()
 	refreshCosts()
+	refreshProgress()
+	progression.changed:connect(refreshProgress)
+	progression.leveledUp:connect(playLevelUp)
 	techniques.changed:connect(refreshSlots)
 	techniques.changed:connect(refreshCosts)
 	techniques.rejected:connect(function(index: number, reason: string)

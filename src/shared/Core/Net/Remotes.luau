@@ -53,10 +53,11 @@ export type TechniqueReleasePayload = { slot: number, direction: Vector3, aimOff
 export type EquipSupportPayload = { techniqueSlot: number, supportSlot: number, supportId: string }
 export type UnequipSupportPayload = { techniqueSlot: number, supportSlot: number }
 -- Barra do jogador: slot → id da técnica ("" = vazio) e seus slots de suporte (false = vazio;
--- o tamanho da lista é o número de slots). Leva os suportes possuídos e a energia (Resources
--- é não-confiável e pode se perder no join).
+-- o tamanho da lista é o número de slots). Leva as técnicas e suportes possuídos e a energia
+-- (Resources é não-confiável e pode se perder no join).
 export type LoadoutPayload = {
 	slots: { [number]: { techniqueId: string, supports: { string | false } } },
+	ownedTechniques: { string },
 	ownedSupports: { string },
 	energy: number,
 	maxEnergy: number,
@@ -160,6 +161,17 @@ export type PlayerDiedPayload = { options: { string } }
 export type RespawnRequestPayload = { option: string }
 -- Último checkpoint ativado pelo jogador ("" = nenhum: renasce na entrada da área).
 export type CheckpointReachedPayload = { areaId: string, checkpointId: string }
+
+-- Progresso do jogador (Progression): nível, XP dentro do nível, XP para o próximo (0 no
+-- nível máximo) e pontos de desbloqueio livres (derivados; podem ser negativos).
+-- `xpGained`: XP que motivou esta mensagem (0 no join e em desbloqueios).
+export type ProgressPayload = { level: number, xp: number, xpToNext: number, points: number, xpGained: number }
+-- Intenções da tela de desbloqueios. `kind`: "Technique" | "Support" (UnlockRules.KINDS).
+export type UnlockPayload = { kind: string, id: string }
+export type RefundPayload = { kind: string, id: string }
+export type RefundAllPayload = {}
+-- O servidor recusou um desbloqueio/devolução (motivo de UnlockRules).
+export type UnlockRejectedPayload = { reason: string }
 
 -- Eventos -------------------------------------------------------------------
 
@@ -394,6 +406,48 @@ local events = {
 		},
 		rateLimit = { count = 5, window = 1 },
 	}) :: Event<RespawnRequestPayload>,
+
+	-- Estado: nível, XP e pontos (no join, ao ganhar XP e ao desbloquear/devolver).
+	Progress = define("Progress", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<ProgressPayload>,
+
+	-- Intenção: desbloquear uma técnica ou suporte (nível e pontos checados no servidor).
+	Unlock = define("Unlock", {
+		direction = "ToServer",
+		reliable = true,
+		schema = {
+			kind = { type = "string", maxLen = 16 },
+			id = { type = "string", maxLen = 32 },
+		},
+		rateLimit = { count = 6, window = 1 },
+	}) :: Event<UnlockPayload>,
+
+	-- Intenção: devolver um desbloqueio (respec gratuito; o kit inicial não sai).
+	Refund = define("Refund", {
+		direction = "ToServer",
+		reliable = true,
+		schema = {
+			kind = { type = "string", maxLen = 16 },
+			id = { type = "string", maxLen = 32 },
+		},
+		rateLimit = { count = 6, window = 1 },
+	}) :: Event<RefundPayload>,
+
+	-- Intenção: devolver tudo (fica só o kit inicial).
+	RefundAll = define("RefundAll", {
+		direction = "ToServer",
+		reliable = true,
+		schema = {},
+		rateLimit = { count = 2, window = 1 },
+	}) :: Event<RefundAllPayload>,
+
+	-- O servidor recusou um desbloqueio/devolução.
+	UnlockRejected = define("UnlockRejected", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<UnlockRejectedPayload>,
 
 	-- O checkpoint ativo do jogador mudou (o cliente acende o marcador só para ele).
 	CheckpointReached = define("CheckpointReached", {

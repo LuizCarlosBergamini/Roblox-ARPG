@@ -47,6 +47,7 @@ local TechniqueController = {
 	-- (motivo) — o servidor recusou uma troca de suporte.
 	loadoutRejected = Signal.new() :: Signal.Signal<string>,
 	loadout = {} :: TechniqueTypes.Loadout,
+	ownedTechniques = {} :: { string },
 	ownedSupports = {} :: { string },
 	cooldowns = TechniqueRules.newCooldowns(),
 	-- slot → recarga efetiva do último uso (a HUD desenha a fração em cima dela)
@@ -264,6 +265,7 @@ local function onLoadout(payload: Remotes.LoadoutPayload)
 		end
 	end
 	TechniqueController.loadout = loadout
+	TechniqueController.ownedTechniques = table.clone(payload.ownedTechniques)
 	TechniqueController.ownedSupports = table.clone(payload.ownedSupports)
 	TechniqueController.energy = payload.energy
 	TechniqueController.maxEnergy = payload.maxEnergy
