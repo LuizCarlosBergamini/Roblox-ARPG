@@ -127,9 +127,13 @@ local function strike(record: Record, action: MonsterAI.Action, now: number)
 			reachEnd = origin + offset.Unit * wall
 		end
 	end
+	-- Jogador: o CombatService confirma com a posição mais nova (a favor dele).
 	for _, target in combat.hostilesOf("Monsters") do
-		if MonsterAttacks.hits(attack, point, origin, reachEnd, target.getPosition(), target.hitRadius) then
-			combat.dealHit(record.combatant, target, hit)
+		local radius = target.hitRadius
+		if MonsterAttacks.hits(attack, point, origin, reachEnd, target.getPosition(), radius) then
+			combat.confirmHit(record.combatant, target, hit, function(position: Vector3): boolean
+				return MonsterAttacks.hits(attack, point, origin, reachEnd, position, radius)
+			end)
 		end
 	end
 

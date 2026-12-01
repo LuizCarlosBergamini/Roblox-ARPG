@@ -2,6 +2,9 @@
 -- Autoridade do rolamento (CLAUDE.md §9.1). O cliente pede `Dodge(direction)`;
 -- o servidor aplica a recarga e guarda quando o rolamento começou, para que
 -- o combate pergunte se um golpe foi evitado (`resolveIncomingHit`).
+-- Também mede a ida e volta de cada jogador (sonda LatencyProbe → eco LatencyEcho) para saber
+-- quão atrasada é a posição do personagem no servidor (`positionLag`, usado pelo
+-- CombatService.confirmHit). A espera atual fica no Attribute HitGrace do personagem.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -11,6 +14,8 @@ local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
+local HitConfirmConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.HitConfirmConfig)
+local HitConfirmRules = require(ReplicatedStorage.Shared.Domains.Combat.HitConfirmRules)
 local MovementConfig = require(ReplicatedStorage.Shared.Domains.Movement.Data.MovementConfig)
 local DodgeRules = require(ReplicatedStorage.Shared.Domains.Movement.DodgeRules)
 local MovementCheck = require(ReplicatedStorage.Shared.Domains.Movement.MovementCheck)
@@ -32,6 +37,8 @@ type PlayerState = {
 	speedPeak: number,
 	-- Último teleporte feito pelo servidor (MovementCheck aceita a posição antiga por um tempo).
 	teleport: MovementCheck.Teleport?,
+	-- Sondas de latência e média da ida e volta (HitConfirmRules).
+	latency: HitConfirmRules.LatencyState,
 }
 
 local MovementService = {
@@ -39,6 +46,8 @@ local MovementService = {
 	-- (player) — um rolamento começou (técnicas carregando são canceladas).
 	dodged = Signal.new() :: Signal.Signal<Player>,
 }
+
+local HIT_GRACE_ATTRIBUTE = "HitGrace"
 
 local states: { [Player]: PlayerState } = {}
 local net: NetModule.Net
@@ -72,6 +81,15 @@ local function applyWalkSpeed(player: Player, state: PlayerState)
 	end
 end
 
+-- Diagnóstico: a espera atual de confirmação de golpe, visível no Studio (Properties do
+-- personagem → Attributes → HitGrace).
+local function publishGrace(player: Player, state: PlayerState)
+	local character = player.Character
+	if character then
+		character:SetAttribute(HIT_GRACE_ATTRIBUTE, HitConfirmRules.graceFor(state.latency.rtt, HitConfirmConfig))
+	end
+end
+
 local function setupCharacter(player: Player, character: Model)
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
 	local state = states[player]
@@ -85,6 +103,9 @@ local function setupCharacter(player: Player, character: Model)
 	humanoid.JumpHeight = 0
 	character:WaitForChild("HumanoidRootPart")
 	resetBaseline(player)
+	if state then
+		publishGrace(player, state)
+	end
 end
 
 local function onPlayerAdded(player: Player)
@@ -96,6 +117,7 @@ local function onPlayerAdded(player: Player)
 		lastCheck = os.clock(),
 		speedMultipliers = {},
 		speedPeak = MovementConfig.WALK_SPEED,
+		latency = HitConfirmRules.newLatency(),
 	}
 	trove:Connect(player.CharacterAdded, function(character: Model)
 		setupCharacter(player, character)
@@ -126,6 +148,25 @@ local function onDodge(player: Player, _payload: Remotes.DodgePayload)
 	end
 	DodgeRules.start(state.dodge, now)
 	MovementService.dodged:fire(player)
+end
+
+local function sendProbes(now: number)
+	for player, state in states do
+		if HitConfirmRules.probeDue(state.latency, now, HitConfirmConfig) then
+			local id = HitConfirmRules.startProbe(state.latency, now, HitConfirmConfig)
+			net.fireClient(player, Remotes.events.LatencyProbe, { id = id })
+		end
+	end
+end
+
+local function onLatencyEcho(player: Player, payload: Remotes.LatencyEchoPayload)
+	local state = states[player]
+	if not state then
+		return
+	end
+	if HitConfirmRules.onEcho(state.latency, payload.id, os.clock(), HitConfirmConfig) then
+		publishGrace(player, state)
+	end
 end
 
 -- Compara cada personagem com a última posição aceita; deslocamento impossível volta.
@@ -172,6 +213,7 @@ end
 function MovementService:init(ctx: Lifecycle.Context)
 	net = ctx.net
 	net.onServer(Remotes.events.Dodge, onDodge)
+	net.onServer(Remotes.events.LatencyEcho, onLatencyEcho)
 end
 
 function MovementService:start()
@@ -181,7 +223,9 @@ function MovementService:start()
 		onPlayerAdded(player)
 	end
 	RunService.Heartbeat:Connect(function()
-		checkMovement(os.clock())
+		local now = os.clock()
+		checkMovement(now)
+		sendProbes(now)
 	end)
 end
 
@@ -216,6 +260,14 @@ end
 function MovementService.isRolling(player: Player): boolean
 	local state = states[player]
 	return state ~= nil and DodgeRules.isRolling(state.dodge, os.clock(), MovementConfig.Dodge)
+end
+
+-- API pública para o combate: quanto esperar antes de confirmar um golpe em `player` (a posição
+-- dele no servidor está atrasada ~ida e volta + suavização da réplica). Sempre dentro de
+-- [MIN_GRACE, MAX_GRACE] do HitConfirmConfig.
+function MovementService.positionLag(player: Player): number
+	local state = states[player]
+	return HitConfirmRules.graceFor(state and state.latency.rtt, HitConfirmConfig)
 end
 
 -- API pública para o combate: resolve um golpe que acabou de atingir `player`.
