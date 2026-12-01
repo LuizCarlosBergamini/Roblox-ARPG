@@ -139,6 +139,9 @@ export type MonsterSpawnInfo = {
 	position: Vector3,
 	yaw: number,
 	hp: number, -- fração 0..1
+	-- Tempo do SERVIDOR em que `position` foi calculada (o mesmo relógio dos snapshots). O
+	-- cliente não pode usar o próprio relógio aqui: ele está atrasado pela latência.
+	time: number,
 }
 export type MonsterSpawnedPayload = { monsters: { MonsterSpawnInfo } }
 export type MonsterDespawnedPayload = { ids: { number } }

@@ -10,10 +10,19 @@ local TAU = 2 * math.pi
 
 -- Acrescenta um snapshot em ordem de tempo. Snapshot repetido ou mais velho que o último
 -- (pacote fora de ordem) é descartado. Mantém no máximo `maxSamples`. Devolve se aceitou.
-function MonsterInterpolation.push(samples: { Sample }, sample: Sample, maxSamples: number): boolean
+--
+-- `holdGap` (opcional): o servidor não reenvia monstro parado, então um silêncio maior que
+-- `holdGap` seguido de uma posição nova quer dizer "ficou parado e acabou de andar". Sem nada,
+-- a interpolação espalharia o primeiro passo por todo o silêncio (o monstro "desliza" antes de
+-- andar). Por isso entra antes uma amostra de "segurar" na posição antiga, `holdGap/2` antes
+-- da nova.
+function MonsterInterpolation.push(samples: { Sample }, sample: Sample, maxSamples: number, holdGap: number?): boolean
 	local last = samples[#samples]
 	if last and sample.time <= last.time then
 		return false
+	end
+	if last and holdGap and sample.time - last.time > holdGap and last.position ~= sample.position then
+		table.insert(samples, { time = sample.time - holdGap / 2, position = last.position, yaw = last.yaw })
 	end
 	table.insert(samples, sample)
 	while #samples > math.max(1, maxSamples) do

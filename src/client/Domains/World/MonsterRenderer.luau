@@ -26,6 +26,7 @@ local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 local MonsterInterpolation = require(ReplicatedStorage.Shared.Domains.World.MonsterInterpolation)
 local MonsterLocomotion = require(ReplicatedStorage.Shared.Domains.World.MonsterLocomotion)
 local MonsterSnapshot = require(ReplicatedStorage.Shared.Domains.World.MonsterSnapshot)
+local SnapshotClock = require(ReplicatedStorage.Shared.Domains.World.SnapshotClock)
 local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
 local MonsterFade = require(script.Parent.MonsterFade)
 local VfxTemplates = require(script.Parent.Parent.Parent.Core.VfxTemplates)
@@ -52,6 +53,9 @@ type Monster = {
 	anim: MonsterSnapshot.AnimState,
 	track: MonsterLocomotion.Locomotion?,
 	lastPosition: Vector3?,
+	-- Tempo do último pacote cuja vida/animação foi aplicada. Separado da interpolação: um golpe
+	-- entre dois pensares da IA muda a vida sem mudar o tempo da posição (amostra repetida).
+	lastPacketTime: number,
 	dying: boolean,
 }
 
@@ -80,6 +84,26 @@ local collidersEnabled = true
 -- Buffers reaproveitados para mover todos os modelos numa chamada só (BulkMoveTo).
 local moveParts: { BasePart } = {}
 local moveFrames: { CFrame } = {}
+
+-- Relógio de reprodução único (todos os monstros chegam nos mesmos pacotes): o atraso de desenho
+-- se adapta à latência e ao jitter da conexão deste cliente (SnapshotClock).
+local CLOCK_CONFIG: SnapshotClock.Config = table.freeze({
+	sendInterval = MonsterConfig.SNAPSHOT_INTERVAL,
+	sampleAge = MonsterConfig.AI_TICK,
+	minBuffer = MonsterConfig.MIN_BUFFER,
+	maxBuffer = MonsterConfig.MAX_BUFFER,
+	smoothing = MonsterConfig.JITTER_SMOOTHING,
+	gapWindow = MonsterConfig.GAP_WINDOW,
+	slew = MonsterConfig.CLOCK_SLEW,
+	snap = MonsterConfig.CLOCK_SNAP,
+})
+local clock = SnapshotClock.new()
+-- Diagnóstico (Attributes na pasta ClientMonsters, para medir com o Network Simulator):
+-- RenderBuffer/Jitter em segundos; StarvedFrames = frames em que algum monstro andando ficou sem
+-- snapshot à frente (parou e vai pular). Escrito a cada DIAGNOSTICS_INTERVAL.
+local DIAGNOSTICS_INTERVAL = 0.5
+local diagnosticsTimer = 0
+local starvedFrames = 0
 
 local function templatesFolder(): Instance?
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
@@ -262,11 +286,14 @@ local function add(info: Remotes.MonsterSpawnInfo)
 		anim = "Idle",
 		track = nil,
 		lastPosition = nil,
+		lastPacketTime = -math.huge,
 		dying = false,
 	}
+	-- Tempo do servidor que veio no cadastro (o relógio do cliente estaria atrasado pela latência
+	-- e faria os próximos snapshots parecerem "velhos" e serem descartados).
 	MonsterInterpolation.push(
 		monster.samples,
-		{ time = workspace:GetServerTimeNow(), position = info.position, yaw = info.yaw },
+		{ time = info.time, position = info.position, yaw = info.yaw },
 		MonsterConfig.MAX_SAMPLES
 	)
 	monsters[info.id] = monster
@@ -286,15 +313,20 @@ local function onSnapshot(buf: buffer)
 	if not packet then
 		return
 	end
+	SnapshotClock.onPacket(clock, packet.time, os.clock(), CLOCK_CONFIG)
 	for _, item in packet.entries do
 		local monster = monsters[item.id]
 		if monster and not monster.dying then
-			local accepted = MonsterInterpolation.push(
+			-- Posição: pelo instante em que o servidor a calculou (pode ser repetida: descartada).
+			MonsterInterpolation.push(
 				monster.samples,
-				{ time = packet.time, position = item.position, yaw = item.yaw },
-				MonsterConfig.MAX_SAMPLES
+				{ time = item.time or packet.time, position = item.position, yaw = item.yaw },
+				MonsterConfig.MAX_SAMPLES,
+				MonsterConfig.HOLD_GAP
 			)
-			if accepted then
+			-- Vida/animação: de qualquer pacote mais novo, mesmo que a posição não tenha mudado.
+			if packet.time > monster.lastPacketTime then
+				monster.lastPacketTime = packet.time
 				if item.hp ~= monster.entry.hp then
 					setHealth(monster, item.hp)
 				end
@@ -344,11 +376,28 @@ local function onDespawned(payload: Remotes.MonsterDespawnedPayload)
 	end
 end
 
+local function writeDiagnostics(dt: number)
+	diagnosticsTimer += dt
+	if diagnosticsTimer < DIAGNOSTICS_INTERVAL then
+		return
+	end
+	diagnosticsTimer = 0
+	folder:SetAttribute("RenderBuffer", clock.buffer)
+	folder:SetAttribute("Jitter", clock.jitter)
+	folder:SetAttribute("StarvedFrames", starvedFrames)
+end
+
 local function render(dt: number)
-	local renderTime = workspace:GetServerTimeNow() - MonsterConfig.INTERPOLATION_DELAY
+	-- Antes do primeiro snapshot: desenha a última amostra de cada um (a do cadastro).
+	local renderTime = SnapshotClock.advance(clock, os.clock(), dt, CLOCK_CONFIG) or math.huge
+	local starved = false
 	table.clear(moveParts)
 	table.clear(moveFrames)
 	for _, monster in monsters do
+		local newest = monster.samples[#monster.samples]
+		if newest and monster.anim == "Move" and renderTime ~= math.huge and renderTime > newest.time then
+			starved = true
+		end
 		local position, yaw = MonsterInterpolation.sample(monster.samples, renderTime)
 		if position and yaw then
 			monster.entry.position = position
@@ -372,6 +421,10 @@ local function render(dt: number)
 	if #moveParts > 0 then
 		workspace:BulkMoveTo(moveParts, moveFrames, Enum.BulkMoveMode.FireCFrameChanged)
 	end
+	if starved then
+		starvedFrames += 1
+	end
+	writeDiagnostics(dt)
 end
 
 local function readSettings()

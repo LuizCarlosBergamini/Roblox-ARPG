@@ -26,6 +26,10 @@ export type MonsterRecord = {
 	home: Vector3,
 	ai: MonsterAI.AIState,
 	lastThink: number,
+	-- Tempo do SERVIDOR (workspace:GetServerTimeNow) do último pensar: o instante a que
+	-- `position` corresponde. Vai em cada snapshot para o cliente interpolar pelo tempo real do
+	-- passo (o monstro só anda quando pensa, não quando o snapshot é enviado).
+	sampledAt: number,
 	lastGroundCheck: number,
 	anim: MonsterSnapshot.AnimState,
 	-- Avanço do bote/investida em andamento (ignora perseguição e separação).

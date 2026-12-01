@@ -44,6 +44,46 @@ return function(t: any)
 		end)
 	end)
 
+	t.describe("tick", function()
+		-- Sem deriva: a sobra é guardada, então 10 s a 64 fps dão os 100 envios de 10 Hz
+		-- (zerar o acumulador daria um envio a cada 7 frames = ~91).
+		t.test("keeps the rate without drift", function()
+			local accumulator, fired = 0, 0
+			for _ = 1, 640 do
+				local fire
+				fire, accumulator = MonsterScheduler.tick(accumulator, 1 / 64, 0.1)
+				if fire then
+					fired += 1
+				end
+			end
+			expect.truthy(fired >= 99 and fired <= 100)
+		end)
+
+		-- Travada de 1 s: dispara agora e no máximo mais uma vez para recuperar, sem rajada.
+		t.test("a long frame fires once plus at most one catch-up", function()
+			local fire, accumulator = MonsterScheduler.tick(0, 1, 0.1)
+			expect.truthy(fire)
+			expect.equal(accumulator, 0.1)
+			fire, accumulator = MonsterScheduler.tick(accumulator, 1 / 64, 0.1)
+			expect.truthy(fire)
+			fire, accumulator = MonsterScheduler.tick(accumulator, 1 / 64, 0.1)
+			expect.falsy(fire)
+		end)
+
+		-- dt zero/negativo só não soma; intervalo inválido nunca dispara.
+		t.test("zero dt or invalid interval", function()
+			local fire, accumulator = MonsterScheduler.tick(0.05, 0, 0.1)
+			expect.falsy(fire)
+			expect.equal(accumulator, 0.05)
+			fire, accumulator = MonsterScheduler.tick(0.05, -1, 0.1)
+			expect.falsy(fire)
+			expect.equal(accumulator, 0.05)
+			fire, accumulator = MonsterScheduler.tick(5, 1, 0)
+			expect.falsy(fire)
+			expect.equal(accumulator, 0)
+		end)
+	end)
+
 	t.describe("anyWithin", function()
 		-- Borda incluída, altura ignorada, lista vazia = ninguém.
 		t.test("edge included, height ignored, empty list is false", function()
