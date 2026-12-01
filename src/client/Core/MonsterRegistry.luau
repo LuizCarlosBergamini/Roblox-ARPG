@@ -14,6 +14,18 @@ export type Entry = {
 local MonsterRegistry = {}
 
 local entries: { [number]: Entry } = {}
+-- Instante do SERVIDOR que os monstros desenhados representam agora (relógio do SnapshotClock);
+-- nil antes do primeiro snapshot. Vai nos golpes do jogador (`renderTime`) para o servidor
+-- julgá-los contra o que ele estava vendo.
+local currentRenderTime: number? = nil
+
+function MonsterRegistry.setRenderTime(time: number?)
+	currentRenderTime = time
+end
+
+function MonsterRegistry.renderTime(): number?
+	return currentRenderTime
+end
 
 function MonsterRegistry.set(entry: Entry)
 	entries[entry.id] = entry

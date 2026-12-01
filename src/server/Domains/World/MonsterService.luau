@@ -19,6 +19,8 @@ local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
 local HitShapes = require(ReplicatedStorage.Shared.Domains.Combat.HitShapes)
+local PositionHistory = require(ReplicatedStorage.Shared.Domains.Combat.PositionHistory)
+local RewindConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.RewindConfig)
 local MonsterConfig = require(ReplicatedStorage.Shared.Domains.World.Data.MonsterConfig)
 local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 local MonsterAI = require(ReplicatedStorage.Shared.Domains.World.MonsterAI)
@@ -249,6 +251,8 @@ local function think(record: Record, now: number, serverNow: number)
 	record.sampledAt = serverNow
 	if not MonsterScheduler.anyWithin(record.position, playerPositions, MonsterConfig.ACTIVATION_RADIUS) then
 		record.anim = "Idle"
+		-- Parado também é uma posição "fresca" (a mesma que vai nos snapshots).
+		PositionHistory.push(record.history, serverNow, record.position)
 		return -- dormindo
 	end
 
@@ -305,6 +309,8 @@ local function think(record: Record, now: number, serverNow: number)
 		strike(record, action, now)
 	end
 	move(record, goal, stop, dt, now)
+	-- Depois do passo: `record.position` vale em `serverNow`, o mesmo instante dos snapshots.
+	PositionHistory.push(record.history, serverNow, record.position)
 end
 
 local function removeRecord(record: Record)
@@ -392,6 +398,9 @@ function MonsterService.spawn(monsterId: string, cframe: CFrame, options: SpawnO
 	local now = os.clock()
 	local position = snapToGround(cframe.Position, rootHeightOf(def))
 	local look = cframe.LookVector
+	local spawnedAt = workspace:GetServerTimeNow()
+	local history = PositionHistory.new(RewindConfig.HISTORY_CAPACITY)
+	PositionHistory.push(history, spawnedAt, position)
 	local record: Record
 	local combatant = combat.registerVirtual({
 		team = "Monsters",
@@ -399,6 +408,7 @@ function MonsterService.spawn(monsterId: string, cframe: CFrame, options: SpawnO
 		mitigation = stats.mitigation,
 		stack = stack,
 		hitRadius = def.bodyRadius,
+		history = history,
 	}, function()
 		return record.position
 	end, function()
@@ -417,7 +427,8 @@ function MonsterService.spawn(monsterId: string, cframe: CFrame, options: SpawnO
 		home = position,
 		ai = MonsterAI.newState(now),
 		lastThink = now,
-		sampledAt = workspace:GetServerTimeNow(),
+		sampledAt = spawnedAt,
+		history = history,
 		lastGroundCheck = now,
 		anim = "Idle",
 		dash = nil,

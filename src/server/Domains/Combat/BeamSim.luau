@@ -20,6 +20,9 @@ export type BeamParams = {
 	duration: number,
 	sweepDegrees: number,
 	delay: number, -- segundos até começar (0 = já)
+	-- Quanto o mundo julgado está atrás do relógio do servidor (s): o feixe de um jogador acerta
+	-- os monstros onde ele os via. nil = posição de agora (monstros e clones sem recuo).
+	rewindLag: number?,
 }
 
 type Live = {
@@ -73,7 +76,8 @@ local function step()
 		local elapsed = now - entry.startAt
 		local direction = BeamRules.sweepDirection(params.direction, elapsed, params.duration, params.sweepDegrees)
 		local wall = CombatQuery.wallDistance(params.origin, direction * params.length)
-		local targets = CombatQuery.targets(entry.caster.team)
+		local lag = params.rewindLag
+		local targets = CombatQuery.targets(entry.caster.team, if lag then workspace:GetServerTimeNow() - lag else nil)
 		for _, targetId in
 			BeamRules.hits(params.origin, direction, params.length, params.width, targets, wall, entry.hitIds)
 		do

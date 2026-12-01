@@ -31,6 +31,7 @@ local function cast(context: EffectTypes.CastContext)
 		else nil
 
 	local hit = EffectTypes.hitSpec(context)
+	local rewindLag = EffectTypes.rewindLag(context)
 	for index = 1, count do
 		-- Leque centrado na direção da mira.
 		local angle = (index - (count + 1) / 2) * spread
@@ -41,6 +42,7 @@ local function cast(context: EffectTypes.CastContext)
 			radius = effect.radius or 1,
 			pierce = pierce,
 			spiral = spiral,
+			rewindLag = rewindLag,
 		})
 	end
 end

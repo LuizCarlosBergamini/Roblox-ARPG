@@ -23,6 +23,7 @@ local DamageCalculator = require(ReplicatedStorage.Shared.Domains.Combat.DamageC
 local DefenseRules = require(ReplicatedStorage.Shared.Domains.Combat.DefenseRules)
 local HitConfirmRules = require(ReplicatedStorage.Shared.Domains.Combat.HitConfirmRules)
 local ModifierStack = require(ReplicatedStorage.Shared.Domains.Combat.ModifierStack)
+local PositionHistory = require(ReplicatedStorage.Shared.Domains.Combat.PositionHistory)
 local SustainRules = require(ReplicatedStorage.Shared.Domains.Combat.SustainRules)
 local TeamIndex = require(ReplicatedStorage.Shared.Domains.Combat.TeamIndex)
 local Classes = require(ReplicatedStorage.Shared.Domains.Progression.Data.Classes)
@@ -44,6 +45,9 @@ export type Combatant = {
 	humanoid: Humanoid?,
 	getPosition: () -> Vector3,
 	getCFrame: () -> CFrame,
+	-- Posições recentes (só combatentes virtuais; quem registra é dono de preencher). Permite
+	-- julgar o golpe de um jogador pelo instante que ele estava vendo (positionAt).
+	history: PositionHistory.History?,
 	health: number,
 	maxHealth: number,
 	stack: ModifierStack.ModifierStack,
@@ -132,6 +136,7 @@ export type CombatantInfo = {
 	stack: ModifierStack.ModifierStack?,
 	hitRadius: number?,
 	player: Player?,
+	history: PositionHistory.History?,
 }
 
 local function add(combatant: Combatant)
@@ -158,6 +163,7 @@ local function newCombatant(info: CombatantInfo, getPosition: () -> Vector3, get
 		humanoid = nil,
 		getPosition = getPosition,
 		getCFrame = getCFrame,
+		history = info.history,
 		health = info.maxHealth,
 		maxHealth = info.maxHealth,
 		stack = info.stack or ModifierStack.new(),
@@ -203,6 +209,19 @@ end
 
 -- Posição de qualquer combatente (personagem ou virtual).
 function CombatService.positionOf(combatant: Combatant): Vector3
+	return combatant.getPosition()
+end
+
+-- Posição do combatente no instante `time` (relógio do servidor, já limitado por RewindRules):
+-- onde ele estava quando o jogador o viu. Sem `time` ou sem histórico, é a posição de agora.
+function CombatService.positionAt(combatant: Combatant, time: number?): Vector3
+	local history = combatant.history
+	if time and history then
+		local sampled = PositionHistory.sampleAt(history, time)
+		if sampled then
+			return sampled
+		end
+	end
 	return combatant.getPosition()
 end
 

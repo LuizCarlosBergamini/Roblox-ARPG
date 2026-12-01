@@ -49,9 +49,11 @@ export type LatencyEchoPayload = { id: number }
 
 -- `aimOffset` (opcional): ponto mirado relativo ao personagem (o servidor limita ao alcance).
 -- Usado por quem mira num ponto (Passo Relâmpago, clones do Eco Fantasma).
-export type UseTechniquePayload = { slot: number, direction: Vector3, aimOffset: Vector3? }
+-- `renderTime` (opcional): instante do servidor que o cliente estava desenhando (relógio dos
+-- monstros); o servidor limita o recuo (RewindRules) e julga o golpe nesse instante.
+export type UseTechniquePayload = { slot: number, direction: Vector3, aimOffset: Vector3?, renderTime: number? }
 export type TechniqueChargeStartPayload = { slot: number }
-export type TechniqueReleasePayload = { slot: number, direction: Vector3, aimOffset: Vector3? }
+export type TechniqueReleasePayload = { slot: number, direction: Vector3, aimOffset: Vector3?, renderTime: number? }
 export type EquipSupportPayload = { techniqueSlot: number, supportSlot: number, supportId: string }
 export type UnequipSupportPayload = { techniqueSlot: number, supportSlot: number }
 -- Barra do jogador: slot → id da técnica ("" = vazio) e seus slots de suporte (false = vazio;
@@ -269,6 +271,7 @@ local events = {
 			slot = { type = "integer", min = 1, max = 5 },
 			direction = { type = "Vector3", max = 1.01 },
 			aimOffset = { type = "Vector3", max = 500, optional = true },
+			renderTime = { type = "number", min = 0, max = 1e10, optional = true },
 		},
 		rateLimit = { count = 12, window = 1 },
 	}) :: Event<UseTechniquePayload>,
@@ -291,6 +294,7 @@ local events = {
 			slot = { type = "integer", min = 1, max = 5 },
 			direction = { type = "Vector3", max = 1.01 },
 			aimOffset = { type = "Vector3", max = 500, optional = true },
+			renderTime = { type = "number", min = 0, max = 1e10, optional = true },
 		},
 		rateLimit = { count = 8, window = 1 },
 	}) :: Event<TechniqueReleasePayload>,

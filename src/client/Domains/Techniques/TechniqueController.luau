@@ -19,8 +19,10 @@ local Supports = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Suppor
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
 local ChargeRules = require(ReplicatedStorage.Shared.Domains.Techniques.ChargeRules)
 local SupportResolver = require(ReplicatedStorage.Shared.Domains.Techniques.SupportResolver)
+local EffectGeometry = require(ReplicatedStorage.Shared.Domains.Techniques.EffectGeometry)
 local TechniqueRules = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueRules)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
+local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
 local AimMath = require(script.Parent.AimMath)
 
@@ -40,6 +42,10 @@ local TechniqueController = {
 	name = "TechniqueController",
 	-- Disparado quando barra, suportes, energia, carga ou recargas mudam (HUD/painel escutam).
 	changed = Signal.new() :: Signal.Signal<>,
+	-- (id do alvo) — o golpe que acabei de lançar acerta este monstro NA TELA (mesma geometria
+	-- do servidor, contra os monstros como desenhados). O servidor confirma depois; o
+	-- CombatFeedbackController pisca na hora.
+	predictedHit = Signal.new() :: Signal.Signal<number>,
 	-- (slot, motivo) — uso recusado (pelo cliente antes de pedir, ou pelo servidor).
 	rejected = Signal.new() :: Signal.Signal<number, string>,
 	-- Barra/suportes mudaram (o servidor mandou um Loadout novo). Painel de suportes escuta.
@@ -194,6 +200,31 @@ local function predictUse(slot: number)
 	TechniqueController.changed:fire()
 end
 
+-- Monstros vivos como desenhados agora (posição interpolada + raio do corpo), como alvos das
+-- regras puras de acerto.
+local function drawnTargets(): { EffectGeometry.Target }
+	local targets: { EffectGeometry.Target } = {}
+	for id, entry in MonsterRegistry.all() do
+		local def = Monsters[entry.defId]
+		if def and entry.alive and entry.hp > 0 then
+			table.insert(targets, { id = id, position = entry.position, radius = def.bodyRadius })
+		end
+	end
+	return targets
+end
+
+-- Acerto imediato na tela: roda a MESMA geometria do servidor contra os monstros desenhados.
+-- Só feedback — o dano e a decisão continuam do servidor (um erro aqui é corrigido por ele).
+local function previewHits(slot: number, root: BasePart, direction: Vector3)
+	local resolved = TechniqueController.resolve(slot)
+	if not resolved then
+		return
+	end
+	for _, id in EffectGeometry.previewHits(resolved.def, resolved.stack, root.Position, direction, drawnTargets()) do
+		TechniqueController.predictedHit:fire(id)
+	end
+end
+
 local function face(root: BasePart, direction: Vector3)
 	-- Virar o próprio personagem é permitido ao cliente (ele é dono da física dele).
 	root.CFrame = CFrame.lookAt(root.Position, root.Position + direction)
@@ -219,7 +250,13 @@ local function tryUse(slot: number, dragged: Vector3?, fromTouch: boolean)
 	local direction, aimOffset = resolveAim(root, def, dragged, fromTouch)
 	face(root, direction)
 	predictUse(slot)
-	ctx.net.fireServer(Remotes.events.UseTechnique, { slot = slot, direction = direction, aimOffset = aimOffset })
+	previewHits(slot, root, direction)
+	ctx.net.fireServer(Remotes.events.UseTechnique, {
+		slot = slot,
+		direction = direction,
+		aimOffset = aimOffset,
+		renderTime = MonsterRegistry.renderTime(),
+	})
 end
 
 local function release(slot: number, dragged: Vector3?, fromTouch: boolean)
@@ -241,10 +278,16 @@ local function release(slot: number, dragged: Vector3?, fromTouch: boolean)
 	if outcome == "Fire" then
 		face(root, direction)
 		predictUse(slot)
+		previewHits(slot, root, direction)
 	else
 		TechniqueController.changed:fire()
 	end
-	ctx.net.fireServer(Remotes.events.TechniqueRelease, { slot = slot, direction = direction, aimOffset = aimOffset })
+	ctx.net.fireServer(Remotes.events.TechniqueRelease, {
+		slot = slot,
+		direction = direction,
+		aimOffset = aimOffset,
+		renderTime = MonsterRegistry.renderTime(),
+	})
 end
 
 local function callVFX(techniqueId: string, method: string, payload: any)

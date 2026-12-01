@@ -390,6 +390,7 @@ end
 local function render(dt: number)
 	-- Antes do primeiro snapshot: desenha a última amostra de cada um (a do cadastro).
 	local renderTime = SnapshotClock.advance(clock, os.clock(), dt, CLOCK_CONFIG) or math.huge
+	MonsterRegistry.setRenderTime(if renderTime == math.huge then nil else renderTime)
 	local starved = false
 	table.clear(moveParts)
 	table.clear(moveFrames)

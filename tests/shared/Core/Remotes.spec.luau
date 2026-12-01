@@ -103,6 +103,20 @@ return function(t: any)
 		expect.falsy(Validate.check(schema, { slot = 1, direction = dir, aimOffset = Vector3.new(1e6, 0, 0) }))
 	end)
 
+	-- renderTime (rewind): opcional e finito, nunca negativo nem absurdo. O servidor ainda o limita
+	-- por RewindRules; aqui só se barra lixo de rede.
+	t.test("renderTime is optional and rejects junk on UseTechnique and TechniqueRelease", function()
+		for _, name in { "UseTechnique", "TechniqueRelease" } do
+			local schema = Remotes.defs[name].schema :: any
+			local base = { slot = 1, direction = Vector3.new(0, 0, -1) }
+			expect.truthy(Validate.check(schema, base))
+			expect.truthy(Validate.check(schema, { slot = 1, direction = base.direction, renderTime = 1.7e9 }))
+			for _, bad in { -1, 1e11, 0 / 0, math.huge, "1" } :: { any } do
+				expect.falsy(Validate.check(schema, { slot = 1, direction = base.direction, renderTime = bad :: any }))
+			end
+		end
+	end)
+
 	-- EquipSupport: id de suporte com tamanho limitado.
 	t.test("EquipSupport rejects oversized support ids", function()
 		local schema = Remotes.defs.EquipSupport.schema :: any

@@ -19,6 +19,9 @@ export type LaunchParams = {
 	radius: number,
 	pierce: number,
 	spiral: ProjectileRules.Spiral?,
+	-- Quanto o mundo julgado está atrás do relógio do servidor (s). Projéteis de jogador acertam
+	-- os monstros onde ele os via a cada passo; nil = posição de agora.
+	rewindLag: number?,
 }
 
 type Live = {
@@ -26,6 +29,7 @@ type Live = {
 	caster: CombatService.Combatant,
 	hit: CombatService.HitSpec,
 	projectile: ProjectileRules.Projectile,
+	rewindLag: number?,
 }
 
 local ProjectileSim = {}
@@ -65,7 +69,11 @@ local function step(dt: number)
 	table.clear(frameTargets)
 	for id, entry in live do
 		local projectile = entry.projectile
-		local targets = targetsFor(entry.caster.team)
+		-- Com recuo os alvos dependem do lag deste projétil: não entram no cache por time.
+		local lag = entry.rewindLag
+		local targets: { ProjectileRules.Target } = if lag
+			then CombatQuery.targets(entry.caster.team, workspace:GetServerTimeNow() - lag)
+			else targetsFor(entry.caster.team)
 		local wall = CombatQuery.wallDistance(projectile.position, ProjectileRules.nextDelta(projectile, dt))
 
 		local from = projectile.position
@@ -112,7 +120,7 @@ function ProjectileSim.launch(
 	nextId += 1
 	local projectile =
 		ProjectileRules.new(origin, direction, params.speed, params.range, params.radius, params.pierce, params.spiral)
-	live[nextId] = { id = nextId, caster = caster, hit = hit, projectile = projectile }
+	live[nextId] = { id = nextId, caster = caster, hit = hit, projectile = projectile, rewindLag = params.rewindLag }
 	local spiral = projectile.spiral
 	net.fireNear(origin, Remotes.events.ProjectileFired, {
 		id = nextId,

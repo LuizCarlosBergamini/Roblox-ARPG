@@ -29,7 +29,7 @@ local function pickTarget(context: EffectTypes.CastContext): CombatQuery.Target?
 	local picked = FlickerRules.pickTargets(
 		context.aimPoint,
 		context.origin,
-		CombatQuery.targets(context.caster.team),
+		CombatQuery.targets(context.caster.team, context.rewindTime),
 		context.def.range,
 		nth
 	)
@@ -91,11 +91,15 @@ local function cast(context: EffectTypes.CastContext)
 	local def = context.def
 	local effect = def.effect
 	local caster = context.caster
-	local destination = landingSpot(context, picked.position)
+	-- Quem e o que acerta vem do mundo que o jogador via (`picked.position`, com rewind); onde o
+	-- personagem de verdade aparece é junto do monstro de agora, para não cair no vazio nem
+	-- dentro de outro corpo onde o monstro já não está.
+	local landingTarget = target.getPosition()
+	local destination = landingSpot(context, landingTarget)
 
 	-- Só o personagem de verdade se move; o clone "salta" só no visual (FlickerStruck).
 	local player = caster.player
-	local lookAt = Vector3.new(picked.position.X, destination.Y, picked.position.Z)
+	local lookAt = Vector3.new(landingTarget.X, destination.Y, landingTarget.Z)
 	local root = caster.root
 	if context.echoIndex == nil and root then
 		local from = root.Position
@@ -114,7 +118,10 @@ local function cast(context: EffectTypes.CastContext)
 	local radius =
 		math.max(0, TechniqueRules.effectStat(context.stack, def.tags, "AreaOfEffect", effect.splashRadius or 0))
 	for _, other in CombatService.hostilesOf(caster.team) do
-		if other ~= target and HitShapes.inSphere(picked.position, radius, other.getPosition(), other.hitRadius) then
+		if
+			other ~= target
+			and HitShapes.inSphere(picked.position, radius, EffectTypes.positionOf(context, other), other.hitRadius)
+		then
 			CombatService.dealHit(caster, other, splashHit)
 		end
 	end

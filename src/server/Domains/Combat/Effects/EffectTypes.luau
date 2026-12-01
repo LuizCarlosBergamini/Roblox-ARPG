@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Types = require(ReplicatedStorage.Shared.Core.Types)
 local ModifierStack = require(ReplicatedStorage.Shared.Domains.Combat.ModifierStack)
+local RewindRules = require(ReplicatedStorage.Shared.Domains.Combat.RewindRules)
 local SupportResolver = require(ReplicatedStorage.Shared.Domains.Techniques.SupportResolver)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
 local CombatService = require(script.Parent.Parent.CombatService)
@@ -25,6 +26,9 @@ export type CastContext = {
 	stack: ModifierStack.ModifierStack, -- stack do lançamento (lançador + suportes + extras)
 	damageType: Types.DamageType, -- já convertido (Selo do Fogo...)
 	echoIndex: number?,
+	-- Instante do servidor em que o jogador via os monstros (nil = agora). Alvos que têm
+	-- histórico são julgados nessa posição, não na de agora.
+	rewindTime: number?,
 }
 
 export type Effect = {
@@ -33,6 +37,21 @@ export type Effect = {
 }
 
 local EffectTypes = {}
+
+-- Posição do alvo no mundo que o lançador via (rewind); a de agora se não há recuo.
+function EffectTypes.positionOf(context: CastContext, target: CombatService.Combatant): Vector3
+	return CombatService.positionAt(target, context.rewindTime)
+end
+
+-- Quanto o julgamento do lançamento está atrás do relógio do servidor (s). Projéteis e feixes
+-- guardam isso e julgam cada passo em `agora − lag`, o mundo que o jogador via naquele passo.
+function EffectTypes.rewindLag(context: CastContext): number?
+	local rewindTime = context.rewindTime
+	if not rewindTime then
+		return nil
+	end
+	return RewindRules.lag(rewindTime, workspace:GetServerTimeNow())
+end
 
 -- Golpe padrão do lançamento: dano base da técnica, tipo convertido e stack do lançamento.
 function EffectTypes.hitSpec(context: CastContext, stack: ModifierStack.ModifierStack?): CombatService.HitSpec

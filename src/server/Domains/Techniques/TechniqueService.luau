@@ -1,7 +1,7 @@
 --!strict
 -- Barra de técnicas, suportes, energia e uso de técnica (autoridade; CLAUDE.md §9.1).
 -- Intenções do cliente:
---   • `UseTechnique(slot, direction, aimOffset?)` — técnicas instantâneas;
+--   • `UseTechnique(slot, direction, aimOffset?, renderTime?)` — técnicas instantâneas;
 --   • `TechniqueChargeStart(slot)` / `TechniqueRelease(slot, ...)` — técnicas carregadas;
 --   • `EquipSupport` / `UnequipSupport` — painel de suportes.
 -- O que o jogador possui muda só pelo ProgressionService (desbloqueios), via getKit/setKit.
@@ -16,6 +16,8 @@ local Types = require(ReplicatedStorage.Shared.Core.Types)
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
+local RewindConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.RewindConfig)
+local RewindRules = require(ReplicatedStorage.Shared.Domains.Combat.RewindRules)
 local SaveSchema = require(ReplicatedStorage.Shared.Domains.Player.SaveSchema)
 local Classes = require(ReplicatedStorage.Shared.Domains.Progression.Data.Classes)
 local ProgressionRules = require(ReplicatedStorage.Shared.Domains.Progression.ProgressionRules)
@@ -182,6 +184,7 @@ function TechniqueService.cast(request: CastRequest): (boolean, string?, Support
 		stack = resolved.stack,
 		damageType = resolved.damageType,
 		echoIndex = request.echoIndex,
+		rewindTime = request.rewindTime,
 	}
 	local check = effect.check
 	if check then
@@ -244,7 +247,8 @@ local function performUse(
 	slot: number,
 	rawDirection: Vector3,
 	aimOffset: Vector3?,
-	extraModifiers: { Types.Modifier }?
+	extraModifiers: { Types.Modifier }?,
+	renderTime: number?
 )
 	local instance = state.loadout[slot]
 	local def = Techniques[instance.techniqueId]
@@ -258,6 +262,8 @@ local function performUse(
 		aimPoint = aimPointFor(origin, direction, aimOffset, def.range),
 		extraModifiers = extraModifiers,
 		echoIndex = nil,
+		-- O cliente diz que instante do mundo estava vendo; o servidor limita o recuo (anti-cheat).
+		rewindTime = RewindRules.clampTime(renderTime, workspace:GetServerTimeNow(), RewindConfig.MAX_REWIND),
 	})
 	if not ok or not resolved then
 		reject(player, slot, reason or "Blocked")
@@ -290,7 +296,7 @@ local function onUseTechnique(player: Player, payload: Remotes.UseTechniquePaylo
 		reject(player, slot, "WrongCastType")
 		return
 	end
-	performUse(player, state, caster, slot, payload.direction, payload.aimOffset, nil)
+	performUse(player, state, caster, slot, payload.direction, payload.aimOffset, nil, payload.renderTime)
 end
 
 -- Fim da carga (disparou, cancelou, rolou ou morreu): volta a velocidade e avisa o visual.
@@ -368,7 +374,16 @@ local function onRelease(player: Player, payload: Remotes.TechniqueReleasePayloa
 	end
 	local chargeModifier: Types.Modifier =
 		{ stat = "Damage", kind = "More", value = multiplier - 1, source = CHARGE_SOURCE }
-	performUse(player, state, caster, slot, payload.direction, payload.aimOffset, { chargeModifier })
+	performUse(
+		player,
+		state,
+		caster,
+		slot,
+		payload.direction,
+		payload.aimOffset,
+		{ chargeModifier },
+		payload.renderTime
+	)
 end
 
 local function onEquipSupport(player: Player, payload: Remotes.EquipSupportPayload)

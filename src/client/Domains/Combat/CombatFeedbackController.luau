@@ -11,6 +11,8 @@ local TweenService = game:GetService("TweenService")
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
+local FlashDedupe = require(ReplicatedStorage.Shared.Domains.Combat.FlashDedupe)
+local RewindConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.RewindConfig)
 local MonsterAttacks = require(ReplicatedStorage.Shared.Domains.World.MonsterAttacks)
 local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
 local VfxTemplates = require(script.Parent.Parent.Parent.Core.VfxTemplates)
@@ -37,6 +39,8 @@ local CombatFeedbackController = {
 }
 
 local ctx: Lifecycle.Context
+-- Flashes de acerto já mostrados por previsão (o DamageDealt do servidor não pisca de novo).
+local predictedFlashes = FlashDedupe.new()
 
 -- Âncora invisível no mundo para o BillboardGui (infraestrutura, não visual).
 local function anchorAt(position: Vector3): Attachment
@@ -171,6 +175,12 @@ function CombatFeedbackController:init(context)
 	ctx = context
 	ctx.net.onClient(Remotes.events.DamageDealt, function(payload: Remotes.DamageDealtPayload)
 		showDamageNumber(payload)
+		local now = os.clock()
+		FlashDedupe.prune(predictedFlashes, now, RewindConfig.PREDICTED_FLASH_WINDOW)
+		-- Se a previsão já piscou este alvo, o acerto não pisca duas vezes; o número vem do servidor.
+		if FlashDedupe.consume(predictedFlashes, payload.targetId, now, RewindConfig.PREDICTED_FLASH_WINDOW) then
+			return
+		end
 		local model = VfxTemplates.findCombatantModel(payload.targetId)
 		if model then
 			flash(model)
@@ -179,6 +189,17 @@ function CombatFeedbackController:init(context)
 	ctx.net.onClient(Remotes.events.MonsterTelegraph, showTelegraph)
 end
 
-function CombatFeedbackController:start() end
+function CombatFeedbackController:start()
+	-- Acerto que o próprio jogador vê na hora que lança a técnica (previsão; o servidor confirma).
+	local techniques =
+		ctx.get("TechniqueController") :: typeof(require(script.Parent.Parent.Techniques.TechniqueController))
+	techniques.predictedHit:connect(function(targetId: number)
+		local model = VfxTemplates.findCombatantModel(targetId)
+		if model then
+			FlashDedupe.mark(predictedFlashes, targetId, os.clock())
+			flash(model)
+		end
+	end)
+end
 
 return CombatFeedbackController
