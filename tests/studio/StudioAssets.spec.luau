@@ -27,6 +27,7 @@ local PhantomEchoVFX = require(ClientDomains.Techniques.VFX.PhantomEcho)
 local FlashStepVFX = require(ClientDomains.Techniques.VFX.FlashStep)
 local SupportPanelController = require(ClientDomains.Techniques.SupportPanelController)
 local UnlockPanelController = require(ClientDomains.Progression.UnlockPanelController)
+local LootController = require(ClientDomains.Loot.LootController)
 local MonsterRenderer = require(ClientDomains.World.MonsterRenderer)
 local MonsterVfxController = require(ClientDomains.World.MonsterVfxController)
 local AreaController = require(ClientDomains.World.AreaController)
@@ -491,6 +492,34 @@ return function(t: any)
 				error(`{options:GetFullName()}: falta o botão {option} (TextButton)`)
 			end
 			expect.truthy(ptBR[button:GetAttribute("StringKey") :: string])
+		end
+	end)
+
+	-- Loot no chão: template GroundItem (peça + feixe + rótulo clicável), Config.Loot e a
+	-- mensagem de "inventário cheio".
+	t.test("the ground loot assets exist with valid attributes", function()
+		local template = find(ReplicatedStorage, { "Assets", "Loot", "GroundItem" })
+		if not (template and template:IsA("BasePart")) then
+			error("falta ReplicatedStorage.Assets.Loot.GroundItem (BasePart)")
+		end
+		expect.truthy((template :: BasePart).Anchored)
+		expect.falsy((template :: BasePart).CanCollide)
+		expect.falsy((template :: BasePart).CanQuery)
+		local billboard = expectChild(template, LootController.BILLBOARD_NAME, "BillboardGui")
+		expectChild(billboard, LootController.LABEL_NAME, "TextButton")
+		local config = find(ReplicatedStorage, { "Config", "Loot" })
+		if not config then
+			error("falta ReplicatedStorage.Config.Loot")
+		end
+		expectNoProblems(config :: Instance, LootController.SPEC)
+		local screen = StarterGui:FindFirstChild(LootController.MESSAGE_GUI)
+		if not (screen and screen:IsA("ScreenGui")) then
+			error("falta StarterGui.LootMessage (ScreenGui)")
+		end
+		expect.falsy((screen :: ScreenGui).ResetOnSpawn)
+		expectChild(screen, LootController.MESSAGE_LABEL, "TextLabel")
+		for _, code in { "InventoryFull", "TooFar", "Unknown" } do
+			expect.truthy(ptBR["loot.error." .. code])
 		end
 	end)
 
