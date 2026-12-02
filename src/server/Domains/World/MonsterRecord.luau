@@ -36,6 +36,9 @@ export type MonsterRecord = {
 	history: PositionHistory.History,
 	lastGroundCheck: number,
 	anim: MonsterSnapshot.AnimState,
+	-- Instante do servidor em que o golpe em andamento acontece (fim do aviso); nil sem aviso.
+	-- É o T que o CombatService julga contra a pose do jogador e o `strikeAt` do telegraph.
+	strikeAt: number?,
 	-- Avanço do bote/investida em andamento (ignora perseguição e separação).
 	dash: MonsterAttacks.Dash?,
 }

@@ -9,7 +9,9 @@
 -- ModifierStack montado no spawn (MonsterScaling: nível + raridade + mods).
 -- Golpes: Circle/Line acertam aqui (MonsterAttacks); Projectile/Nova viram projéteis do
 -- ProjectileSim com o monstro como lançador. Tudo passa por CombatService.dealHit (esquiva
--- perfeita incluída).
+-- perfeita incluída). O golpe acontece num instante T do servidor (fim do aviso, `strikeAt`): o
+-- aviso e os projéteis levam T para o cliente desenhá-los no relógio dos monstros, e o
+-- CombatService julga o jogador pela posição que ele tinha em T (CLAUDE.md §15).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -105,9 +107,11 @@ local function rootHeightOf(def: Monsters.MonsterDef): number
 	return def.rootHeight or MonsterConfig.ROOT_HEIGHT
 end
 
--- Golpe travado no aviso. Circle/Line: dano agora na área (Line para na parede) e, com
--- `lunge`, o monstro avança pela faixa. Projectile/Nova: projéteis com o monstro como lançador.
-local function strike(record: Record, action: MonsterAI.Action, now: number)
+-- Golpe travado no aviso, no instante `strikeAt` do servidor. Circle/Line: dano na área (Line para
+-- na parede) julgado contra a posição do jogador em `strikeAt` e, com `lunge`, o monstro avança
+-- pela faixa. Projectile/Nova: projéteis com o monstro como lançador, que também voam no relógio
+-- de `strikeAt`.
+local function strike(record: Record, action: MonsterAI.Action, now: number, strikeAt: number)
 	local index, origin, direction, point = action.attackIndex, action.origin, action.direction, action.position
 	if not index or not origin or not direction or not point then
 		return
@@ -123,6 +127,7 @@ local function strike(record: Record, action: MonsterAI.Action, now: number)
 			range = attack.length or attack.range,
 			radius = attack.radius,
 			pierce = 0,
+			launchedAt = strikeAt,
 		}
 		local directions: { Vector3 } = if attack.shape == "Nova"
 			then MonsterAttacks.novaDirections(direction, attack.count or 1)
@@ -141,11 +146,13 @@ local function strike(record: Record, action: MonsterAI.Action, now: number)
 			reachEnd = origin + offset.Unit * wall
 		end
 	end
-	-- Jogador: o CombatService confirma com a posição mais nova (a favor dele).
+	-- Filtro grosso pela posição do servidor (atrasada), com folga; quem decide é a posição que o
+	-- jogador tinha em `strikeAt` (CombatService.judgeHit).
 	for _, target in combat.hostilesOf("Monsters") do
 		local radius = target.hitRadius
-		if MonsterAttacks.hits(attack, point, origin, reachEnd, target.getPosition(), radius) then
-			combat.confirmHit(record.combatant, target, hit, function(position: Vector3): boolean
+		local margin = if target.player then RewindConfig.CANDIDATE_MARGIN else 0
+		if MonsterAttacks.hits(attack, point, origin, reachEnd, target.getPosition(), radius, margin) then
+			combat.judgeHit(record.combatant, target, hit, strikeAt, function(position: Vector3): boolean
 				return MonsterAttacks.hits(attack, point, origin, reachEnd, position, radius)
 			end)
 		end
@@ -292,8 +299,10 @@ local function think(record: Record, now: number, serverNow: number)
 		if index and origin and direction then
 			local attack = def.attacks[index]
 			record.yaw = MonsterSteering.yawOf(direction, record.yaw)
-			local telegraph =
-				MonsterAttacks.telegraph(attack, action.position, origin, direction, action.duration or attack.windup)
+			local duration = action.duration or attack.windup
+			local telegraph = MonsterAttacks.telegraph(attack, action.position, origin, direction, duration)
+			-- O golpe acontece no fim do aviso; o cliente desenha os dois no relógio dos monstros.
+			record.strikeAt = serverNow + duration
 			net.fireNear(origin, Remotes.events.MonsterTelegraph, {
 				monsterId = record.id,
 				shape = telegraph.shape,
@@ -303,10 +312,14 @@ local function think(record: Record, now: number, serverNow: number)
 				length = telegraph.length,
 				count = telegraph.count,
 				duration = telegraph.duration,
+				windupStart = serverNow,
+				strikeAt = serverNow + duration,
 			})
 		end
 	elseif action.kind == "Strike" then
-		strike(record, action, now)
+		-- Sem aviso registrado (não deveria acontecer), o golpe vale agora.
+		strike(record, action, now, record.strikeAt or serverNow)
+		record.strikeAt = nil
 	end
 	move(record, goal, stop, dt, now)
 	-- Depois do passo: `record.position` vale em `serverNow`, o mesmo instante dos snapshots.
@@ -431,6 +444,7 @@ function MonsterService.spawn(monsterId: string, cframe: CFrame, options: SpawnO
 		history = history,
 		lastGroundCheck = now,
 		anim = "Idle",
+		strikeAt = nil,
 		dash = nil,
 	}
 	records[record.id] = record

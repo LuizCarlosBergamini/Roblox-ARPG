@@ -1,10 +1,11 @@
 --!strict
--- Autoridade do rolamento (CLAUDE.md §9.1). O cliente pede `Dodge(direction)`;
--- o servidor aplica a recarga e guarda quando o rolamento começou, para que
--- o combate pergunte se um golpe foi evitado (`resolveIncomingHit`).
--- Também mede a ida e volta de cada jogador (sonda LatencyProbe → eco LatencyEcho) para saber
--- quão atrasada é a posição do personagem no servidor (`positionLag`, usado pelo
--- CombatService.confirmHit). A espera atual fica no Attribute HitGrace do personagem.
+-- Autoridade do rolamento (CLAUDE.md §9.1). O cliente pede `Dodge(direction, t)`;
+-- o servidor aplica a recarga e guarda quando o rolamento começou (no relógio dos monstros que o
+-- cliente desenhava, `t`), para que o combate pergunte se um golpe foi evitado (`resolveIncomingHit`).
+-- Também guarda as poses do jogador (`PlayerPose`, ~20 Hz, no mesmo relógio): onde ele estava
+-- enquanto via cada instante dos monstros. O combate julga os golpes de monstro contra elas
+-- (`positionAt`, `poseCoverage`; StrikeJudgeRules). Cada pose é checada contra o personagem
+-- no servidor (PoseRules) e o tempo dela é limitado (RewindConfig.MAX_REWIND).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -14,12 +15,14 @@ local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
-local HitConfirmConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.HitConfirmConfig)
-local HitConfirmRules = require(ReplicatedStorage.Shared.Domains.Combat.HitConfirmRules)
 local ModifierStack = require(ReplicatedStorage.Shared.Domains.Combat.ModifierStack)
+local PositionHistory = require(ReplicatedStorage.Shared.Domains.Combat.PositionHistory)
+local RewindConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.RewindConfig)
+local RewindRules = require(ReplicatedStorage.Shared.Domains.Combat.RewindRules)
 local MovementConfig = require(ReplicatedStorage.Shared.Domains.Movement.Data.MovementConfig)
 local DodgeRules = require(ReplicatedStorage.Shared.Domains.Movement.DodgeRules)
 local MovementCheck = require(ReplicatedStorage.Shared.Domains.Movement.MovementCheck)
+local PoseRules = require(ReplicatedStorage.Shared.Domains.Movement.PoseRules)
 local SpeedRules = require(ReplicatedStorage.Shared.Domains.Movement.SpeedRules)
 
 -- O pacote do Wally não reexporta o tipo; derivamos do construtor.
@@ -38,17 +41,24 @@ type PlayerState = {
 	speedPeak: number,
 	-- Último teleporte feito pelo servidor (MovementCheck aceita a posição antiga por um tempo).
 	teleport: MovementCheck.Teleport?,
-	-- Sondas de latência e média da ida e volta (HitConfirmRules).
-	latency: HitConfirmRules.LatencyState,
+	-- Poses do jogador por instante do relógio dos monstros (PlayerPose).
+	poses: PositionHistory.History,
+	-- Quando (relógio dos monstros) cada rolamento recente começou, para a esquiva perfeita.
+	dodgeStarts: { number },
+	-- Maior velocidade recente do personagem no servidor (tolerância da pose).
+	poseSpeed: PoseRules.SpeedPeak,
 }
+
+-- Amostras que cobrem o recuo máximo + a espera do julgamento, com folga de 2× (a 20 Hz).
+local POSE_CAPACITY = math.ceil(
+	2 * (RewindConfig.MAX_REWIND + RewindConfig.JUDGE_TIMEOUT) / MovementConfig.Pose.interval
+) + 1
 
 local MovementService = {
 	name = "MovementService",
 	-- (player) — um rolamento começou (técnicas carregando são canceladas).
 	dodged = Signal.new() :: Signal.Signal<Player>,
 }
-
-local HIT_GRACE_ATTRIBUTE = "HitGrace"
 
 local states: { [Player]: PlayerState } = {}
 local net: NetModule.Net
@@ -93,15 +103,6 @@ local function applyWalkSpeed(player: Player, state: PlayerState)
 	end
 end
 
--- Diagnóstico: a espera atual de confirmação de golpe, visível no Studio (Properties do
--- personagem → Attributes → HitGrace).
-local function publishGrace(player: Player, state: PlayerState)
-	local character = player.Character
-	if character then
-		character:SetAttribute(HIT_GRACE_ATTRIBUTE, HitConfirmRules.graceFor(state.latency.rtt, HitConfirmConfig))
-	end
-end
-
 local function setupCharacter(player: Player, character: Model)
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
 	local state = states[player]
@@ -121,7 +122,8 @@ local function setupCharacter(player: Player, character: Model)
 	character:WaitForChild("HumanoidRootPart")
 	resetBaseline(player)
 	if state then
-		publishGrace(player, state)
+		-- Personagem novo: as poses do anterior (outro lugar) não servem para julgar golpes.
+		PositionHistory.clear(state.poses)
 	end
 end
 
@@ -134,7 +136,9 @@ local function onPlayerAdded(player: Player)
 		lastCheck = os.clock(),
 		speedMultipliers = {},
 		speedPeak = MovementConfig.WALK_SPEED,
-		latency = HitConfirmRules.newLatency(),
+		poses = PositionHistory.new(POSE_CAPACITY),
+		dodgeStarts = {},
+		poseSpeed = PoseRules.newSpeedPeak(),
 	}
 	trove:Connect(player.CharacterAdded, function(character: Model)
 		setupCharacter(player, character)
@@ -153,8 +157,9 @@ local function onPlayerRemoving(player: Player)
 end
 
 -- A direção do payload é só intenção (já validada pelo schema): quem move é a física do
--- cliente, e o deslocamento resultante passa pela checagem de movimento abaixo.
-local function onDodge(player: Player, _payload: Remotes.DodgePayload)
+-- cliente, e o deslocamento resultante passa pela checagem de movimento abaixo. `t` diz quando,
+-- no relógio dos monstros que ele desenhava, o rolamento começou (limitado pelo recuo máximo).
+local function onDodge(player: Player, payload: Remotes.DodgePayload)
 	local state = states[player]
 	if not state then
 		return
@@ -164,26 +169,42 @@ local function onDodge(player: Player, _payload: Remotes.DodgePayload)
 		return
 	end
 	DodgeRules.start(state.dodge, now)
+	local serverNow = workspace:GetServerTimeNow()
+	local startedAt = RewindRules.clampTime(payload.t, serverNow, RewindConfig.MAX_REWIND)
+	DodgeRules.recordStart(state.dodgeStarts, startedAt, serverNow - DodgeRules.MEMORY)
+	-- A réplica do personagem ainda não mostra o rolamento: as poses dele já andam nessa velocidade.
+	local dodge = MovementConfig.Dodge
+	PoseRules.trackSpeed(state.poseSpeed, dodge.distance / dodge.duration, now, MovementConfig.Pose)
 	MovementService.dodged:fire(player)
 end
 
-local function sendProbes(now: number)
-	for player, state in states do
-		if HitConfirmRules.probeDue(state.latency, now, HitConfirmConfig) then
-			local id = HitConfirmRules.startProbe(state.latency, now, HitConfirmConfig)
-			net.fireClient(player, Remotes.events.LatencyProbe, { id = id })
-		end
-	end
-end
-
-local function onLatencyEcho(player: Player, payload: Remotes.LatencyEchoPayload)
+-- Pose do jogador: "enquanto eu via os monstros no instante `t`, estava em `position`". Só entra
+-- no histórico se o tempo está dentro do recuo aceito e a posição é plausível contra o
+-- personagem no servidor; o resto é descartado (o golpe cai na posição do servidor por timeout).
+local function onPlayerPose(player: Player, payload: Remotes.PlayerPosePayload)
 	local state = states[player]
-	if not state then
+	local root = getRoot(player)
+	if not state or not root then
 		return
 	end
-	if HitConfirmRules.onEcho(state.latency, payload.id, os.clock(), HitConfirmConfig) then
-		publishGrace(player, state)
+	local cfg = MovementConfig.Pose
+	local serverNow = workspace:GetServerTimeNow()
+	local t = PoseRules.resolveTime(payload.t, serverNow, RewindConfig.MAX_REWIND)
+	if t == nil then
+		return
 	end
+	local velocity = root.AssemblyLinearVelocity
+	PoseRules.trackSpeed(state.poseSpeed, Vector3.new(velocity.X, 0, velocity.Z).Magnitude, os.clock(), cfg)
+	if not PoseRules.plausible(payload.position, root.Position, serverNow - t, state.poseSpeed.speed, cfg) then
+		return
+	end
+	local newest = PositionHistory.newestTime(state.poses)
+	if PoseRules.needsReset(newest, t, cfg) then
+		PositionHistory.clear(state.poses)
+	elseif PoseRules.tooSoon(newest, t, cfg) then
+		return
+	end
+	PositionHistory.push(state.poses, t, payload.position)
 end
 
 -- Compara cada personagem com a última posição aceita; deslocamento impossível volta.
@@ -231,7 +252,7 @@ function MovementService:init(ctx: Lifecycle.Context)
 	net = ctx.net
 	getModule = ctx.get -- usado só no start (não chamar outros módulos no init)
 	net.onServer(Remotes.events.Dodge, onDodge)
-	net.onServer(Remotes.events.LatencyEcho, onLatencyEcho)
+	net.onServer(Remotes.events.PlayerPose, onPlayerPose)
 end
 
 function MovementService:start()
@@ -246,9 +267,7 @@ function MovementService:start()
 		onPlayerAdded(player)
 	end
 	RunService.Heartbeat:Connect(function()
-		local now = os.clock()
-		checkMovement(now)
-		sendProbes(now)
+		checkMovement(os.clock())
 	end)
 end
 
@@ -285,22 +304,28 @@ function MovementService.isRolling(player: Player): boolean
 	return state ~= nil and DodgeRules.isRolling(state.dodge, os.clock(), MovementConfig.Dodge)
 end
 
--- API pública para o combate: quanto esperar antes de confirmar um golpe em `player` (a posição
--- dele no servidor está atrasada ~ida e volta + suavização da réplica). Sempre dentro de
--- [MIN_GRACE, MAX_GRACE] do HitConfirmConfig.
-function MovementService.positionLag(player: Player): number
+-- API pública para o combate: instante (relógio dos monstros) da pose mais nova do jogador, ou
+-- nil se ainda não mandou nenhuma. O golpe em T só pode ser julgado quando isto passa de T.
+function MovementService.poseCoverage(player: Player): number?
 	local state = states[player]
-	return HitConfirmRules.graceFor(state and state.latency.rtt, HitConfirmConfig)
+	return if state then PositionHistory.newestTime(state.poses) else nil
 end
 
--- API pública para o combate: resolve um golpe que acabou de atingir `player`.
-function MovementService.resolveIncomingHit(player: Player): DodgeRules.HitOutcome
+-- API pública para o combate: onde o jogador estava no instante `time` (relógio dos monstros),
+-- pelas poses que ele mandou; nil se não mandou nenhuma.
+function MovementService.positionAt(player: Player, time: number): Vector3?
+	local state = states[player]
+	return if state then PositionHistory.sampleAt(state.poses, time) else nil
+end
+
+-- API pública para o combate: resolve um golpe que atingiu `player` no instante `strikeAt` (relógio
+-- dos monstros): esquiva perfeita se algum rolamento dele começou até `perfectWindow` antes.
+function MovementService.resolveIncomingHit(player: Player, strikeAt: number): DodgeRules.HitOutcome
 	local state = states[player]
 	if not state then
 		return "Hit"
 	end
-	local cfg = MovementConfig.Dodge
-	local outcome: DodgeRules.HitOutcome = DodgeRules.resolveHit(state.dodge, os.clock(), cfg, cfg.latencyGrace)
+	local outcome: DodgeRules.HitOutcome = DodgeRules.resolveStrike(state.dodgeStarts, strikeAt, MovementConfig.Dodge)
 	if outcome == "PerfectDodge" then
 		net.fireClient(player, Remotes.events.PerfectDodge, {})
 	end

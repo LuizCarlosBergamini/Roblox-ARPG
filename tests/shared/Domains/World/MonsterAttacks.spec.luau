@@ -109,4 +109,37 @@ return function(t: any)
 			expect.equal(nova.length, 30)
 		end)
 	end)
+
+	-- Filtro grosso do servidor: a margem alarga a área (a posição do jogador no servidor está atrasada).
+	t.describe("hits with margin", function()
+		local origin, finish = Vector3.zero, Vector3.new(10, 0, 0)
+
+		t.test("margin widens a Circle", function()
+			local center = Vector3.new(4, 0, 0)
+			local far = Vector3.new(12, 0, 0) -- 8 do centro: fora do raio 5
+			expect.falsy(MonsterAttacks.hits(CIRCLE, center, origin, finish, far, 0))
+			expect.falsy(MonsterAttacks.hits(CIRCLE, center, origin, finish, far, 0, 2))
+			expect.truthy(MonsterAttacks.hits(CIRCLE, center, origin, finish, far, 0, 3))
+		end)
+
+		t.test("margin widens a Line", function()
+			local beside = Vector3.new(6, 0, 4) -- a 4 do eixo: fora da meia-largura 2
+			expect.falsy(MonsterAttacks.hits(LINE, finish, origin, finish, beside, 0))
+			expect.truthy(MonsterAttacks.hits(LINE, finish, origin, finish, beside, 0, 2))
+		end)
+
+		t.test("no margin and zero margin are the same", function()
+			local p = Vector3.new(9, 0, 0)
+			expect.equal(
+				MonsterAttacks.hits(CIRCLE, Vector3.new(4, 0, 0), origin, finish, p, 0),
+				MonsterAttacks.hits(CIRCLE, Vector3.new(4, 0, 0), origin, finish, p, 0, 0)
+			)
+		end)
+
+		-- O cliente só tem forma e raio no aviso: a mesma conta funciona com só esses dois campos.
+		t.test("works with only shape and radius, as the client has", function()
+			local shape: any = { shape = "Circle", radius = 5 }
+			expect.truthy(MonsterAttacks.hits(shape, Vector3.zero, Vector3.zero, Vector3.zero, Vector3.new(4, 0, 0), 0))
+		end)
+	end)
 end

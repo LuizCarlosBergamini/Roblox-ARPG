@@ -28,6 +28,14 @@ local function slot(history: History, i: number): number
 	return (history.head - history.count + i - 2) % history.capacity + 1
 end
 
+-- Esquece tudo (o relógio de quem alimenta voltou no tempo).
+function PositionHistory.clear(history: History)
+	table.clear(history.times)
+	table.clear(history.positions)
+	history.head = 1
+	history.count = 0
+end
+
 function PositionHistory.size(history: History): number
 	return history.count
 end

@@ -16,7 +16,11 @@ export type HitOutcome = "Hit" | "PerfectDodge"
 local MIN_DIRECTION_MAGNITUDE = 0.01
 local DEFAULT_DIRECTION = Vector3.new(0, 0, -1)
 
-local DodgeRules = {}
+local DodgeRules = {
+	-- Rolamentos mais velhos que isto (s) não valem mais para julgar golpes (recordStart esquece):
+	-- cobre JUDGE_TIMEOUT + MAX_REWIND com folga.
+	MEMORY = 3,
+}
 
 function DodgeRules.newState(): DodgeState
 	return { lastStart = nil }
@@ -68,6 +72,42 @@ function DodgeRules.resolveHit(state: DodgeState, now: number, cfg: DodgeConfig,
 		return "PerfectDodge"
 	end
 	return "Hit"
+end
+
+-- Esquiva perfeita pelo relógio do jogador: o rolamento começou no instante `dodgeT` e o golpe
+-- aconteceu em `strikeT` (ambos no relógio dos monstros desenhados, o servidor guarda os dois).
+-- Perfeita se strikeT ∈ [dodgeT, dodgeT + perfectWindow], bordas incluídas. Não depende de quando
+-- cada pacote chegou ao servidor.
+function DodgeRules.resolveHitAt(dodgeT: number?, strikeT: number, cfg: DodgeConfig): HitOutcome
+	if dodgeT ~= nil then
+		local elapsed = strikeT - dodgeT
+		if elapsed >= 0 and elapsed <= cfg.perfectWindow then
+			return "PerfectDodge"
+		end
+	end
+	return "Hit"
+end
+
+-- Qualquer rolamento recente evita o golpe em `strikeT`? (o golpe é julgado ~RTT depois de
+-- acontecer, então mais de um rolamento pode estar na lista)
+function DodgeRules.resolveStrike(starts: { number }, strikeT: number, cfg: DodgeConfig): HitOutcome
+	for _, dodgeT in starts do
+		if DodgeRules.resolveHitAt(dodgeT, strikeT, cfg) == "PerfectDodge" then
+			return "PerfectDodge"
+		end
+	end
+	return "Hit"
+end
+
+-- Guarda o instante (relógio dos monstros) em que um rolamento começou e esquece os anteriores a
+-- `keepFrom` (nenhum golpe mais velho que isso ainda será julgado).
+function DodgeRules.recordStart(starts: { number }, dodgeT: number, keepFrom: number)
+	table.insert(starts, dodgeT)
+	for index = #starts, 1, -1 do
+		if starts[index] < keepFrom then
+			table.remove(starts, index)
+		end
+	end
 end
 
 -- Direção do rolamento no plano XZ: a do movimento; parado, para onde o personagem olha.

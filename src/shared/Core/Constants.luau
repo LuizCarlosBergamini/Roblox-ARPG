@@ -57,6 +57,9 @@ local Constants = table.freeze({
 	-- De quanto em quanto tempo (s) o servidor aplica a regeneração de vida dos jogadores.
 	HEALTH_REGEN_INTERVAL = 0.25,
 
+	-- Raio (studs) com que o corpo de um jogador é acertado (servidor e previsão do cliente).
+	PLAYER_HIT_RADIUS = 1.5,
+
 	-- Teto do multiplicador de velocidade de andar vindo do stat MoveSpeed (1.5 = +50%).
 	MOVE_SPEED_CAP = 1.5,
 

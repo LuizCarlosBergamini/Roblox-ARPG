@@ -41,9 +41,16 @@ export type Event<T> = { name: string, __payload: T }
 
 -- Payloads ------------------------------------------------------------------
 
-export type DodgePayload = { direction: Vector3 }
+-- `t` (opcional): instante dos monstros desenhados (relógio do servidor, MonsterRegistry.renderTime)
+-- em que o rolamento começou; a esquiva perfeita é julgada com ele (DodgeRules.resolveHitAt).
+export type DodgePayload = { direction: Vector3, t: number? }
+-- Pose do jogador ~20 Hz: `position` é onde ele estava enquanto desenhava os monstros no instante
+-- `t` (o servidor julga os golpes de monstro contra ela, StrikeJudgeRules).
+export type PlayerPosePayload = { t: number, position: Vector3 }
 export type PerfectDodgePayload = {}
--- Medida da ida e volta (HitConfirmRules): o servidor manda `id`, o cliente devolve o mesmo.
+-- Sem uso desde que os golpes passaram a ser julgados pela pose (PlayerPose); saem junto com
+-- HitConfirmRules/HitConfirmConfig quando o dono dos specs autorizar. Medida da ida e volta
+-- (HitConfirmRules): o servidor manda `id`, o cliente devolve o mesmo.
 export type LatencyProbePayload = { id: number }
 export type LatencyEchoPayload = { id: number }
 
@@ -84,6 +91,10 @@ export type ProjectileFiredPayload = {
 	range: number,
 	spiralAmplitude: number?, -- suporte Espiral (ProjectileRules.positionAt)
 	spiralWavelength: number?,
+	-- Projéteis de monstro: instante do servidor em que saiu (o cliente voa no relógio dos
+	-- monstros) e raio (previsão do acerto no próprio personagem). Projéteis de jogador: nil.
+	launchedAt: number?,
+	radius: number?,
 }
 export type ChargeStartedPayload = { casterId: number, techniqueId: string, fullTime: number }
 export type ChargeEndedPayload = { casterId: number }
@@ -113,7 +124,9 @@ export type EchoSummonedPayload = {
 	formationRadius: number,
 }
 export type EchoEndedPayload = { casterId: number, techniqueId: string }
-export type ProjectileEndedPayload = { id: number, position: Vector3 }
+-- `at` (opcional): instante do servidor em que terminou; projéteis de monstro somem quando o
+-- relógio dos monstros alcança `at` (sem ele, somem ao chegar o evento).
+export type ProjectileEndedPayload = { id: number, position: Vector3, at: number? }
 export type DamageDealtPayload = {
 	targetId: number, -- Attribute CombatantId do Model atingido
 	position: Vector3,
@@ -135,6 +148,10 @@ export type MonsterTelegraphPayload = {
 	length: number?,
 	count: number?,
 	duration: number,
+	-- Relógio do servidor: quando o aviso começa e quando o golpe acontece. O cliente desenha o
+	-- aviso no relógio dos monstros, então acaba junto com o golpe do monstro desenhado.
+	windupStart: number,
+	strikeAt: number,
 }
 -- Monstros são só dados no servidor; o cliente desenha os que estão no seu raio de interesse.
 -- Entrar no raio manda o "cadastro" (confiável); posição/vida seguem nos snapshots.
@@ -235,9 +252,22 @@ local events = {
 		reliable = true,
 		schema = {
 			direction = { type = "Vector3" },
+			t = { type = "number", min = 0, max = 1e10, optional = true },
 		},
 		rateLimit = { count = 4, window = 1 },
 	}) :: Event<DodgePayload>,
+
+	-- Pose do jogador (~20 Hz), não-confiável: perder uma só deixa um buraco que a próxima cobre.
+	-- O servidor limita o tempo (PoseRules) e confere a posição contra o personagem dele.
+	PlayerPose = define("PlayerPose", {
+		direction = "ToServer",
+		reliable = false,
+		schema = {
+			t = { type = "number", min = 0, max = 1e10 },
+			position = { type = "Vector3", max = 1e5 },
+		},
+		rateLimit = { count = 40, window = 1 },
+	}) :: Event<PlayerPosePayload>,
 
 	-- Feedback visual: um golpe foi evitado pela esquiva perfeita.
 	PerfectDodge = define("PerfectDodge", {

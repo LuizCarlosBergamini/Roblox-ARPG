@@ -156,4 +156,38 @@ return function(t: any)
 		expect.falsy(Validate.check(schema, { all = true }))
 		expect.falsy(Validate.check(schema, nil))
 	end)
+
+	-- Dodge: `t` (instante dos monstros desenhados) é opcional e finito.
+	t.test("Dodge accepts an optional finite t", function()
+		local schema = Remotes.defs.Dodge.schema :: any
+		local direction = Vector3.new(0, 0, -1)
+		expect.truthy(Validate.check(schema, { direction = direction }))
+		expect.truthy(Validate.check(schema, { direction = direction, t = 1.7e9 }))
+		for _, bad in { -1, 1e11, 0 / 0, math.huge, "1" } :: { any } do
+			expect.falsy(Validate.check(schema, { direction = direction, t = bad :: any }))
+		end
+	end)
+
+	-- PlayerPose: tempo e posição obrigatórios, finitos e limitados; campo a mais é rejeitado.
+	t.test("PlayerPose validates time and position", function()
+		local schema = Remotes.defs.PlayerPose.schema :: any
+		local position = Vector3.new(10, 3, -20)
+		expect.truthy(Validate.check(schema, { t = 1.7e9, position = position }))
+		expect.falsy(Validate.check(schema, { position = position }))
+		expect.falsy(Validate.check(schema, { t = 1.7e9 }))
+		for _, bad in { -1, 1e11, 0 / 0, math.huge, "1" } :: { any } do
+			expect.falsy(Validate.check(schema, { t = bad :: any, position = position }))
+		end
+		expect.falsy(Validate.check(schema, { t = 1, position = Vector3.new(0 / 0, 0, 0) }))
+		expect.falsy(Validate.check(schema, { t = 1, position = Vector3.new(1e6, 0, 0) }))
+		expect.falsy(Validate.check(schema, { t = 1, position = position, extra = true }))
+	end)
+
+	-- A pose é não-confiável (perder uma só não importa) e limitada em taxa.
+	t.test("PlayerPose is unreliable, to the server and rate limited", function()
+		local def = Remotes.defs.PlayerPose
+		expect.equal(def.direction, "ToServer")
+		expect.falsy(def.reliable)
+		expect.truthy(def.rateLimit ~= nil)
+	end)
 end

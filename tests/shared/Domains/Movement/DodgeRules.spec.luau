@@ -157,4 +157,72 @@ return function(t: any)
 			expect.near(direction.Y, 0)
 		end)
 	end)
+
+	-- Esquiva perfeita pelo relógio do jogador: o rolamento (no relógio dos monstros) e o golpe.
+	t.describe("resolveHitAt", function()
+		-- Dentro de [início, início + perfectWindow], bordas incluídas.
+		t.test("a strike inside the window is a perfect dodge, edges included", function()
+			expect.equal(DodgeRules.resolveHitAt(10, 10, CFG), "PerfectDodge")
+			expect.equal(DodgeRules.resolveHitAt(10, 10.1, CFG), "PerfectDodge")
+			expect.equal(DodgeRules.resolveHitAt(10, 10.2, CFG), "PerfectDodge")
+		end)
+
+		-- Golpe antes de rolar (ainda não rolou) ou depois da janela: acerta.
+		t.test("a strike before the roll or after the window hits", function()
+			expect.equal(DodgeRules.resolveHitAt(10, 9.99, CFG), "Hit")
+			expect.equal(DodgeRules.resolveHitAt(10, 10.21, CFG), "Hit")
+		end)
+
+		-- Sem rolamento nenhum, acerta.
+		t.test("without a roll it hits", function()
+			expect.equal(DodgeRules.resolveHitAt(nil, 10, CFG), "Hit")
+		end)
+
+		-- Não depende de latencyGrace nem de quando o pacote chegou: só dos dois instantes.
+		t.test("ignores the latency grace", function()
+			local strict = table.clone(CFG)
+			strict.latencyGrace = 0
+			expect.equal(DodgeRules.resolveHitAt(10, 10.2, strict), DodgeRules.resolveHitAt(10, 10.2, CFG))
+			expect.equal(DodgeRules.resolveHitAt(10, 10.21, strict), "Hit")
+		end)
+	end)
+
+	t.describe("resolveStrike and recordStart", function()
+		-- Vários rolamentos recentes: qualquer um que cubra o golpe evita.
+		t.test("any recent roll covering the strike evades it", function()
+			expect.equal(DodgeRules.resolveStrike({ 5, 10 }, 5.1, CFG), "PerfectDodge")
+			expect.equal(DodgeRules.resolveStrike({ 5, 10 }, 10.15, CFG), "PerfectDodge")
+			expect.equal(DodgeRules.resolveStrike({ 5, 10 }, 7, CFG), "Hit")
+			expect.equal(DodgeRules.resolveStrike({}, 7, CFG), "Hit")
+		end)
+
+		-- O servidor esquece rolamentos velhos demais, mas guarda o resto (e o novo).
+		t.test("recordStart keeps recent starts and forgets the old ones", function()
+			local starts = { 1, 8, 9 }
+			DodgeRules.recordStart(starts, 10, 8)
+			expect.equal(#starts, 3)
+			expect.equal(starts[1], 8)
+			expect.equal(starts[3], 10)
+		end)
+
+		-- Borda: exatamente em keepFrom ainda vale.
+		t.test("a start exactly at the keep limit is kept", function()
+			local starts: { number } = {}
+			DodgeRules.recordStart(starts, 5, 5)
+			expect.equal(#starts, 1)
+		end)
+
+		-- Dois rolamentos seguidos: o segundo não apaga o primeiro (golpe antigo ainda sendo julgado).
+		t.test("a second roll does not erase the first one", function()
+			local starts: { number } = {}
+			DodgeRules.recordStart(starts, 10, 7)
+			DodgeRules.recordStart(starts, 10.8, 7.8)
+			expect.equal(DodgeRules.resolveStrike(starts, 10.1, CFG), "PerfectDodge")
+			expect.equal(DodgeRules.resolveStrike(starts, 10.9, CFG), "PerfectDodge")
+		end)
+
+		t.test("the keep window is positive", function()
+			expect.truthy(DodgeRules.MEMORY > 0)
+		end)
+	end)
 end
