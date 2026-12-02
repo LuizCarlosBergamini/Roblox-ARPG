@@ -156,6 +156,28 @@ local function onPlayerRemoving(player: Player)
 	end
 end
 
+-- Diagnóstico no personagem (Studio → Properties → Attributes), para conferir no Network
+-- Simulator por que um golpe acertou: idade dos instantes que o cliente manda, rolamentos
+-- recusados, poses descartadas e a distância entre o rolamento e o golpe.
+local function setDiagnostic(player: Player, name: string, value: any)
+	local character = player.Character
+	if character then
+		character:SetAttribute(name, value)
+	end
+end
+
+local function countDiagnostic(player: Player, name: string)
+	local character = player.Character
+	if character then
+		local count = character:GetAttribute(name)
+		character:SetAttribute(name, (if type(count) == "number" then count else 0) + 1)
+	end
+end
+
+local function toMs(seconds: number): number
+	return math.floor(seconds * 1000 + 0.5)
+end
+
 -- A direção do payload é só intenção (já validada pelo schema): quem move é a física do
 -- cliente, e o deslocamento resultante passa pela checagem de movimento abaixo. `t` diz quando,
 -- no relógio dos monstros que ele desenhava, o rolamento começou (limitado pelo recuo máximo).
@@ -166,10 +188,14 @@ local function onDodge(player: Player, payload: Remotes.DodgePayload)
 	end
 	local now = os.clock()
 	if not DodgeRules.canStart(state.dodge, now, MovementConfig.Dodge) then
+		countDiagnostic(player, "DodgeRefused")
 		return
 	end
 	DodgeRules.start(state.dodge, now)
 	local serverNow = workspace:GetServerTimeNow()
+	if payload.t then
+		setDiagnostic(player, "DodgeAgeMs", toMs(serverNow - payload.t))
+	end
 	local startedAt = RewindRules.clampTime(payload.t, serverNow, RewindConfig.MAX_REWIND)
 	DodgeRules.recordStart(state.dodgeStarts, startedAt, serverNow - DodgeRules.MEMORY)
 	-- A réplica do personagem ainda não mostra o rolamento: as poses dele já andam nessa velocidade.
@@ -189,13 +215,22 @@ local function onPlayerPose(player: Player, payload: Remotes.PlayerPosePayload)
 	end
 	local cfg = MovementConfig.Pose
 	local serverNow = workspace:GetServerTimeNow()
+	setDiagnostic(player, "PoseAgeMs", toMs(serverNow - payload.t))
 	local t = PoseRules.resolveTime(payload.t, serverNow, RewindConfig.MAX_REWIND)
 	if t == nil then
+		countDiagnostic(player, "PoseRejectedOld")
 		return
 	end
 	local velocity = root.AssemblyLinearVelocity
 	PoseRules.trackSpeed(state.poseSpeed, Vector3.new(velocity.X, 0, velocity.Z).Magnitude, os.clock(), cfg)
-	if not PoseRules.plausible(payload.position, root.Position, serverNow - t, state.poseSpeed.speed, cfg) then
+	local humanoid = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
+	local speed = PoseRules.allowedSpeed(state.poseSpeed.speed, if humanoid then humanoid.WalkSpeed else 0)
+	local lag = PoseRules.lagBound(player:GetNetworkPing(), cfg)
+	if not PoseRules.plausible(payload.position, root.Position, serverNow - t, speed, cfg, lag) then
+		countDiagnostic(player, "PoseRejectedFar")
+		-- Quanto passou da tolerância (studs).
+		local over = (payload.position - root.Position).Magnitude - PoseRules.maxDrift(serverNow - t, speed, cfg, lag)
+		setDiagnostic(player, "PoseFarBy", math.floor(over * 10 + 0.5) / 10)
 		return
 	end
 	local newest = PositionHistory.newestTime(state.poses)
@@ -326,6 +361,9 @@ function MovementService.resolveIncomingHit(player: Player, strikeAt: number): D
 		return "Hit"
 	end
 	local outcome: DodgeRules.HitOutcome = DodgeRules.resolveStrike(state.dodgeStarts, strikeAt, MovementConfig.Dodge)
+	-- Diagnóstico: quanto antes do golpe o rolamento mais próximo começou (perfeita: 0 até perfectWindow).
+	local elapsed = DodgeRules.closestElapsed(state.dodgeStarts, strikeAt)
+	setDiagnostic(player, "DodgeBeforeStrikeMs", if elapsed then toMs(elapsed) else nil)
 	if outcome == "PerfectDodge" then
 		net.fireClient(player, Remotes.events.PerfectDodge, {})
 	end

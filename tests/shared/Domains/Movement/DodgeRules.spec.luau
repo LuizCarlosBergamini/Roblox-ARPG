@@ -186,6 +186,13 @@ return function(t: any)
 			expect.equal(DodgeRules.resolveStrike(starts, 10.9, CFG), "PerfectDodge")
 		end)
 
+		-- Diagnóstico: o rolamento mais perto do golpe, antes (+) ou depois (−) dele.
+		t.test("closestElapsed picks the roll nearest to the strike", function()
+			expect.equal(DodgeRules.closestElapsed({}, 7), nil)
+			expect.near(DodgeRules.closestElapsed({ 5, 9.8 }, 10) :: number, 0.2, 1e-9)
+			expect.near(DodgeRules.closestElapsed({ 5, 10.1 }, 10) :: number, -0.1, 1e-9)
+		end)
+
 		t.test("the keep window is positive", function()
 			expect.truthy(DodgeRules.MEMORY > 0)
 		end)

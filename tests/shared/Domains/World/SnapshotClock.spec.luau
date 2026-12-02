@@ -76,13 +76,38 @@ return function(t: any)
 			expect.near(clock.buffer, 0.2, 1e-6)
 		end)
 
+		-- O bug do buffer preso no máximo: com monstros parados o servidor não manda nada por até
+		-- 1 s (KEYFRAME_INTERVAL). Esse silêncio aparece igual nos tempos do servidor e nas
+		-- chegadas, então não é atraso de rede e o buffer continua no mínimo.
+		t.test("server silence (nothing moved) does not grow the buffer", function()
+			local clock = SnapshotClock.new()
+			local serverTime, arrival = 100, 5
+			for i = 1, 30 do
+				local spacing = if i % 3 == 0 then 1 else 0.1
+				serverTime += spacing
+				arrival += spacing
+				SnapshotClock.onPacket(clock, serverTime, arrival, CONFIG)
+			end
+			expect.near(clock.buffer, CONFIG.minBuffer, 1e-6)
+		end)
+
+		-- Um pacote que chega atrasado em relação ao anterior aumenta o buffer pelo atraso.
+		t.test("a late packet grows the buffer by its delay", function()
+			local clock = SnapshotClock.new()
+			SnapshotClock.onPacket(clock, 100, 5, CONFIG)
+			SnapshotClock.onPacket(clock, 100.1, 5.1, CONFIG)
+			SnapshotClock.onPacket(clock, 100.2, 5.35, CONFIG) -- 0,15 s atrasado
+			expect.truthy(clock.buffer >= CONFIG.sendInterval + 0.15 - 1e-6)
+			expect.truthy(clock.buffer <= CONFIG.maxBuffer)
+		end)
+
 		-- Pacote repetido (pedaços do mesmo envio) ou mais velho: ignorado, sem mexer nas médias.
 		t.test("duplicate or older packets are ignored", function()
 			local clock = SnapshotClock.new()
 			SnapshotClock.onPacket(clock, 100, 5, CONFIG)
 			expect.falsy(SnapshotClock.onPacket(clock, 100, 5.3, CONFIG))
 			expect.falsy(SnapshotClock.onPacket(clock, 99, 5.4, CONFIG))
-			expect.equal(#clock.gaps, 0)
+			expect.equal(#clock.delays, 0)
 			expect.equal(clock.jitter, 0)
 			expect.equal(clock.lastServerTime, 100)
 		end)
@@ -95,7 +120,7 @@ return function(t: any)
 			for i = 2, 30 do
 				SnapshotClock.onPacket(clock, 100 + i * 0.1, 6 + (i - 1) * 0.1, CONFIG)
 			end
-			expect.equal(#clock.gaps, CONFIG.gapWindow)
+			expect.equal(#clock.delays, CONFIG.gapWindow)
 			expect.truthy(clock.buffer < CONFIG.maxBuffer)
 		end)
 	end)

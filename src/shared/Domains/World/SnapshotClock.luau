@@ -7,7 +7,11 @@
 -- monstro para e depois pula. Aqui o relógio é medido pela CHEGADA dos pacotes:
 --   • offset ≈ tempoDoServidor − chegada (média móvel): já inclui a latência;
 --   • jitter = média móvel de |amostra − offset| (quanto a chegada varia);
---   • buffer = clamp(max(intervalo de envio, maior buraco recente) + idade + 2 × jitter, MIN, MAX)
+--   • atraso de um pacote = (buraco entre chegadas) − (buraco entre os tempos do servidor): quanto
+--     ele chegou mais tarde que o anterior. NÃO é o buraco entre chegadas: o servidor não manda
+--     pacote quando nenhum monstro mexeu (até KEYFRAME_INTERVAL), e esse silêncio não é rede
+--     ruim. Medir o buraco cru prendia o buffer no máximo com monstros parados;
+--   • buffer = clamp(intervalo de envio + maior atraso recente + idade + 2 × jitter, MIN, MAX)
 --     (fórmula da biblioteca Chrono + `sampleAge`: cada entrada pode ser até um tick da IA mais
 --     velha que o pacote, porque o monstro só anda quando pensa);
 --   • renderTime anda com o tempo, acelerando/freando no máximo `slew` para alcançar
@@ -19,7 +23,7 @@ export type Config = {
 	minBuffer: number,
 	maxBuffer: number,
 	smoothing: number, -- alfa das médias móveis (0..1)
-	gapWindow: number, -- quantos buracos entre chegadas lembrar
+	gapWindow: number, -- quantos atrasos (entre pacotes seguidos) lembrar
 	slew: number, -- variação máxima da velocidade de reprodução (0.1 = ±10%)
 	snap: number, -- erro (s) a partir do qual pula direto para o alvo
 	gain: number?, -- quanto o erro (s) vira correção de velocidade (padrão 1)
@@ -32,7 +36,7 @@ export type Clock = {
 	buffer: number,
 	lastServerTime: number,
 	lastArrival: number,
-	gaps: { number },
+	delays: { number },
 	renderTime: number?,
 }
 
@@ -46,19 +50,23 @@ function SnapshotClock.new(): Clock
 		buffer = 0,
 		lastServerTime = -math.huge,
 		lastArrival = -math.huge,
-		gaps = {},
+		delays = {},
 		renderTime = nil,
 	}
 end
 
 local function computeBuffer(clock: Clock, config: Config): number
-	local largestGap = config.sendInterval
-	for _, gap in clock.gaps do
-		if gap > largestGap then
-			largestGap = gap
+	local largestDelay = 0
+	for _, delay in clock.delays do
+		if delay > largestDelay then
+			largestDelay = delay
 		end
 	end
-	return math.clamp(largestGap + config.sampleAge + 2 * clock.jitter, config.minBuffer, config.maxBuffer)
+	return math.clamp(
+		config.sendInterval + largestDelay + config.sampleAge + 2 * clock.jitter,
+		config.minBuffer,
+		config.maxBuffer
+	)
 end
 
 -- Registra a chegada de um pacote com tempo `serverTime` no instante local `arrival`.
@@ -77,9 +85,9 @@ function SnapshotClock.onPacket(clock: Clock, serverTime: number, arrival: numbe
 		local alpha = config.smoothing
 		clock.jitter += (math.abs(sample - clock.offset) - clock.jitter) * alpha
 		clock.offset += (sample - clock.offset) * alpha
-		table.insert(clock.gaps, arrival - clock.lastArrival)
-		while #clock.gaps > math.max(1, config.gapWindow) do
-			table.remove(clock.gaps, 1)
+		table.insert(clock.delays, (arrival - clock.lastArrival) - (serverTime - clock.lastServerTime))
+		while #clock.delays > math.max(1, config.gapWindow) do
+			table.remove(clock.delays, 1)
 		end
 	end
 	clock.lastServerTime = serverTime

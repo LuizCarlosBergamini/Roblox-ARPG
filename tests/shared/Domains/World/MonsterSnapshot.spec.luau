@@ -122,6 +122,15 @@ return function(t: any)
 			end, "maxBytes")
 		end)
 
+		-- Batida sem entradas: só o cabeçalho, e o cliente lê o tempo.
+		t.test("heartbeat carries only the time", function()
+			local buf = MonsterSnapshot.heartbeat(42.5)
+			expect.equal(buffer.len(buf), MonsterSnapshot.HEADER_BYTES)
+			local packet = MonsterSnapshot.decode(buf) :: MonsterSnapshot.Packet
+			expect.equal(packet.time, 42.5)
+			expect.equal(#packet.entries, 0)
+		end)
+
 		-- Capacidade nunca passa de 255 (contador u8).
 		t.test("capacity is capped by the u8 counter", function()
 			expect.equal(MonsterSnapshot.capacity(100000), 255)

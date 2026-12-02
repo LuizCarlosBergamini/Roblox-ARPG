@@ -44,13 +44,29 @@ function PoseRules.resolveTime(claimed: number, serverNow: number, maxRewind: nu
 	return claimed
 end
 
--- Quanto a pose pode se afastar do personagem no servidor: a réplica dele está atrasada em ~meia
--- ida e volta; nesse tempo o personagem andou, no máximo, `peakSpeed` × atraso. O atraso cabe
--- dentro da idade da pose (`age` = serverNow − t) mas nunca passa de `maxLag` (o resto da idade é
--- buffer de desenho, que não mexe na posição). Parado no servidor, só sobra a folga da física:
--- quem fica parado não consegue "esquivar" mandando uma pose longe de onde está.
-function PoseRules.maxDrift(age: number, peakSpeed: number, cfg: PoseConfig): number
-	return cfg.slack + math.clamp(peakSpeed, 0, cfg.maxSpeed) * math.clamp(age, 0, cfg.maxLag)
+-- Atraso da réplica do personagem no servidor para quem tem `rtt` de ida e volta (s): a rede mais a
+-- interpolação da física do Roblox (`replicaDelay`), até `maxLag`. rtt inválido usa o teto.
+function PoseRules.lagBound(rtt: number, cfg: PoseConfig): number
+	if rtt ~= rtt or rtt == math.huge then
+		return cfg.maxLag
+	end
+	return math.clamp(rtt + cfg.replicaDelay, cfg.replicaDelay, cfg.maxLag)
+end
+
+-- Velocidade que a tolerância usa: a maior vista no servidor, mas nunca menos que a de andar. O
+-- servidor só vê o personagem começar a andar um atraso depois; um jogador honesto pode sempre
+-- sair andando, então até `walkSpeed` × atraso de distância é possível sem o servidor saber.
+function PoseRules.allowedSpeed(peakSpeed: number, walkSpeed: number): number
+	return math.max(peakSpeed, walkSpeed, 0)
+end
+
+-- Quanto a pose pode se afastar do personagem no servidor: a réplica dele está atrasada (`lag`,
+-- de lagBound; padrão `maxLag`); nesse tempo o personagem andou, no máximo, `speed` × atraso. O
+-- atraso cabe dentro da idade da pose (`age` = serverNow − t) mas nunca passa de `lag` (o resto
+-- da idade é buffer de desenho, que não mexe na posição).
+function PoseRules.maxDrift(age: number, speed: number, cfg: PoseConfig, lag: number?): number
+	local bound = math.clamp(lag or cfg.maxLag, 0, cfg.maxLag)
+	return cfg.slack + math.clamp(speed, 0, cfg.maxSpeed) * math.clamp(age, 0, bound)
 end
 
 -- A pose é plausível? (distância ao personagem no servidor dentro do desvio honesto possível)
@@ -58,10 +74,11 @@ function PoseRules.plausible(
 	position: Vector3,
 	serverPosition: Vector3,
 	age: number,
-	peakSpeed: number,
-	cfg: PoseConfig
+	speed: number,
+	cfg: PoseConfig,
+	lag: number?
 ): boolean
-	return (position - serverPosition).Magnitude <= PoseRules.maxDrift(age, peakSpeed, cfg)
+	return (position - serverPosition).Magnitude <= PoseRules.maxDrift(age, speed, cfg, lag)
 end
 
 -- Pose cedo demais depois da anterior (metade do intervalo): descartada. Impede que um cliente

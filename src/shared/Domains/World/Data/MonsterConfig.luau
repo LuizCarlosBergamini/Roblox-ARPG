@@ -37,7 +37,8 @@ local MonsterConfig = table.freeze({
 
 	-- Rede: snapshots não-confiáveis a SNAPSHOT_INTERVAL para cada jogador, só dos monstros a
 	-- até INTEREST_RADIUS. Parados são reenviados só a cada KEYFRAME_INTERVAL (um pacote perdido
-	-- não deixa um monstro parado no lugar errado para sempre).
+	-- não deixa um monstro parado no lugar errado para sempre). Sem nada para mandar, vai uma
+	-- batida só com o tempo (MonsterSnapshot.heartbeat) para o relógio do cliente.
 	SNAPSHOT_INTERVAL = 0.1,
 	INTEREST_RADIUS = 200,
 	KEYFRAME_INTERVAL = 1,

@@ -4,7 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local PoseRules = require(ReplicatedStorage.Shared.Domains.Movement.PoseRules)
 
 -- Config fixa do teste: independe do balanceamento em Data/.
-local CFG = { interval = 0.05, maxSpeed = 40, maxLag = 0.25, slack = 3, resetGap = 1 }
+local CFG = { interval = 0.05, maxSpeed = 40, replicaDelay = 0.2, maxLag = 0.25, slack = 3, resetGap = 1 }
 local MAX_REWIND = 0.5
 
 return function(t: any)
@@ -72,6 +72,43 @@ return function(t: any)
 		-- Adulteração: uma pose longe do personagem (para "esquivar" do golpe) é recusada.
 		t.test("a pose far from the character is refused", function()
 			expect.falsy(PoseRules.plausible(server + Vector3.new(40, 0, 0), server, 0.1, 16, CFG))
+		end)
+	end)
+
+	t.describe("lag and speed of the tolerance", function()
+		local WIDE = table.clone(CFG)
+		WIDE.maxLag = 0.8
+
+		-- O atraso da réplica cresce com a ida e volta medida, com piso e teto.
+		t.test("lagBound follows the round trip within the floor and the cap", function()
+			expect.near(PoseRules.lagBound(0, WIDE), 0.2, 1e-9)
+			expect.near(PoseRules.lagBound(0.3, WIDE), 0.5, 1e-9)
+			expect.near(PoseRules.lagBound(5, WIDE), 0.8, 1e-9)
+			expect.near(PoseRules.lagBound(-1, WIDE), 0.2, 1e-9)
+			expect.near(PoseRules.lagBound(0 / 0, WIDE), 0.8, 1e-9)
+		end)
+
+		-- O bug do Network Simulator (150 ms cada lado): andando a 16 studs/s, a pose ficava ~9
+		-- studs à frente do servidor e era recusada com atraso fixo de 0,25 s. Com o atraso da ida e
+		-- volta, ela passa.
+		t.test("a walking pose at 300 ms round trip is accepted", function()
+			local server = Vector3.new(0, 3, 0)
+			local lag = PoseRules.lagBound(0.3, WIDE)
+			expect.truthy(PoseRules.plausible(server + Vector3.new(9.8, 0, 0), server, 0.6, 16, WIDE, lag))
+			expect.falsy(PoseRules.plausible(server + Vector3.new(11.1, 0, 0), server, 0.6, 16, WIDE, lag))
+		end)
+
+		-- O lag passado nunca passa do teto da config.
+		t.test("the lag argument is capped by maxLag", function()
+			expect.equal(PoseRules.maxDrift(5, 40, CFG, 3), PoseRules.maxDrift(5, 40, CFG))
+		end)
+
+		-- Começando a andar: o servidor ainda vê o personagem parado (pico 0), mas a tolerância
+		-- usa pelo menos a velocidade de andar.
+		t.test("allowedSpeed never drops below the walk speed", function()
+			expect.equal(PoseRules.allowedSpeed(0, 16), 16)
+			expect.equal(PoseRules.allowedSpeed(35, 16), 35)
+			expect.equal(PoseRules.allowedSpeed(-3, -1), 0)
 		end)
 	end)
 

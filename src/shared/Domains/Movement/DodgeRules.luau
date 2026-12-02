@@ -81,6 +81,19 @@ function DodgeRules.resolveStrike(starts: { number }, strikeT: number, cfg: Dodg
 	return "Hit"
 end
 
+-- Diagnóstico: quanto antes do golpe começou o rolamento mais próximo dele (s; negativo = depois
+-- do golpe; nil = nenhum rolamento lembrado). A esquiva perfeita é 0 ≤ valor ≤ perfectWindow.
+function DodgeRules.closestElapsed(starts: { number }, strikeT: number): number?
+	local best: number? = nil
+	for _, dodgeT in starts do
+		local elapsed = strikeT - dodgeT
+		if best == nil or math.abs(elapsed) < math.abs(best) then
+			best = elapsed
+		end
+	end
+	return best
+end
+
 -- Guarda o instante (relógio dos monstros) em que um rolamento começou e esquece os anteriores a
 -- `keepFrom` (nenhum golpe mais velho que isso ainda será julgado).
 function DodgeRules.recordStart(starts: { number }, dodgeT: number, keepFrom: number)
