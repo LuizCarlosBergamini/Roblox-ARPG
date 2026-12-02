@@ -48,11 +48,6 @@ export type DodgePayload = { direction: Vector3, t: number? }
 -- `t` (o servidor julga os golpes de monstro contra ela, StrikeJudgeRules).
 export type PlayerPosePayload = { t: number, position: Vector3 }
 export type PerfectDodgePayload = {}
--- Sem uso desde que os golpes passaram a ser julgados pela pose (PlayerPose); saem junto com
--- HitConfirmRules/HitConfirmConfig quando o dono dos specs autorizar. Medida da ida e volta
--- (HitConfirmRules): o servidor manda `id`, o cliente devolve o mesmo.
-export type LatencyProbePayload = { id: number }
-export type LatencyEchoPayload = { id: number }
 
 -- `aimOffset` (opcional): ponto mirado relativo ao personagem (o servidor limita ao alcance).
 -- Usado por quem mira num ponto (Passo Relâmpago, clones do Eco Fantasma).
@@ -274,23 +269,6 @@ local events = {
 		direction = "ToClient",
 		reliable = false,
 	}) :: Event<PerfectDodgePayload>,
-
-	-- Sonda de latência (1 por segundo por jogador). Não-confiável: perder uma só atrasa a medida.
-	LatencyProbe = define("LatencyProbe", {
-		direction = "ToClient",
-		reliable = false,
-	}) :: Event<LatencyProbePayload>,
-
-	-- O cliente devolve a sonda na hora. O servidor só aceita ids que mandou, uma vez cada; quem
-	-- atrasar o eco de propósito ganha no máximo HitConfirmConfig.MAX_GRACE.
-	LatencyEcho = define("LatencyEcho", {
-		direction = "ToServer",
-		reliable = false,
-		schema = {
-			id = { type = "integer", min = 1, max = 2 ^ 31 },
-		},
-		rateLimit = { count = 4, window = 1 },
-	}) :: Event<LatencyEchoPayload>,
 
 	-- Intenção do cliente: usar a técnica do slot na direção dada.
 	-- slot max = TechniqueTypes.BAR_SIZE (Remotes.spec garante que batem).

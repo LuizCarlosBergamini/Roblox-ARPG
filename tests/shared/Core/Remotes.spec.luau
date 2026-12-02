@@ -125,17 +125,6 @@ return function(t: any)
 		expect.falsy(Validate.check(schema, { techniqueSlot = 1, supportSlot = 5, supportId = "Spiral" }))
 	end)
 
-	-- LatencyEcho: só ids inteiros positivos; texto, fração ou zero são rejeitados.
-	t.test("LatencyEcho accepts only positive integer ids", function()
-		local schema = Remotes.defs.LatencyEcho.schema :: any
-		expect.truthy(Validate.check(schema, { id = 1 }))
-		expect.truthy(Validate.check(schema, { id = 123456 }))
-		expect.falsy(Validate.check(schema, { id = 0 }))
-		expect.falsy(Validate.check(schema, { id = 1.5 }))
-		expect.falsy(Validate.check(schema, { id = "1" }))
-		expect.falsy(Validate.check(schema, {}))
-	end)
-
 	-- Unlock/Refund: kind e id string com tamanho limitado; nada de campo a mais ou faltando.
 	t.test("Unlock and Refund validate kind and id", function()
 		for _, name in { "Unlock", "Refund" } do

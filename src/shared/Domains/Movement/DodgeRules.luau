@@ -46,7 +46,7 @@ function DodgeRules.isRolling(state: DodgeState, now: number, cfg: DodgeConfig):
 end
 
 -- Atravessa monstros durante o rolamento e por mais `collisionGrace` depois:
--- [início, início + duration + collisionGrace). Só colisão; dano é decidido por resolveHit.
+-- [início, início + duration + collisionGrace). Só colisão; dano é decidido por resolveHitAt/resolveStrike.
 function DodgeRules.passesThroughMonsters(state: DodgeState, now: number, cfg: DodgeConfig): boolean
 	local lastStart = state.lastStart
 	if lastStart == nil then
@@ -54,24 +54,6 @@ function DodgeRules.passesThroughMonsters(state: DodgeState, now: number, cfg: D
 	end
 	local elapsed = now - lastStart
 	return elapsed >= 0 and elapsed < cfg.duration + cfg.collisionGrace
-end
-
--- Dentro de [início, início + perfectWindow + grace], bordas incluídas.
-function DodgeRules.isInPerfectWindow(state: DodgeState, now: number, cfg: DodgeConfig, grace: number?): boolean
-	local lastStart = state.lastStart
-	if lastStart == nil then
-		return false
-	end
-	local elapsed = now - lastStart
-	return elapsed >= 0 and elapsed <= cfg.perfectWindow + (grace or 0)
-end
-
--- O que acontece com um golpe que chega em `now`.
-function DodgeRules.resolveHit(state: DodgeState, now: number, cfg: DodgeConfig, grace: number?): HitOutcome
-	if DodgeRules.isInPerfectWindow(state, now, cfg, grace) then
-		return "PerfectDodge"
-	end
-	return "Hit"
 end
 
 -- Esquiva perfeita pelo relógio do jogador: o rolamento começou no instante `dodgeT` e o golpe

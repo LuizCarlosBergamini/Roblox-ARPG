@@ -83,47 +83,12 @@ return function(t: any)
 		t.test("the grace never makes hits miss", function()
 			local state = rolledAt(8)
 			expect.truthy(DodgeRules.passesThroughMonsters(state, 8.6, GHOST_CFG))
-			expect.equal(DodgeRules.resolveHit(state, 8.6, GHOST_CFG, GHOST_CFG.latencyGrace), "Hit")
+			expect.equal(DodgeRules.resolveHitAt(8, 8.6, GHOST_CFG), "Hit")
 		end)
 
 		-- Sem rolamento, nunca atravessa.
 		t.test("is false when never rolled", function()
 			expect.falsy(DodgeRules.passesThroughMonsters(DodgeRules.newState(), 0, GHOST_CFG))
-		end)
-	end)
-
-	t.describe("resolveHit", function()
-		-- Golpe dentro da janela (bordas incluídas) é esquiva perfeita.
-		t.test("PerfectDodge inside the window, edges included", function()
-			local state = rolledAt(10)
-			expect.equal(DodgeRules.resolveHit(state, 10, CFG), "PerfectDodge")
-			expect.equal(DodgeRules.resolveHit(state, 10.1, CFG), "PerfectDodge")
-			expect.equal(DodgeRules.resolveHit(state, 10.2, CFG), "PerfectDodge")
-		end)
-
-		-- Depois da janela, mesmo ainda rolando, o golpe acerta.
-		t.test("Hit after the window even while still rolling", function()
-			local state = rolledAt(10)
-			expect.truthy(DodgeRules.isRolling(state, 10.25, CFG))
-			expect.equal(DodgeRules.resolveHit(state, 10.25, CFG), "Hit")
-		end)
-
-		-- Golpe antes do rolamento começar acerta.
-		t.test("Hit before the roll starts", function()
-			expect.equal(DodgeRules.resolveHit(rolledAt(10), 9.95, CFG), "Hit")
-		end)
-
-		-- A folga de latência estende a janela no servidor.
-		t.test("grace extends the window", function()
-			local state = rolledAt(10)
-			expect.equal(DodgeRules.resolveHit(state, 10.28, CFG), "Hit")
-			expect.equal(DodgeRules.resolveHit(state, 10.28, CFG, CFG.latencyGrace), "PerfectDodge")
-			expect.equal(DodgeRules.resolveHit(state, 10.31, CFG, CFG.latencyGrace), "Hit")
-		end)
-
-		-- Quem nunca rolou leva o golpe.
-		t.test("Hit when never rolled", function()
-			expect.equal(DodgeRules.resolveHit(DodgeRules.newState(), 0, CFG, CFG.latencyGrace), "Hit")
 		end)
 	end)
 
