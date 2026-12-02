@@ -27,6 +27,8 @@ export type CastRequest = {
 	-- Instante do servidor (já limitado por RewindRules) em que o jogador via os monstros ao
 	-- lançar; nil = julgar pela posição de agora. Os clones herdam o do lançador.
 	rewindTime: number?,
+	-- Id do lançamento dado pelo cliente (só o do próprio jogador; os clones não herdam).
+	castId: number?,
 }
 
 export type CastFn = (request: CastRequest) -> (boolean, string?, SupportResolver.Resolved?)

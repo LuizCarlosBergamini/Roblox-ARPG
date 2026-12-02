@@ -29,6 +29,9 @@ export type CastContext = {
 	-- Instante do servidor em que o jogador via os monstros (nil = agora). Alvos que têm
 	-- histórico são julgados nessa posição, não na de agora.
 	rewindTime: number?,
+	-- Id que o cliente deu a este lançamento (só do próprio jogador; clones: nil). Volta nos
+	-- eventos visuais para o dono reconhecer o que já desenhou na hora (PredictionRules).
+	castId: number?,
 }
 
 export type Effect = {

@@ -31,6 +31,7 @@ local function cast(context: EffectTypes.CastContext)
 				sweepDegrees = (effect.sweepDegrees or 0) * shape.spiral,
 				delay = firing * (effect.repeatDelay or shape.duration),
 				rewindLag = rewindLag,
+				castId = context.castId,
 			})
 		end
 	end

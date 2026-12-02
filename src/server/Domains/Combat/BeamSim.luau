@@ -23,6 +23,7 @@ export type BeamParams = {
 	-- Quanto o mundo julgado está atrás do relógio do servidor (s): o feixe de um jogador acerta
 	-- os monstros onde ele os via. nil = posição de agora (monstros e clones sem recuo).
 	rewindLag: number?,
+	castId: number?, -- id do lançamento do jogador (volta no BeamFired)
 }
 
 type Live = {
@@ -56,6 +57,7 @@ local function begin(entry: Live)
 		width = params.width,
 		duration = params.duration,
 		sweepDegrees = params.sweepDegrees,
+		castId = params.castId,
 	})
 end
 

@@ -112,6 +112,52 @@ return function(t: any)
 		end)
 	end)
 
+	t.describe("castOrigin", function()
+		local WIDE = table.clone(CFG)
+		WIDE.maxLag = 0.8
+		local server = Vector3.new(0, 3, 0)
+
+		-- Plausível e sem parede: a técnica sai de onde o cliente estava.
+		t.test("a plausible claimed origin is used", function()
+			local claimed = server + Vector3.new(7, 0, 0)
+			local origin, trusted = PoseRules.castOrigin(claimed, server, 16, 0.5, WIDE, false)
+			expect.equal(origin, claimed)
+			expect.truthy(trusted)
+		end)
+
+		-- Borda: exatamente na tolerância (slack + velocidade × atraso) ainda vale; acima, não.
+		t.test("the tolerance edge is inclusive", function()
+			local edge = 3 + 16 * 0.5
+			local _, atEdge = PoseRules.castOrigin(server + Vector3.new(edge, 0, 0), server, 16, 0.5, WIDE, false)
+			local _, beyond =
+				PoseRules.castOrigin(server + Vector3.new(edge + 0.01, 0, 0), server, 16, 0.5, WIDE, false)
+			expect.truthy(atEdge)
+			expect.falsy(beyond)
+		end)
+
+		-- Longe demais, sem origem, com parede no meio ou inválida: a posição do servidor.
+		t.test("falls back to the server position", function()
+			local cases: { { claimed: Vector3?, blocked: boolean } } = {
+				{ claimed = server + Vector3.new(40, 0, 0), blocked = false },
+				{ claimed = nil, blocked = false },
+				{ claimed = server + Vector3.new(2, 0, 0), blocked = true },
+				{ claimed = Vector3.new(0 / 0, 3, 0), blocked = false },
+				{ claimed = Vector3.new(math.huge, 3, 0), blocked = false },
+			}
+			for _, case in cases do
+				local origin, trusted = PoseRules.castOrigin(case.claimed, server, 16, 0.5, WIDE, case.blocked)
+				expect.equal(origin, server)
+				expect.falsy(trusted)
+			end
+		end)
+
+		-- O atraso passado nunca passa do teto maxLag da config.
+		t.test("the lag is capped by maxLag", function()
+			local _, trusted = PoseRules.castOrigin(server + Vector3.new(20, 0, 0), server, 16, 5, CFG, false)
+			expect.falsy(trusted) -- 3 + 16 × 0,25 = 7
+		end)
+	end)
+
 	t.describe("trackSpeed", function()
 		t.test("starts empty", function()
 			expect.equal(PoseRules.newSpeedPeak().speed, 0)

@@ -39,6 +39,76 @@ end
 return function(t: any)
 	local expect = t.expect
 
+	t.describe("projectilePlan", function()
+		local FAN: any = {
+			id = "Fan",
+			tags = { "Projectile" },
+			range = 50,
+			effect = {
+				kind = "Projectile",
+				speed = 80,
+				radius = 1.5,
+				count = 1,
+				pierce = 0,
+				spread = 10,
+				spiralAmplitude = 3,
+				spiralWavelength = 16,
+			},
+		}
+
+		-- Sem suportes: um projétil na direção da mira, com os números do efeito.
+		t.test("a single projectile follows the aim with the effect numbers", function()
+			local plan = EffectGeometry.projectilePlan(FAN, ModifierStack.new(), FORWARD)
+			expect.equal(#plan.directions, 1)
+			expect.near((plan.directions[1] - FORWARD).Magnitude, 0, 1e-6)
+			expect.equal(plan.speed, 80)
+			expect.equal(plan.radius, 1.5)
+			expect.equal(plan.pierce, 0)
+			expect.equal(plan.spiral, nil)
+		end)
+
+		-- Multiplicar (+2): três projéteis em leque simétrico, `spread` graus entre vizinhos.
+		t.test("extra projectiles fan out symmetrically around the aim", function()
+			local stack = ModifierStack.new({ mod("ProjectileCount", "Flat", 2) })
+			local plan = EffectGeometry.projectilePlan(FAN, stack, FORWARD)
+			expect.equal(#plan.directions, 3)
+			expect.near((plan.directions[2] - FORWARD).Magnitude, 0, 1e-6)
+			local left = math.deg(math.acos(plan.directions[1]:Dot(FORWARD)))
+			local right = math.deg(math.acos(plan.directions[3]:Dot(FORWARD)))
+			expect.near(left, 10, 1e-4)
+			expect.near(right, 10, 1e-4)
+			expect.truthy(plan.directions[1]:Dot(plan.directions[3]) < plan.directions[1]:Dot(FORWARD))
+		end)
+
+		-- Espiral: amplitude escalada pela intensidade; perfuração e velocidade pelos stats.
+		t.test("spiral, pierce and speed come from the stack", function()
+			local stack = ModifierStack.new({
+				mod("Spiral", "Flat", 2),
+				mod("Pierce", "Flat", 2),
+				mod("ProjectileSpeed", "Increased", 0.5),
+			})
+			local plan = EffectGeometry.projectilePlan(FAN, stack, FORWARD)
+			local spiral = plan.spiral :: any
+			expect.equal(spiral.amplitude, 6)
+			expect.equal(spiral.wavelength, 16)
+			expect.equal(plan.pierce, 2)
+			expect.near(plan.speed, 120, 1e-6)
+		end)
+
+		-- Bordas: contagem nunca abaixo de 1, velocidade nunca abaixo de 1, perfuração nunca negativa.
+		t.test("count, speed and pierce have floors", function()
+			local stack = ModifierStack.new({
+				mod("ProjectileCount", "Flat", -5),
+				mod("Pierce", "Flat", -5),
+				mod("ProjectileSpeed", "More", -1),
+			})
+			local plan = EffectGeometry.projectilePlan(FAN, stack, FORWARD)
+			expect.equal(#plan.directions, 1)
+			expect.equal(plan.pierce, 0)
+			expect.equal(plan.speed, 1)
+		end)
+	end)
+
 	t.describe("meleeSphere", function()
 		t.test("the centre is offset along the aim and the radius comes from the effect", function()
 			local center, radius = EffectGeometry.meleeSphere(MELEE, ModifierStack.new(), ORIGIN, FORWARD)

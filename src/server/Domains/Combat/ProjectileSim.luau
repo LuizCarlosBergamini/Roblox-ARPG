@@ -31,6 +31,7 @@ export type LaunchParams = {
 	-- Projéteis de monstro: instante do servidor em que saiu. O projétil voa e é julgado no relógio
 	-- dos monstros a partir dele; nil = projétil de jogador (tempo real, com `rewindLag`).
 	launchedAt: number?,
+	castId: number?, -- id do lançamento do jogador (volta no ProjectileFired)
 }
 
 type Live = {
@@ -222,6 +223,8 @@ function ProjectileSim.launch(
 		spiralWavelength = spiral and spiral.wavelength,
 		launchedAt = params.launchedAt,
 		radius = if params.launchedAt then params.radius else nil,
+		casterId = caster.id,
+		castId = params.castId,
 	})
 	return nextId
 end

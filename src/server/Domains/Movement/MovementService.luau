@@ -353,6 +353,18 @@ function MovementService.positionAt(player: Player, time: number): Vector3?
 	return if state then PositionHistory.sampleAt(state.poses, time) else nil
 end
 
+-- API pública: tolerância de posição deste jogador (velocidade em studs/s, atraso da réplica em s),
+-- a mesma das poses. Quem confia numa posição mandada pelo cliente (origem de técnica) usa isto
+-- com PoseRules.castOrigin.
+function MovementService.positionTolerance(player: Player): (number, number)
+	local cfg = MovementConfig.Pose
+	local lag = PoseRules.lagBound(player:GetNetworkPing(), cfg)
+	local state = states[player]
+	local _, humanoid = getRoot(player)
+	local walkSpeed = if humanoid then humanoid.WalkSpeed else 0
+	return PoseRules.allowedSpeed(if state then state.poseSpeed.speed else 0, walkSpeed), lag
+end
+
 -- API pública para o combate: resolve um golpe que atingiu `player` no instante `strikeAt` (relógio
 -- dos monstros): esquiva perfeita se algum rolamento dele começou até `perfectWindow` antes.
 function MovementService.resolveIncomingHit(player: Player, strikeAt: number): DodgeRules.HitOutcome

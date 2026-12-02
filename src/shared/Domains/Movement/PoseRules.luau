@@ -81,6 +81,29 @@ function PoseRules.plausible(
 	return (position - serverPosition).Magnitude <= PoseRules.maxDrift(age, speed, cfg, lag)
 end
 
+-- De onde uma técnica sai: a posição que o cliente diz ter ao apertar (`claimed`), se plausível
+-- contra o personagem no servidor (a mesma tolerância das poses, com o atraso todo da réplica:
+-- `lag` de lagBound, `speed` de allowedSpeed) e sem parede entre as duas (`blocked`, raycast do
+-- serviço); senão a do servidor. Devolve (origem, confiou no cliente?).
+function PoseRules.castOrigin(
+	claimed: Vector3?,
+	serverPosition: Vector3,
+	speed: number,
+	lag: number,
+	cfg: PoseConfig,
+	blocked: boolean
+): (Vector3, boolean)
+	if claimed == nil or blocked then
+		return serverPosition, false
+	end
+	local distance = (claimed - serverPosition).Magnitude
+	-- NaN/inf: a distância também vira NaN/inf e não passa na comparação.
+	if not (distance <= PoseRules.maxDrift(lag, speed, cfg, lag)) then
+		return serverPosition, false
+	end
+	return claimed, true
+end
+
 -- Pose cedo demais depois da anterior (metade do intervalo): descartada. Impede que um cliente
 -- mande mais que ~20 Hz e encurte, com amostras demais, o tempo que o histórico cobre.
 function PoseRules.tooSoon(newestTime: number?, t: number, cfg: PoseConfig): boolean

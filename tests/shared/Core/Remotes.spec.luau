@@ -5,6 +5,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Validate = require(ServerScriptService.Server.Core.Validate)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
+local PredictionConfig = require(ReplicatedStorage.Shared.Domains.Techniques.Data.PredictionConfig)
 
 return function(t: any)
 	local expect = t.expect
@@ -173,6 +174,30 @@ return function(t: any)
 	end)
 
 	-- A pose é não-confiável (perder uma só não importa) e limitada em taxa.
+	-- Lançamento: castId (inteiro até o limite do PredictionConfig) e origin (posição finita e
+	-- limitada) são opcionais nos dois pedidos de uso.
+	t.test("UseTechnique and TechniqueRelease validate castId and origin", function()
+		for _, name in { "UseTechnique", "TechniqueRelease" } do
+			local schema = (Remotes.defs :: any)[name].schema
+			local base = { slot = 1, direction = Vector3.new(0, 0, -1) }
+			local function with(field: string, value: any): any
+				local payload = table.clone(base) :: any
+				payload[field] = value
+				return payload
+			end
+			expect.truthy(Validate.check(schema, base))
+			expect.truthy(Validate.check(schema, with("castId", 1)))
+			expect.truthy(Validate.check(schema, with("castId", PredictionConfig.maxCastId)))
+			expect.truthy(Validate.check(schema, with("origin", Vector3.new(10, 3, -20))))
+			for _, bad in { 0, -1, 1.5, PredictionConfig.maxCastId + 1, 0 / 0, "1" } :: { any } do
+				expect.falsy(Validate.check(schema, with("castId", bad)))
+			end
+			expect.falsy(Validate.check(schema, with("origin", Vector3.new(0 / 0, 0, 0))))
+			expect.falsy(Validate.check(schema, with("origin", Vector3.new(1e6, 0, 0))))
+			expect.falsy(Validate.check(schema, with("origin", 5)))
+		end
+	end)
+
 	t.test("PlayerPose is unreliable, to the server and rate limited", function()
 		local def = Remotes.defs.PlayerPose
 		expect.equal(def.direction, "ToServer")

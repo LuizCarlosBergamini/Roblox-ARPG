@@ -5,6 +5,7 @@
 local BeamRules = require(script.Parent.Parent.Combat.BeamRules)
 local HitShapes = require(script.Parent.Parent.Combat.HitShapes)
 local ModifierStack = require(script.Parent.Parent.Combat.ModifierStack)
+local ProjectileRules = require(script.Parent.Parent.Combat.ProjectileRules)
 local TechniqueRules = require(script.Parent.TechniqueRules)
 local TechniqueTypes = require(script.Parent.TechniqueTypes)
 
@@ -17,6 +18,16 @@ export type BeamShape = {
 	spiral: number,
 	repeats: number,
 	duration: number,
+}
+
+-- Leque de projéteis já com os suportes (Multiplicar, Espiral, perfuração, velocidade): o servidor
+-- lança estes e o cliente desenha os mesmos na hora (previsão do próprio lançamento).
+export type ProjectilePlan = {
+	speed: number,
+	pierce: number,
+	radius: number,
+	spiral: ProjectileRules.Spiral?,
+	directions: { Vector3 }, -- unitárias, centradas na mira
 }
 
 local EffectGeometry = {}
@@ -46,6 +57,36 @@ function EffectGeometry.beamShape(def: TechniqueTypes.TechniqueDef, stack: Modif
 		spiral = math.max(0, TechniqueRules.effectStat(stack, tags, "Spiral", 0)),
 		repeats = math.max(0, round(TechniqueRules.effectStat(stack, tags, "RepeatCount", 0))),
 		duration = effect.duration or 0.3,
+	}
+end
+
+function EffectGeometry.projectilePlan(
+	def: TechniqueTypes.TechniqueDef,
+	stack: ModifierStack.ModifierStack,
+	direction: Vector3
+): ProjectilePlan
+	local effect = def.effect
+	local tags = def.tags
+	local count = math.max(1, round(TechniqueRules.effectStat(stack, tags, "ProjectileCount", effect.count or 1)))
+	local spread = math.rad(effect.spread or 0)
+	-- Espiral: a intensidade do stat escala a amplitude definida pela técnica.
+	local spiralIntensity = TechniqueRules.effectStat(stack, tags, "Spiral", 0)
+	local directions: { Vector3 } = {}
+	for index = 1, count do
+		local angle = (index - (count + 1) / 2) * spread
+		table.insert(directions, CFrame.fromAxisAngle(Vector3.yAxis, angle):VectorToWorldSpace(direction))
+	end
+	return {
+		speed = math.max(1, TechniqueRules.effectStat(stack, tags, "ProjectileSpeed", effect.speed or 60)),
+		pierce = math.max(0, round(TechniqueRules.effectStat(stack, tags, "Pierce", effect.pierce or 0))),
+		radius = effect.radius or 1,
+		spiral = if spiralIntensity > 0
+			then {
+				amplitude = (effect.spiralAmplitude or 0) * spiralIntensity,
+				wavelength = effect.spiralWavelength or 1,
+			}
+			else nil,
+		directions = directions,
 	}
 end
 

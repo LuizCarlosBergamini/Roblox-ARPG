@@ -1,13 +1,17 @@
 --!strict
 -- Barra de técnicas, suportes, energia e uso de técnica (autoridade; CLAUDE.md §9.1).
 -- Intenções do cliente:
---   • `UseTechnique(slot, direction, aimOffset?, renderTime?)` — técnicas instantâneas;
+--   • `UseTechnique(slot, direction, aimOffset?, renderTime?, castId?, origin?)` — instantâneas;
 --   • `TechniqueChargeStart(slot)` / `TechniqueRelease(slot, ...)` — técnicas carregadas;
 --   • `EquipSupport` / `UnequipSupport` — painel de suportes.
 -- O que o jogador possui muda só pelo ProgressionService (desbloqueios), via getKit/setKit.
 -- Aqui se valida slot, rolamento, carga, recarga e energia (TechniqueRules/EnergyRules/
 -- ChargeRules/SupportRules), resolve a técnica com seus suportes (SupportResolver) e dispara
 -- a estratégia do efeito. A barra vem do save e volta para ele (PlayerDataService).
+-- Origem: a posição que o cliente diz ter ao apertar (`origin`), se plausível contra o personagem
+-- no servidor (mesma tolerância das poses, PoseRules.castOrigin) e sem parede no meio; senão a do
+-- servidor, que está atrasada (~ida e volta + interpolação). `castId` volta nos eventos visuais e
+-- no TechniqueRejected: o dono já desenhou o lançamento na hora e não desenha de novo.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -18,6 +22,8 @@ local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local RewindConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.RewindConfig)
 local RewindRules = require(ReplicatedStorage.Shared.Domains.Combat.RewindRules)
+local MovementConfig = require(ReplicatedStorage.Shared.Domains.Movement.Data.MovementConfig)
+local PoseRules = require(ReplicatedStorage.Shared.Domains.Movement.PoseRules)
 local SaveSchema = require(ReplicatedStorage.Shared.Domains.Player.SaveSchema)
 local Classes = require(ReplicatedStorage.Shared.Domains.Progression.Data.Classes)
 local ProgressionRules = require(ReplicatedStorage.Shared.Domains.Progression.ProgressionRules)
@@ -33,6 +39,7 @@ local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.Techn
 
 local Combat = script.Parent.Parent.Combat
 local BeamSim = require(Combat.BeamSim)
+local CombatQuery = require(Combat.CombatQuery)
 local ProjectileSim = require(Combat.ProjectileSim)
 local CombatServiceModule = require(Combat.CombatService)
 local EffectTypes = require(Combat.Effects.EffectTypes)
@@ -185,6 +192,7 @@ function TechniqueService.cast(request: CastRequest): (boolean, string?, Support
 		damageType = resolved.damageType,
 		echoIndex = request.echoIndex,
 		rewindTime = request.rewindTime,
+		castId = request.castId,
 	}
 	local check = effect.check
 	if check then
@@ -200,13 +208,34 @@ function TechniqueService.cast(request: CastRequest): (boolean, string?, Support
 		origin = request.origin,
 		direction = request.direction,
 		areaScale = math.max(0, TechniqueRules.effectStat(resolved.stack, resolved.tags, "AreaOfEffect", 1)),
+		castId = request.castId,
 	})
 	EchoSystem.afterCast(request, resolved)
 	return true, nil, resolved
 end
 
-local function reject(player: Player, slot: number, reason: string)
-	net.fireClient(player, Remotes.events.TechniqueRejected, { slot = slot, reason = reason })
+local function reject(player: Player, slot: number, reason: string, castId: number?)
+	net.fireClient(player, Remotes.events.TechniqueRejected, { slot = slot, reason = reason, castId = castId })
+end
+
+-- De onde a técnica sai: a posição do cliente ao apertar, se plausível e sem parede entre ela e o
+-- personagem no servidor; senão a do servidor (PoseRules.castOrigin). Diagnóstico no personagem:
+-- `CastOriginSource` (Client/Server).
+local function castOrigin(player: Player, caster: CombatServiceModule.Combatant, claimed: Vector3?): Vector3
+	local serverPosition = caster.getPosition()
+	local speed, lag = movement.positionTolerance(player)
+	local blocked = false
+	if claimed then
+		local delta = claimed - serverPosition
+		local wall = CombatQuery.wallDistance(serverPosition, delta)
+		blocked = wall ~= nil and wall < delta.Magnitude
+	end
+	local origin, trusted = PoseRules.castOrigin(claimed, serverPosition, speed, lag, MovementConfig.Pose, blocked)
+	local model = caster.model
+	if model then
+		model:SetAttribute("CastOriginSource", if trusted then "Client" else "Server")
+	end
+	return origin + Vector3.new(0, CAST_HEIGHT, 0)
 end
 
 local function flatDirection(caster: CombatServiceModule.Combatant, direction: Vector3): Vector3
@@ -248,11 +277,13 @@ local function performUse(
 	rawDirection: Vector3,
 	aimOffset: Vector3?,
 	extraModifiers: { Types.Modifier }?,
-	renderTime: number?
+	renderTime: number?,
+	castId: number?,
+	claimedOrigin: Vector3?
 )
 	local instance = state.loadout[slot]
 	local def = Techniques[instance.techniqueId]
-	local origin = caster.getPosition() + Vector3.new(0, CAST_HEIGHT, 0)
+	local origin = castOrigin(player, caster, claimedOrigin)
 	local direction = flatDirection(caster, rawDirection)
 	local ok, reason, resolved = TechniqueService.cast({
 		caster = caster,
@@ -264,9 +295,10 @@ local function performUse(
 		echoIndex = nil,
 		-- O cliente diz que instante do mundo estava vendo; o servidor limita o recuo (anti-cheat).
 		rewindTime = RewindRules.clampTime(renderTime, workspace:GetServerTimeNow(), RewindConfig.MAX_REWIND),
+		castId = castId,
 	})
 	if not ok or not resolved then
-		reject(player, slot, reason or "Blocked")
+		reject(player, slot, reason or "Blocked", castId)
 		return
 	end
 	local _, newEnergy = EnergyRules.spend(state.energy, TechniqueRules.energyCost(def, resolved.costMultiplier))
@@ -283,20 +315,32 @@ local function onUseTechnique(player: Player, payload: Remotes.UseTechniquePaylo
 		return
 	end
 	local slot = payload.slot
+	local castId = payload.castId
 	if state.charging then
-		reject(player, slot, "Busy")
+		reject(player, slot, "Busy", castId)
 		return
 	end
 	local result, def = checkUse(player, state, slot)
 	if result ~= "Ok" or not def then
-		reject(player, slot, result)
+		reject(player, slot, result, castId)
 		return
 	end
 	if castTypeOf(state.loadout[slot], def) == "Charge" then
-		reject(player, slot, "WrongCastType")
+		reject(player, slot, "WrongCastType", castId)
 		return
 	end
-	performUse(player, state, caster, slot, payload.direction, payload.aimOffset, nil, payload.renderTime)
+	performUse(
+		player,
+		state,
+		caster,
+		slot,
+		payload.direction,
+		payload.aimOffset,
+		nil,
+		payload.renderTime,
+		castId,
+		payload.origin
+	)
 end
 
 -- Fim da carga (disparou, cancelou, rolou ou morreu): volta a velocidade e avisa o visual.
@@ -347,10 +391,11 @@ local function onRelease(player: Player, payload: Remotes.TechniqueReleasePayloa
 	if not state then
 		return
 	end
+	local castId = payload.castId
 	local charging = state.charging
 	if not charging or charging.slot ~= payload.slot then
 		-- O cliente acha que está carregando (o ChargeEnded se perdeu): desfaz a previsão dele.
-		reject(player, payload.slot, "NotCharging")
+		reject(player, payload.slot, "NotCharging", castId)
 		return
 	end
 	local slot = payload.slot
@@ -363,13 +408,13 @@ local function onRelease(player: Player, payload: Remotes.TechniqueReleasePayloa
 	end
 	local outcome, multiplier = ChargeRules.release(charging.startedAt, os.clock(), charge)
 	if outcome ~= "Fire" then
-		reject(player, slot, outcome)
+		reject(player, slot, outcome, castId)
 		return
 	end
 	-- Recarga/energia de novo: o estado pode ter mudado enquanto carregava.
 	local result = checkUse(player, state, slot)
 	if result ~= "Ok" then
-		reject(player, slot, result)
+		reject(player, slot, result, castId)
 		return
 	end
 	local chargeModifier: Types.Modifier =
@@ -382,7 +427,9 @@ local function onRelease(player: Player, payload: Remotes.TechniqueReleasePayloa
 		payload.direction,
 		payload.aimOffset,
 		{ chargeModifier },
-		payload.renderTime
+		payload.renderTime,
+		castId,
+		payload.origin
 	)
 end
 

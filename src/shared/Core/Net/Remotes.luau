@@ -9,6 +9,10 @@
 --     garante que o payload enviado/recebido é o do evento (campo errado = erro de tipo).
 
 local ItemTypes = require(script.Parent.Parent.Parent.Domains.Items.ItemTypes)
+local PredictionConfig = require(script.Parent.Parent.Parent.Domains.Techniques.Data.PredictionConfig)
+
+-- Maior id de lançamento que o cliente pode mandar (PredictionRules).
+local MAX_CAST_ID = PredictionConfig.maxCastId
 
 export type Direction = "ToServer" | "ToClient"
 
@@ -53,9 +57,25 @@ export type PerfectDodgePayload = {}
 -- Usado por quem mira num ponto (Passo Relâmpago, clones do Eco Fantasma).
 -- `renderTime` (opcional): instante do servidor que o cliente estava desenhando (relógio dos
 -- monstros); o servidor limita o recuo (RewindRules) e julga o golpe nesse instante.
-export type UseTechniquePayload = { slot: number, direction: Vector3, aimOffset: Vector3?, renderTime: number? }
+-- castId: id que o cliente deu ao lançamento (volta nos eventos visuais; PredictionRules).
+-- origin: posição do personagem no cliente ao apertar (o servidor confere, PoseRules.castOrigin).
+export type UseTechniquePayload = {
+	slot: number,
+	direction: Vector3,
+	aimOffset: Vector3?,
+	renderTime: number?,
+	castId: number?,
+	origin: Vector3?,
+}
 export type TechniqueChargeStartPayload = { slot: number }
-export type TechniqueReleasePayload = { slot: number, direction: Vector3, aimOffset: Vector3?, renderTime: number? }
+export type TechniqueReleasePayload = {
+	slot: number,
+	direction: Vector3,
+	aimOffset: Vector3?,
+	renderTime: number?,
+	castId: number?,
+	origin: Vector3?,
+}
 export type EquipSupportPayload = { techniqueSlot: number, supportSlot: number, supportId: string }
 export type UnequipSupportPayload = { techniqueSlot: number, supportSlot: number }
 -- Barra do jogador: slot → id da técnica ("" = vazio) e seus slots de suporte (false = vazio;
@@ -69,7 +89,7 @@ export type LoadoutPayload = {
 	maxEnergy: number,
 }
 export type LoadoutRejectedPayload = { reason: string }
-export type TechniqueRejectedPayload = { slot: number, reason: string }
+export type TechniqueRejectedPayload = { slot: number, reason: string, castId: number? }
 export type ResourcesPayload = { energy: number, maxEnergy: number }
 export type TechniqueCastPayload = {
 	casterId: number,
@@ -77,6 +97,7 @@ export type TechniqueCastPayload = {
 	origin: Vector3,
 	direction: Vector3,
 	areaScale: number, -- multiplicador de AreaOfEffect (Área Ampliada) para o VFX acompanhar
+	castId: number?, -- lançamento do próprio jogador (o dono já desenhou; PredictionRules)
 }
 export type ProjectileFiredPayload = {
 	id: number,
@@ -90,6 +111,9 @@ export type ProjectileFiredPayload = {
 	-- monstros) e raio (previsão do acerto no próprio personagem). Projéteis de jogador: nil.
 	launchedAt: number?,
 	radius: number?,
+	-- Quem lançou e o id do lançamento (projétil de jogador): o dono reconhece o que já desenhou.
+	casterId: number?,
+	castId: number?,
 }
 export type ChargeStartedPayload = { casterId: number, techniqueId: string, fullTime: number }
 export type ChargeEndedPayload = { casterId: number }
@@ -102,6 +126,7 @@ export type BeamFiredPayload = {
 	width: number,
 	duration: number,
 	sweepDegrees: number,
+	castId: number?,
 }
 export type FlickerStruckPayload = {
 	casterId: number,
@@ -280,6 +305,8 @@ local events = {
 			direction = { type = "Vector3", max = 1.01 },
 			aimOffset = { type = "Vector3", max = 500, optional = true },
 			renderTime = { type = "number", min = 0, max = 1e10, optional = true },
+			castId = { type = "integer", min = 1, max = MAX_CAST_ID, optional = true },
+			origin = { type = "Vector3", max = 1e5, optional = true },
 		},
 		rateLimit = { count = 12, window = 1 },
 	}) :: Event<UseTechniquePayload>,
@@ -303,6 +330,8 @@ local events = {
 			direction = { type = "Vector3", max = 1.01 },
 			aimOffset = { type = "Vector3", max = 500, optional = true },
 			renderTime = { type = "number", min = 0, max = 1e10, optional = true },
+			castId = { type = "integer", min = 1, max = MAX_CAST_ID, optional = true },
+			origin = { type = "Vector3", max = 1e5, optional = true },
 		},
 		rateLimit = { count = 8, window = 1 },
 	}) :: Event<TechniqueReleasePayload>,
