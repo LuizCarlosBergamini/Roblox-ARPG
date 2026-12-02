@@ -22,6 +22,7 @@ local FlashDedupe = require(ReplicatedStorage.Shared.Domains.Combat.FlashDedupe)
 local RewindConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.RewindConfig)
 local MovementConfig = require(ReplicatedStorage.Shared.Domains.Movement.Data.MovementConfig)
 local DodgeRules = require(ReplicatedStorage.Shared.Domains.Movement.DodgeRules)
+local MonsterScheduler = require(ReplicatedStorage.Shared.Domains.World.MonsterScheduler)
 local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
 
 local MovementController = {
@@ -96,7 +97,7 @@ local function tryDodge()
 		return
 	end
 	local direction = DodgeRules.resolveDirection(humanoid.MoveDirection, root.CFrame.LookVector)
-	DodgeRules.start(localState, now)
+	DodgeRules.start(localState, now, MovementConfig.Dodge)
 	local renderTime = MonsterRegistry.renderTime()
 	if renderTime then
 		DodgeRules.recordStart(dodgeStarts, renderTime, renderTime - DodgeRules.MEMORY)
@@ -180,9 +181,11 @@ function MovementController:start()
 
 	-- Por frame, mas só avisa o renderer quando muda (rolamentos seguidos emendam sem piscar).
 	RunService.Heartbeat:Connect(function(dt: number)
-		poseElapsed += dt
-		if poseElapsed >= MovementConfig.Pose.interval then
-			poseElapsed = 0
+		-- Desconta o intervalo em vez de zerar: zerar jogava fora a sobra de cada frame e, a 60 FPS,
+		-- mandava a ~15 Hz (a cada 4 frames) em vez de 20 Hz.
+		local due
+		due, poseElapsed = MonsterScheduler.tick(poseElapsed, dt, MovementConfig.Pose.interval)
+		if due then
 			-- Pose no relógio dos monstros: "enquanto eu via o instante t, estava aqui".
 			local renderTime = MonsterRegistry.renderTime()
 			local _, root = getCharacterParts()

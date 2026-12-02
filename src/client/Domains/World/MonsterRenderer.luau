@@ -49,12 +49,15 @@ type Monster = {
 	def: Monsters.MonsterDef,
 	body: Body?,
 	samples: { MonsterInterpolation.Sample },
+	-- Animação por instante do servidor: troca no relógio dos monstros, junto com a posição.
+	anims: { MonsterInterpolation.Change<MonsterSnapshot.AnimState> },
 	entry: MonsterRegistry.Entry,
 	anim: MonsterSnapshot.AnimState,
 	track: MonsterLocomotion.Locomotion?,
 	lastPosition: Vector3?,
-	-- Tempo do último pacote cuja vida/animação foi aplicada. Separado da interpolação: um golpe
-	-- entre dois pensares da IA muda a vida sem mudar o tempo da posição (amostra repetida).
+	-- Tempo do último pacote cuja vida foi aplicada (a vida vale na chegada: o número de dano já
+	-- veio). Separado da interpolação: um golpe entre dois pensares da IA muda a vida sem mudar o
+	-- tempo da posição (amostra repetida).
 	lastPacketTime: number,
 	dying: boolean,
 }
@@ -96,6 +99,7 @@ local CLOCK_CONFIG: SnapshotClock.Config = table.freeze({
 	gapWindow = MonsterConfig.GAP_WINDOW,
 	slew = MonsterConfig.CLOCK_SLEW,
 	snap = MonsterConfig.CLOCK_SNAP,
+	warmup = MonsterConfig.CLOCK_WARMUP,
 })
 local clock = SnapshotClock.new()
 -- Diagnóstico (Attributes na pasta ClientMonsters, para medir com o Network Simulator):
@@ -282,6 +286,7 @@ local function add(info: Remotes.MonsterSpawnInfo)
 		def = def,
 		body = body,
 		samples = {},
+		anims = {},
 		entry = entry,
 		anim = "Idle",
 		track = nil,
@@ -296,6 +301,8 @@ local function add(info: Remotes.MonsterSpawnInfo)
 		{ time = info.time, position = info.position, yaw = info.yaw },
 		MonsterConfig.MAX_SAMPLES
 	)
+	local idle: MonsterSnapshot.AnimState = "Idle"
+	MonsterInterpolation.pushChange(monster.anims, info.time, idle, MonsterConfig.MAX_SAMPLES)
 	monsters[info.id] = monster
 	MonsterRegistry.set(entry)
 	if body then
@@ -317,20 +324,22 @@ local function onSnapshot(buf: buffer)
 	for _, item in packet.entries do
 		local monster = monsters[item.id]
 		if monster and not monster.dying then
-			-- Posição: pelo instante em que o servidor a calculou (pode ser repetida: descartada).
+			-- Posição e animação: pelo instante em que o servidor as calculou (repetidas: descartadas);
+			-- o render aplica as duas quando o relógio dos monstros chega lá.
+			local sampledAt = item.time or packet.time
 			MonsterInterpolation.push(
 				monster.samples,
-				{ time = item.time or packet.time, position = item.position, yaw = item.yaw },
+				{ time = sampledAt, position = item.position, yaw = item.yaw },
 				MonsterConfig.MAX_SAMPLES,
 				MonsterConfig.HOLD_GAP
 			)
-			-- Vida/animação: de qualquer pacote mais novo, mesmo que a posição não tenha mudado.
+			MonsterInterpolation.pushChange(monster.anims, sampledAt, item.anim, MonsterConfig.MAX_SAMPLES)
+			-- Vida: de qualquer pacote mais novo, mesmo que a posição não tenha mudado.
 			if packet.time > monster.lastPacketTime then
 				monster.lastPacketTime = packet.time
 				if item.hp ~= monster.entry.hp then
 					setHealth(monster, item.hp)
 				end
-				monster.anim = item.anim
 			end
 		end
 	end
@@ -395,6 +404,10 @@ local function render(dt: number)
 	table.clear(moveParts)
 	table.clear(moveFrames)
 	for _, monster in monsters do
+		local animIndex = MonsterInterpolation.indexAt(monster.anims, renderTime)
+		if animIndex then
+			monster.anim = monster.anims[animIndex].value
+		end
 		local newest = monster.samples[#monster.samples]
 		if newest and monster.anim == "Move" and renderTime ~= math.huge and renderTime > newest.time then
 			starved = true

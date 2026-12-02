@@ -12,6 +12,9 @@
 -- perfeita incluída). O golpe acontece num instante T do servidor (fim do aviso, `strikeAt`): o
 -- aviso e os projéteis levam T para o cliente desenhá-los no relógio dos monstros, e o
 -- CombatService julga o jogador pela posição que ele tinha em T (CLAUDE.md §15).
+-- A IA enxerga cada jogador pela pose mais nova que ele mandou (MovementService.aimPosition), não
+-- pela réplica do personagem no servidor, que está ~ida e volta + interpolação atrás: perseguir,
+-- mirar e separar usam onde o jogador está agora, não onde estava.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -75,6 +78,9 @@ local MonsterService = {
 local net: NetModule.Net
 local getModule: (name: string) -> any
 local combat: typeof(CombatServiceModule)
+-- Tipo só para o checador (typeof em tipo não executa o require).
+type MovementService = typeof(require(script.Parent.Parent.Movement.MovementService))
+local movement: MovementService
 local records: { [number]: Record } = {}
 -- Ordem fixa para as fatias da IA (remoção por troca com o último).
 local order: { Record } = {}
@@ -85,22 +91,26 @@ local hash = SpatialHash.new(MonsterConfig.SPATIAL_CELL) :: SpatialHash.SpatialH
 -- Jogadores vivos neste frame (posição e combatente), para sono, alvo e separação.
 local playerBodies: { MonsterSteering.Body } = {}
 local playerPositions: { Vector3 } = {}
+-- Onde a IA enxerga cada jogador neste frame (MovementService.aimPosition).
+local perceived: { [CombatServiceModule.Combatant]: Vector3 } = {}
 local neighborBuffer: { number } = {}
 local bodyBuffer: { MonsterSteering.Body } = {}
 -- RNG só no servidor (CLAUDE.md §9.2): raridade e mods dos monstros novos.
 local rng = Random.new()
 
-local function nearestPlayer(position: Vector3, range: number): CombatServiceModule.Combatant?
-	local best, bestDistance = nil, range
+-- Jogador mais perto (como a IA o enxerga) e onde ele está.
+local function nearestPlayer(position: Vector3, range: number): (CombatServiceModule.Combatant?, Vector3?)
+	local best, bestPosition, bestDistance = nil, nil, range
 	for _, target in combat.hostilesOf("Monsters") do
 		if target.player then
-			local distance = (HitShapes.flat(target.getPosition()) - HitShapes.flat(position)).Magnitude
+			local targetPosition = perceived[target] or target.getPosition()
+			local distance = (HitShapes.flat(targetPosition) - HitShapes.flat(position)).Magnitude
 			if distance <= bestDistance then
-				best, bestDistance = target, distance
+				best, bestPosition, bestDistance = target, targetPosition, distance
 			end
 		end
 	end
-	return best
+	return best, bestPosition
 end
 
 local function rootHeightOf(def: Monsters.MonsterDef): number
@@ -264,8 +274,7 @@ local function think(record: Record, now: number, serverNow: number)
 	end
 
 	local def = record.def
-	local target = nearestPlayer(record.position, def.aggroRange)
-	local targetPosition = target and target.getPosition()
+	local target, targetPosition = nearestPlayer(record.position, def.aggroRange)
 	local hasLineOfSight = nil
 	if targetPosition then
 		hasLineOfSight = CombatQuery.bodyWallHit(record.position, targetPosition - record.position) == nil
@@ -362,10 +371,12 @@ end
 local function collectPlayers()
 	table.clear(playerBodies)
 	table.clear(playerPositions)
+	table.clear(perceived)
 	for _, player in Players:GetPlayers() do
 		local combatant = combat.getByPlayer(player)
 		if combatant and combatant.alive then
-			local position = combatant.getPosition()
+			local position = movement.aimPosition(player, combatant.getPosition())
+			perceived[combatant] = position
 			table.insert(playerPositions, position)
 			table.insert(playerBodies, { position = position, radius = MonsterConfig.PLAYER_BODY_RADIUS })
 		end
@@ -482,6 +493,7 @@ end
 
 function MonsterService:start()
 	combat = getModule("CombatService")
+	movement = getModule("MovementService")
 	combat.died:connect(function(combatant)
 		if combatant.team == "Monsters" then
 			onDied(combatant)

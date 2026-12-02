@@ -34,6 +34,9 @@ export type PoseConfig = {
 	maxLag: number,
 	slack: number, -- studs extras (física, interpolação da réplica)
 	resetGap: number, -- s: relógio do cliente que voltou mais que isso recomeça o histórico
+	-- s: a IA dos monstros mira pela pose mais nova enquanto ela tiver chegado há no máximo isto
+	-- (PoseRules.aimPosition); sem pose recente, mira pelo personagem no servidor.
+	aimFreshness: number,
 }
 
 export type MovementConfig = {
@@ -66,6 +69,7 @@ local config: MovementConfig = {
 		maxLag = 0.8, -- teto: ida e volta de até 600 ms
 		slack = 3,
 		resetGap = 1,
+		aimFreshness = 0.25, -- 5 poses: aguenta algumas perdidas
 	}),
 }
 

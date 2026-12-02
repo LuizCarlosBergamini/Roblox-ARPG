@@ -21,6 +21,8 @@ end
 
 -- Ordem das checagens = ordem do motivo devolvido (o mais "estrutural" primeiro).
 -- `supportDefs` (opcional): suportes encaixados mudam o custo (costMultiplier).
+-- `grace` (opcional, só no servidor, RewindConfig.ARRIVAL_GRACE): a recarga é medida pela chegada
+-- dos pedidos, que varia com a rede; o pedido feito na hora certa pode chegar até `grace` antes.
 function TechniqueRules.canUse(
 	loadout: TechniqueTypes.Loadout,
 	cooldowns: Cooldowns,
@@ -29,7 +31,8 @@ function TechniqueRules.canUse(
 	now: number,
 	isBusy: boolean,
 	defs: { [string]: TechniqueTypes.TechniqueDef },
-	supportDefs: SupportResolver.SupportDefs?
+	supportDefs: SupportResolver.SupportDefs?,
+	grace: number?
 ): (UseResult, TechniqueTypes.TechniqueDef?)
 	local instance = loadout[slot]
 	if not instance then
@@ -42,7 +45,7 @@ function TechniqueRules.canUse(
 	if isBusy then
 		return "Busy", def
 	end
-	if TechniqueRules.cooldownRemaining(cooldowns, slot, now) > 0 then
+	if TechniqueRules.cooldownRemaining(cooldowns, slot, now) > math.max(0, grace or 0) then
 		return "Cooldown", def
 	end
 	local multiplier = if supportDefs then SupportResolver.costMultiplier(instance, def, supportDefs) else 1
@@ -84,8 +87,10 @@ function TechniqueRules.formatCost(cost: number): string
 	return tostring(math.max(0, math.floor(cost + 0.5)))
 end
 
+-- Registra o uso em `now`. Uso aceito antes do fim da recarga (folga de chegada do servidor): a
+-- próxima conta do fim da anterior, então a folga absorve jitter sem encurtar a recarga média.
 function TechniqueRules.commitUse(cooldowns: Cooldowns, slot: number, now: number, cooldown: number)
-	cooldowns[slot] = now + math.max(0, cooldown)
+	cooldowns[slot] = math.max(now, cooldowns[slot] or now) + math.max(0, cooldown)
 end
 
 function TechniqueRules.cooldownRemaining(cooldowns: Cooldowns, slot: number, now: number): number

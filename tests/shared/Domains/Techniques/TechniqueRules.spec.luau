@@ -50,6 +50,16 @@ return function(t: any)
 			expect.equal(TechniqueRules.canUse(loadout(), cooldowns, 1, 50, 11, false, DEFS), "Ok")
 		end)
 
+		-- Servidor: o pedido pode chegar até `grace` antes do fim da recarga (jitter da rede). Borda
+		-- incluída; antes disso, recarga. Folga negativa conta como zero.
+		t.test("the server grace accepts a use that arrives a little early", function()
+			local cooldowns = TechniqueRules.newCooldowns()
+			TechniqueRules.commitUse(cooldowns, 1, 10, 1)
+			expect.equal(TechniqueRules.canUse(loadout(), cooldowns, 1, 50, 10.875, false, DEFS, nil, 0.125), "Ok")
+			expect.equal(TechniqueRules.canUse(loadout(), cooldowns, 1, 50, 10.87, false, DEFS, nil, 0.125), "Cooldown")
+			expect.equal(TechniqueRules.canUse(loadout(), cooldowns, 1, 50, 10.99, false, DEFS, nil, -1), "Cooldown")
+		end)
+
 		-- Energia: faltando bloqueia; exatamente o custo basta.
 		t.test("energy below cost blocks, exactly the cost is enough", function()
 			expect.equal(TechniqueRules.canUse(loadout(), {}, 1, 9.99, 0, false, DEFS), "Energy")
@@ -106,6 +116,17 @@ return function(t: any)
 			expect.equal(TechniqueRules.cooldownRemaining(cooldowns, 1, 5), 0)
 			TechniqueRules.commitUse(cooldowns, 2, 5, 1)
 			expect.equal(TechniqueRules.cooldownRemaining(cooldowns, 2, 100), 0)
+		end)
+
+		-- Uso aceito cedo pela folga: a recarga seguinte conta do fim da anterior (11), não da
+		-- chegada (10.875), então a folga não deixa usar mais vezes. Depois da recarga, conta do uso.
+		t.test("a use accepted early does not shorten the next cooldown", function()
+			local cooldowns = TechniqueRules.newCooldowns()
+			TechniqueRules.commitUse(cooldowns, 1, 10, 1)
+			TechniqueRules.commitUse(cooldowns, 1, 10.875, 1)
+			expect.equal(cooldowns[1], 12)
+			TechniqueRules.commitUse(cooldowns, 1, 20, 1)
+			expect.equal(cooldowns[1], 21)
 		end)
 	end)
 

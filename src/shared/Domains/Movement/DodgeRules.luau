@@ -8,6 +8,10 @@ type DodgeConfig = MovementConfig.DodgeConfig
 
 export type DodgeState = {
 	lastStart: number?,
+	-- Quando o próximo rolamento fica liberado: fim da recarga do anterior, contada do maior entre
+	-- o início dele e o fim da recarga de antes (um rolamento aceito cedo pela folga não encurta a
+	-- recarga média).
+	readyAt: number?,
 }
 
 export type HitOutcome = "Hit" | "PerfectDodge"
@@ -23,26 +27,33 @@ local DodgeRules = {
 }
 
 function DodgeRules.newState(): DodgeState
-	return { lastStart = nil }
+	return { lastStart = nil, readyAt = nil }
 end
 
-function DodgeRules.canStart(state: DodgeState, now: number, cfg: DodgeConfig): boolean
-	local lastStart = state.lastStart
-	return lastStart == nil or now - lastStart >= cfg.cooldown
+-- A recarga acabou? `grace` (só no servidor, RewindConfig.ARRIVAL_GRACE): o pedido chega com o
+-- jitter da rede, então um rolamento feito na hora certa pode chegar um pouco antes do fim da
+-- recarga medida pela chegada do anterior. O cliente não passa folga.
+function DodgeRules.canStart(state: DodgeState, now: number, _cfg: DodgeConfig, grace: number?): boolean
+	local readyAt = state.readyAt
+	return readyAt == nil or now >= readyAt - math.max(0, grace or 0)
 end
 
-function DodgeRules.start(state: DodgeState, now: number)
+-- Começa um rolamento em `now`. A próxima recarga conta do fim desta recarga se o rolamento entrou
+-- antes dela (folga), senão de `now`: a folga absorve jitter mas não deixa rolar mais vezes.
+function DodgeRules.start(state: DodgeState, now: number, cfg: DodgeConfig)
 	state.lastStart = now
+	state.readyAt = math.max(now, state.readyAt or now) + cfg.cooldown
 end
 
--- Rolando durante [início, início + duration).
-function DodgeRules.isRolling(state: DodgeState, now: number, cfg: DodgeConfig): boolean
+-- Rolando durante [início, início + duration). `grace` (só no servidor) encurta o fim: o pedido
+-- de técnica feito logo depois do rolamento pode chegar um pouco antes, pelo jitter da rede.
+function DodgeRules.isRolling(state: DodgeState, now: number, cfg: DodgeConfig, grace: number?): boolean
 	local lastStart = state.lastStart
 	if lastStart == nil then
 		return false
 	end
 	local elapsed = now - lastStart
-	return elapsed >= 0 and elapsed < cfg.duration
+	return elapsed >= 0 and elapsed < cfg.duration - math.max(0, grace or 0)
 end
 
 -- Atravessa monstros durante o rolamento e por mais `collisionGrace` depois:

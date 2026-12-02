@@ -115,6 +115,30 @@ return function(t: any)
 		end)
 	end)
 
+	t.describe("charges", function()
+		-- Bug: soltar e apertar de novo antes de uma ida e volta; o fim da carga anterior chegava
+		-- depois e encerrava a nova no cliente (o servidor seguia carregando: técnicas "Busy").
+		t.test("the end of a previous charge does not end the current one", function()
+			expect.falsy(PredictionRules.endsCurrentCharge(2, 1))
+			expect.truthy(PredictionRules.endsCurrentCharge(2, 2))
+		end)
+
+		-- Sem carga, nada a encerrar; evento sem id (recusa de um disparo já solto, de outro pedido)
+		-- nunca encerra a carga atual.
+		t.test("no current charge never ends; an event without id never ends the current one", function()
+			expect.falsy(PredictionRules.endsCurrentCharge(nil, 1))
+			expect.falsy(PredictionRules.endsCurrentCharge(nil, nil))
+			expect.falsy(PredictionRules.endsCurrentCharge(3, nil))
+		end)
+
+		-- Ids de carga crescem e voltam a 1 depois de maxCastId (nunca 0, dentro do schema).
+		t.test("charge ids wrap within 1..maxCastId", function()
+			expect.equal(PredictionRules.nextChargeId(0, CFG), 1)
+			expect.equal(PredictionRules.nextChargeId(2, CFG), 3)
+			expect.equal(PredictionRules.nextChargeId(3, CFG), 1)
+		end)
+	end)
+
 	t.describe("config", function()
 		-- O lançamento previsto espera mais que o maior recuo (a resposta do servidor cabe nele),
 		-- e os limites são positivos.

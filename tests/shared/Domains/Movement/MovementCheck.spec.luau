@@ -61,20 +61,20 @@ return function(t: any)
 		-- Rolamento dentro do intervalo, cruzando o início, ou logo depois (latência) conta.
 		t.test("a roll inside, overlapping the start, or within latency grace counts", function()
 			local state = DodgeRules.newState()
-			DodgeRules.start(state, 10.2)
+			DodgeRules.start(state, 10.2, DODGE)
 			expect.truthy(MovementCheck.rolledDuring(state, 10, 10.5, DODGE))
-			DodgeRules.start(state, 9.7) -- termina em 10.1, cruza o início
+			DodgeRules.start(state, 9.7, DODGE) -- termina em 10.1, cruza o início
 			expect.truthy(MovementCheck.rolledDuring(state, 10, 10.5, DODGE))
-			DodgeRules.start(state, 10.55) -- servidor soube um pouco depois do fim do intervalo
+			DodgeRules.start(state, 10.55, DODGE) -- servidor soube um pouco depois do fim do intervalo
 			expect.truthy(MovementCheck.rolledDuring(state, 10, 10.5, DODGE))
 		end)
 
 		-- Rolamento que acabou bem antes, ou começou bem depois, não conta.
 		t.test("a roll well before or well after does not count", function()
 			local state = DodgeRules.newState()
-			DodgeRules.start(state, 9) -- acabou em 9.4 (+0.1 de folga) < 10
+			DodgeRules.start(state, 9, DODGE) -- acabou em 9.4 (+0.1 de folga) < 10
 			expect.falsy(MovementCheck.rolledDuring(state, 10, 10.5, DODGE))
-			DodgeRules.start(state, 11) -- depois de 10.5 + 0.1
+			DodgeRules.start(state, 11, DODGE) -- depois de 10.5 + 0.1
 			expect.falsy(MovementCheck.rolledDuring(state, 10, 10.5, DODGE))
 		end)
 	end)

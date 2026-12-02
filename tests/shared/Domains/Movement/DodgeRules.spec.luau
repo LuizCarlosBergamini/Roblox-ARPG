@@ -22,7 +22,7 @@ return function(t: any)
 
 	local function rolledAt(time: number): DodgeRules.DodgeState
 		local state = DodgeRules.newState()
-		DodgeRules.start(state, time)
+		DodgeRules.start(state, time, CFG)
 		return state
 	end
 
@@ -38,6 +38,35 @@ return function(t: any)
 			expect.falsy(DodgeRules.canStart(state, 10.74, CFG))
 			expect.truthy(DodgeRules.canStart(state, 10.75, CFG))
 		end)
+
+		-- Servidor: o pedido do próximo rolamento pode chegar até `grace` antes do fim da recarga
+		-- (jitter da rede). Borda incluída; antes disso, recusado.
+		t.test("the server grace accepts a roll that arrives a little early", function()
+			local state = rolledAt(10)
+			expect.truthy(DodgeRules.canStart(state, 10.625, CFG, 0.125))
+			expect.falsy(DodgeRules.canStart(state, 10.62, CFG, 0.125))
+			-- Folga negativa não vira castigo: conta como zero.
+			expect.falsy(DodgeRules.canStart(state, 10.74, CFG, -1))
+			expect.truthy(DodgeRules.canStart(state, 10.75, CFG, -1))
+		end)
+
+		-- A folga absorve jitter mas não deixa rolar mais vezes: aceito cedo, a recarga seguinte
+		-- conta do fim da anterior (10.75), não da chegada (10.625).
+		t.test("a roll accepted early does not shorten the next cooldown", function()
+			local state = rolledAt(10)
+			DodgeRules.start(state, 10.625, CFG)
+			expect.equal(state.lastStart, 10.625)
+			expect.equal(state.readyAt, 11.5)
+			expect.falsy(DodgeRules.canStart(state, 11.25, CFG, 0.125))
+			expect.truthy(DodgeRules.canStart(state, 11.375, CFG, 0.125))
+		end)
+
+		-- Rolamento depois da recarga: a próxima conta do início dele (sem crédito acumulado).
+		t.test("a late roll counts its cooldown from its own start", function()
+			local state = rolledAt(10)
+			DodgeRules.start(state, 12, CFG)
+			expect.equal(state.readyAt, 12.75)
+		end)
 	end)
 
 	t.describe("isRolling", function()
@@ -48,6 +77,16 @@ return function(t: any)
 			expect.truthy(DodgeRules.isRolling(state, 10, CFG))
 			expect.truthy(DodgeRules.isRolling(state, 10.39, CFG))
 			expect.falsy(DodgeRules.isRolling(state, 10.4, CFG))
+		end)
+
+		-- Servidor: com folga, o fim do rolamento chega `grace` antes (uma técnica pedida logo depois
+		-- do rolamento pode chegar um pouco cedo). Começo não muda.
+		t.test("the server grace ends the roll a little earlier", function()
+			local state = rolledAt(10)
+			expect.truthy(DodgeRules.isRolling(state, 10, CFG, 0.125))
+			expect.truthy(DodgeRules.isRolling(state, 10.25, CFG, 0.125))
+			expect.falsy(DodgeRules.isRolling(state, 10.28, CFG, 0.125))
+			expect.falsy(DodgeRules.isRolling(state, 9.99, CFG, 0.125))
 		end)
 
 		-- Sem rolamento, nunca está rolando.

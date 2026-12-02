@@ -39,7 +39,11 @@ local MonsterConfig = table.freeze({
 	-- até INTEREST_RADIUS. Parados são reenviados só a cada KEYFRAME_INTERVAL (um pacote perdido
 	-- não deixa um monstro parado no lugar errado para sempre). Sem nada para mandar, vai uma
 	-- batida só com o tempo (MonsterSnapshot.heartbeat) para o relógio do cliente.
-	SNAPSHOT_INTERVAL = 0.1,
+	-- 0,05 (Fase 4): o buffer de desenho cai ~0,05 s. Cada monstro andando ainda muda de posição só
+	-- uma vez por AI_TICK, então as entradas por segundo não mudam; só dobram os cabeçalhos e as
+	-- batidas. Medido (150 ms + 50 ms de jitter, arena inicial): 10 → 20 pacotes/s e 511 → 643 B/s
+	-- por jogador; buffer ~0,27 → ~0,22 s.
+	SNAPSHOT_INTERVAL = 0.05,
 	INTEREST_RADIUS = 200,
 	KEYFRAME_INTERVAL = 1,
 	-- Mudança mínima de posição (studs) que conta como "mexeu".
@@ -52,17 +56,20 @@ local MonsterConfig = table.freeze({
 	-- buffer entre MIN_BUFFER e MAX_BUFFER (s). JITTER_SMOOTHING é o alfa das médias móveis;
 	-- GAP_WINDOW quantos buracos entre pacotes lembrar; CLOCK_SLEW quanto a reprodução pode
 	-- acelerar/frear (±10%) para mudar o buffer sem pular; erro maior que CLOCK_SNAP (s) pula.
+	-- CLOCK_WARMUP: s depois do primeiro pacote em que o relógio segue o alvo direto (os atrasos de
+	-- quando o cliente ainda carregava saem da janela de GAP_WINDOW antes disso; MonsterConfig.spec).
 	MIN_BUFFER = 0.1,
 	MAX_BUFFER = 0.5,
 	JITTER_SMOOTHING = 0.1,
-	GAP_WINDOW = 20,
+	GAP_WINDOW = 40, -- 2 s de atrasos a SNAPSHOT_INTERVAL
 	CLOCK_SLEW = 0.1,
 	CLOCK_SNAP = 0.5,
+	CLOCK_WARMUP = 3,
 	-- Silêncio (s) entre dois snapshots de um monstro que indica que ele estava parado (o servidor
 	-- não reenvia quem não mexeu): o cliente o segura no lugar até o novo passo, sem "deslizar".
 	HOLD_GAP = 0.25,
-	-- Guarda no máximo MAX_SAMPLES por monstro.
-	MAX_SAMPLES = 8,
+	-- Guarda no máximo MAX_SAMPLES por monstro (cobre MAX_BUFFER mesmo a SNAPSHOT_INTERVAL).
+	MAX_SAMPLES = 12,
 })
 
 return MonsterConfig

@@ -104,6 +104,27 @@ function PoseRules.castOrigin(
 	return claimed, true
 end
 
+-- Onde a IA dos monstros enxerga o jogador: a pose aceita mais nova (`posePosition`), se chegou ao
+-- servidor há no máximo `aimFreshness` (`now - poseArrivedAt`, os.clock do servidor); senão a
+-- posição do personagem no servidor. A pose chega meia ida e volta depois de o jogador estar lá; a
+-- réplica do personagem, ida e volta + a interpolação da física (~0,3 s mais velha com 150 ms):
+-- mirando nela, depois de um rolamento o monstro golpeava de novo onde o jogador estava.
+function PoseRules.aimPosition(
+	posePosition: Vector3?,
+	poseArrivedAt: number?,
+	serverPosition: Vector3,
+	now: number,
+	cfg: PoseConfig
+): Vector3
+	if posePosition and poseArrivedAt then
+		local age = now - poseArrivedAt
+		if age >= 0 and age <= cfg.aimFreshness then
+			return posePosition
+		end
+	end
+	return serverPosition
+end
+
 -- Pose cedo demais depois da anterior (metade do intervalo): descartada. Impede que um cliente
 -- mande mais que ~20 Hz e encurte, com amostras demais, o tempo que o histórico cobre.
 function PoseRules.tooSoon(newestTime: number?, t: number, cfg: PoseConfig): boolean

@@ -15,7 +15,11 @@
 --     (fórmula da biblioteca Chrono + `sampleAge`: cada entrada pode ser até um tick da IA mais
 --     velha que o pacote, porque o monstro só anda quando pensa);
 --   • renderTime anda com o tempo, acelerando/freando no máximo `slew` para alcançar
---     `agora + offset − buffer` sem pular; erro maior que `snap` (app em segundo plano) pula.
+--     `agora + offset − buffer` sem pular; erro maior que `snap` (app em segundo plano) pula;
+--   • aquecimento (`warmup` s depois do primeiro pacote): segue o alvo direto, sem `slew`. Ao
+--     entrar, os pacotes chegam aos trancos enquanto o cliente carrega: o buffer começa no máximo e
+--     o offset atrasado; só com `slew` o relógio levava ~5 s para alcançar o alvo, e nesse tempo
+--     as poses do jogador chegavam velhas demais (recusadas, RewindConfig.MAX_REWIND).
 -- Tudo puro: o tempo (`arrival`, `now`) é injetado.
 export type Config = {
 	sendInterval: number,
@@ -27,6 +31,7 @@ export type Config = {
 	slew: number, -- variação máxima da velocidade de reprodução (0.1 = ±10%)
 	snap: number, -- erro (s) a partir do qual pula direto para o alvo
 	gain: number?, -- quanto o erro (s) vira correção de velocidade (padrão 1)
+	warmup: number?, -- s depois do primeiro pacote em que segue o alvo sem `slew` (padrão 0)
 }
 
 export type Clock = {
@@ -36,6 +41,7 @@ export type Clock = {
 	buffer: number,
 	lastServerTime: number,
 	lastArrival: number,
+	startedAt: number, -- chegada do primeiro pacote (relógio local)
 	delays: { number },
 	renderTime: number?,
 }
@@ -50,6 +56,7 @@ function SnapshotClock.new(): Clock
 		buffer = 0,
 		lastServerTime = -math.huge,
 		lastArrival = -math.huge,
+		startedAt = 0,
 		delays = {},
 		renderTime = nil,
 	}
@@ -81,6 +88,7 @@ function SnapshotClock.onPacket(clock: Clock, serverTime: number, arrival: numbe
 		clock.initialized = true
 		clock.offset = sample
 		clock.jitter = 0
+		clock.startedAt = arrival
 	else
 		local alpha = config.smoothing
 		clock.jitter += (math.abs(sample - clock.offset) - clock.jitter) * alpha
@@ -111,8 +119,9 @@ function SnapshotClock.advance(clock: Clock, now: number, dt: number, config: Co
 	local step = math.max(0, dt)
 	-- Quanto ficaria atrás (+) ou à frente (−) do alvo andando em velocidade normal.
 	local lag = target - (current + step)
+	local warming = now - clock.startedAt < (config.warmup or 0)
 	local nextTime
-	if math.abs(lag) > config.snap then
+	if warming or math.abs(lag) > config.snap then
 		nextTime = math.max(current, target)
 	else
 		local scale = math.clamp(1 + lag * (config.gain or 1), 1 - config.slew, 1 + config.slew)

@@ -21,6 +21,7 @@ local Supports = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Suppor
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
 local ChargeRules = require(ReplicatedStorage.Shared.Domains.Techniques.ChargeRules)
 local PredictionConfig = require(ReplicatedStorage.Shared.Domains.Techniques.Data.PredictionConfig)
+local PredictionRules = require(ReplicatedStorage.Shared.Domains.Techniques.PredictionRules)
 local SupportResolver = require(ReplicatedStorage.Shared.Domains.Techniques.SupportResolver)
 local EffectGeometry = require(ReplicatedStorage.Shared.Domains.Techniques.EffectGeometry)
 local TechniqueRules = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueRules)
@@ -40,7 +41,8 @@ for _, child in script.Parent.VFX:GetChildren() do
 	end
 end
 
-export type Charging = { slot: number, startedAt: number }
+-- chargeId: id desta carga (PredictionRules.nextChargeId); o fim/recusa de outra carga não a encerra.
+export type Charging = { slot: number, startedAt: number, chargeId: number }
 
 local TechniqueController = {
 	name = "TechniqueController",
@@ -255,6 +257,7 @@ end
 
 -- Orbe da carga na hora (o ChargeStarted do servidor para mim é ignorado enquanto ela vale).
 local localChargeUntil = 0
+local lastChargeId = 0
 local function startLocalCharge(def: TechniqueTypes.TechniqueDef)
 	local myId = myCombatantId()
 	local charge = def.charge
@@ -288,10 +291,11 @@ local function tryUse(slot: number, dragged: Vector3?, fromTouch: boolean)
 		return
 	end
 	if TechniqueController.castType(slot) == "Charge" then
-		TechniqueController.charging = { slot = slot, startedAt = os.clock() }
+		lastChargeId = PredictionRules.nextChargeId(lastChargeId, PredictionConfig)
+		TechniqueController.charging = { slot = slot, startedAt = os.clock(), chargeId = lastChargeId }
 		TechniqueController.changed:fire()
 		startLocalCharge(def)
-		ctx.net.fireServer(Remotes.events.TechniqueChargeStart, { slot = slot })
+		ctx.net.fireServer(Remotes.events.TechniqueChargeStart, { slot = slot, chargeId = lastChargeId })
 		return
 	end
 	local direction, aimOffset = resolveAim(root, def, dragged, fromTouch)
@@ -321,7 +325,10 @@ local function release(slot: number, dragged: Vector3?, fromTouch: boolean)
 	local charge = def and def.charge
 	if not root or not def or not charge then
 		TechniqueController.changed:fire()
-		ctx.net.fireServer(Remotes.events.TechniqueRelease, { slot = slot, direction = Vector3.zero })
+		ctx.net.fireServer(
+			Remotes.events.TechniqueRelease,
+			{ slot = slot, direction = Vector3.zero, chargeId = charging.chargeId }
+		)
 		return
 	end
 	local direction, aimOffset = resolveAim(root, def, dragged, fromTouch)
@@ -342,6 +349,7 @@ local function release(slot: number, dragged: Vector3?, fromTouch: boolean)
 		renderTime = MonsterRegistry.renderTime(),
 		castId = castId,
 		origin = root.Position,
+		chargeId = charging.chargeId,
 	})
 end
 
@@ -385,8 +393,13 @@ function TechniqueController:init(context)
 	net.onClient(Remotes.events.TechniqueRejected, function(payload: Remotes.TechniqueRejectedPayload)
 		TechniqueController.cooldowns[payload.slot] = nil
 		TechniqueController.cooldownDurations[payload.slot] = nil
+		-- Só a recusa DESTA carga a encerra: a de uma carga já solta chega depois de a próxima começar.
 		local charging = TechniqueController.charging
-		if charging and charging.slot == payload.slot then
+		if
+			charging
+			and charging.slot == payload.slot
+			and PredictionRules.endsCurrentCharge(charging.chargeId, payload.chargeId)
+		then
 			TechniqueController.charging = nil
 			endLocalCharge()
 		end
@@ -432,10 +445,17 @@ function TechniqueController:init(context)
 	end)
 
 	net.onClient(Remotes.events.ChargeEnded, function(payload: Remotes.ChargeEndedPayload)
-		-- O servidor encerrou minha carga (rolei, morri): para de prever.
-		if payload.casterId == myCombatantId() and TechniqueController.charging then
-			TechniqueController.charging = nil
-			TechniqueController.changed:fire()
+		if payload.casterId == myCombatantId() then
+			-- Minha carga: o orbe já acabou na hora em que soltei. Só o fim da carga ATUAL vale (o
+			-- servidor a encerrou: rolei, morri); o eco do fim de uma carga já solta chega ~uma ida e
+			-- volta depois e não pode encerrar a seguinte.
+			local charging = TechniqueController.charging
+			if charging and PredictionRules.endsCurrentCharge(charging.chargeId, payload.chargeId) then
+				TechniqueController.charging = nil
+				TechniqueController.changed:fire()
+				endLocalCharge()
+			end
+			return
 		end
 		local techniqueId = chargeTechnique[payload.casterId]
 		chargeTechnique[payload.casterId] = nil

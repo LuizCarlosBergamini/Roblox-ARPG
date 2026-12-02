@@ -4,7 +4,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local PoseRules = require(ReplicatedStorage.Shared.Domains.Movement.PoseRules)
 
 -- Config fixa do teste: independe do balanceamento em Data/.
-local CFG = { interval = 0.05, maxSpeed = 40, replicaDelay = 0.2, maxLag = 0.25, slack = 3, resetGap = 1 }
+local CFG =
+	{ interval = 0.05, maxSpeed = 40, replicaDelay = 0.2, maxLag = 0.25, slack = 3, resetGap = 1, aimFreshness = 0.25 }
 local MAX_REWIND = 0.5
 
 return function(t: any)
@@ -210,6 +211,32 @@ return function(t: any)
 			expect.falsy(PoseRules.needsReset(100, 99.5, CFG))
 			expect.falsy(PoseRules.needsReset(100, 99, CFG))
 			expect.truthy(PoseRules.needsReset(100, 98.9, CFG))
+		end)
+	end)
+
+	t.describe("aimPosition", function()
+		local server = Vector3.new(0, 3, 0)
+		local pose = Vector3.new(6, 3, 2)
+
+		-- Pose que chegou há pouco: o monstro mira nela (mais nova que a réplica do servidor).
+		t.test("a fresh pose is used", function()
+			expect.equal(PoseRules.aimPosition(pose, 10, server, 10.1, CFG), pose)
+			expect.equal(PoseRules.aimPosition(pose, 10, server, 10, CFG), pose)
+		end)
+
+		-- Borda incluída: chegou exatamente há aimFreshness ainda vale; depois, a do servidor.
+		t.test("the freshness edge is inclusive", function()
+			expect.equal(PoseRules.aimPosition(pose, 10, server, 10.25, CFG), pose)
+			expect.equal(PoseRules.aimPosition(pose, 10, server, 10.26, CFG), server)
+		end)
+
+		-- Sem pose (nunca mandou, personagem novo, teleporte do servidor) ou chegada "no futuro"
+		-- (relógio inconsistente): a posição do servidor.
+		t.test("falls back to the server position", function()
+			expect.equal(PoseRules.aimPosition(nil, nil, server, 10, CFG), server)
+			expect.equal(PoseRules.aimPosition(pose, nil, server, 10, CFG), server)
+			expect.equal(PoseRules.aimPosition(nil, 10, server, 10, CFG), server)
+			expect.equal(PoseRules.aimPosition(pose, 10.5, server, 10, CFG), server)
 		end)
 	end)
 

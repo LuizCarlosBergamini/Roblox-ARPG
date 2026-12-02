@@ -198,6 +198,28 @@ return function(t: any)
 		end
 	end)
 
+	-- Carga: chargeId (inteiro até o limite do PredictionConfig) é opcional no começo e no soltar.
+	t.test("TechniqueChargeStart and TechniqueRelease validate chargeId", function()
+		local cases: { { name: string, base: any } } = {
+			{ name = "TechniqueChargeStart", base = { slot = 1 } },
+			{ name = "TechniqueRelease", base = { slot = 1, direction = Vector3.new(0, 0, -1) } },
+		}
+		for _, case in cases do
+			local schema = (Remotes.defs :: any)[case.name].schema
+			local function with(value: any): any
+				local payload = table.clone(case.base)
+				payload.chargeId = value
+				return payload
+			end
+			expect.truthy(Validate.check(schema, case.base))
+			expect.truthy(Validate.check(schema, with(1)))
+			expect.truthy(Validate.check(schema, with(PredictionConfig.maxCastId)))
+			for _, bad in { 0, -1, 2.5, PredictionConfig.maxCastId + 1, 0 / 0, "1" } :: { any } do
+				expect.falsy(Validate.check(schema, with(bad)))
+			end
+		end
+	end)
+
 	t.test("PlayerPose is unreliable, to the server and rate limited", function()
 		local def = Remotes.defs.PlayerPose
 		expect.equal(def.direction, "ToServer")

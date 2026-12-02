@@ -102,6 +102,56 @@ return function(t: any)
 		end)
 	end)
 
+	-- Animação no relógio dos monstros: troca quando o desenho chega no instante da mudança.
+	t.describe("changes", function()
+		local function valueAt(changes: { MonsterInterpolation.Change<string> }, renderTime: number): string?
+			local index = MonsterInterpolation.indexAt(changes, renderTime)
+			return if index then changes[index].value else nil
+		end
+
+		-- Bug: a animação trocava na chegada do pacote, ~um buffer antes da posição e do aviso.
+		t.test("the state changes when the render clock reaches the change, not on arrival", function()
+			local changes: { MonsterInterpolation.Change<string> } = {}
+			MonsterInterpolation.pushChange(changes, 10, "Idle", 8)
+			MonsterInterpolation.pushChange(changes, 10.5, "Windup", 8)
+			-- O pacote do "Windup" já chegou, mas o desenho ainda está em 10.3.
+			expect.equal(valueAt(changes, 10.3), "Idle")
+			expect.equal(valueAt(changes, 10.5), "Windup")
+			expect.equal(valueAt(changes, 11), "Windup")
+		end)
+
+		-- Antes da primeira mudança vale a primeira; sem mudanças, nil.
+		t.test("before the first change it holds the first; empty is nil", function()
+			local changes: { MonsterInterpolation.Change<string> } = {}
+			expect.equal(MonsterInterpolation.indexAt(changes, 5), nil)
+			MonsterInterpolation.pushChange(changes, 10, "Move", 8)
+			expect.equal(valueAt(changes, 9), "Move")
+		end)
+
+		-- Repetida (mesmo estado) ou fora de ordem: ignorada.
+		t.test("repeated values and older times are ignored", function()
+			local changes: { MonsterInterpolation.Change<string> } = {}
+			expect.truthy(MonsterInterpolation.pushChange(changes, 10, "Move", 8))
+			expect.falsy(MonsterInterpolation.pushChange(changes, 10.1, "Move", 8))
+			expect.falsy(MonsterInterpolation.pushChange(changes, 10, "Idle", 8))
+			expect.falsy(MonsterInterpolation.pushChange(changes, 9.9, "Idle", 8))
+			expect.equal(#changes, 1)
+			expect.truthy(MonsterInterpolation.pushChange(changes, 10.2, "Idle", 8))
+			expect.equal(#changes, 2)
+		end)
+
+		-- Guarda só as `maxChanges` mais novas.
+		t.test("keeps only the newest maxChanges", function()
+			local changes: { MonsterInterpolation.Change<string> } = {}
+			for index, value in { "Idle", "Move", "Idle", "Move" } do
+				MonsterInterpolation.pushChange(changes, index, value, 3)
+			end
+			expect.equal(#changes, 3)
+			expect.equal(changes[1].time, 2)
+			expect.equal(valueAt(changes, 4), "Move")
+		end)
+	end)
+
 	t.describe("lerpAngle", function()
 		-- Gira pelo menor caminho, nos dois sentidos, atravessando ±π.
 		t.test("takes the shortest way around", function()

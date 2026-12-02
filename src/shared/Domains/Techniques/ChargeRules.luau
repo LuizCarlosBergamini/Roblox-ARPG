@@ -25,14 +25,17 @@ function ChargeRules.multiplier(heldFor: number, params: TechniqueTypes.ChargePa
 	return params.minMultiplier + (params.maxMultiplier - params.minMultiplier) * progress
 end
 
--- Ao soltar: dispara (com o multiplicador) ou cancela por ter soltado cedo demais.
+-- Ao soltar: dispara (com o multiplicador) ou cancela por ter soltado cedo demais. `grace` (só no
+-- servidor, RewindConfig.ARRIVAL_GRACE): o servidor mede pela chegada do começo e do fim, que varia
+-- com a rede; quem soltou no mínimo pelo relógio dele não é recusado. O dano segue o tempo medido.
 function ChargeRules.release(
 	startedAt: number,
 	now: number,
-	params: TechniqueTypes.ChargeParams
+	params: TechniqueTypes.ChargeParams,
+	grace: number?
 ): (ReleaseOutcome, number)
 	local heldFor = now - startedAt
-	if heldFor < params.minTime then
+	if heldFor + math.max(0, grace or 0) < params.minTime then
 		return "TooShort", 0
 	end
 	return "Fire", ChargeRules.multiplier(heldFor, params)

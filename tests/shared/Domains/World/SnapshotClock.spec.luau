@@ -174,6 +174,35 @@ return function(t: any)
 			expect.equal(SnapshotClock.advance(clock, now, 0.016, CONFIG), target + 2)
 		end)
 
+		-- Bug: ao entrar, o buffer começa no máximo (pacotes aos trancos enquanto carrega) e o
+		-- relógio levava ~5 s a 10% de velocidade para alcançar o alvo; as poses do jogador chegavam
+		-- velhas demais e eram recusadas. No aquecimento, segue o alvo direto (sem nunca voltar).
+		t.test("follows the target directly during the warm-up", function()
+			local warm = table.clone(CONFIG)
+			warm.warmup = 3
+			local clock = SnapshotClock.new()
+			local now = feed(clock, 5, 0.05)
+			local target = SnapshotClock.advance(clock, now, 0, warm) :: number
+			clock.renderTime = target - 0.3
+			expect.near(SnapshotClock.advance(clock, now + 0.1, 0.1, warm) :: number, target + 0.1, 1e-9)
+
+			clock.renderTime = target + 0.3
+			expect.equal(SnapshotClock.advance(clock, now + 0.1, 0.1, warm), target + 0.3)
+		end)
+
+		-- Passado o aquecimento (contado da chegada do primeiro pacote), volta ao `slew`.
+		t.test("uses the slew limit again after the warm-up", function()
+			local warm = table.clone(CONFIG)
+			warm.warmup = 3
+			local clock = SnapshotClock.new()
+			feed(clock, 5, 0.05)
+			local later = clock.startedAt + 3
+			local target = SnapshotClock.advance(clock, later, 0, warm) :: number
+			clock.renderTime = target - 0.3
+			local slewed = SnapshotClock.advance(clock, later + 0.1, 0.1, warm) :: number
+			expect.near(slewed - (target - 0.3), 0.1 * (1 + CONFIG.slew), 1e-9)
+		end)
+
 		-- dt zero (ou negativo): não anda.
 		t.test("zero or negative dt does not move the clock", function()
 			local clock = SnapshotClock.new()

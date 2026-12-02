@@ -67,7 +67,9 @@ export type UseTechniquePayload = {
 	castId: number?,
 	origin: Vector3?,
 }
-export type TechniqueChargeStartPayload = { slot: number }
+-- chargeId: id que o cliente deu à carga (volta no ChargeEnded e no TechniqueRejected, para o
+-- fim de uma carga já solta não encerrar a seguinte; PredictionRules.endsCurrentCharge).
+export type TechniqueChargeStartPayload = { slot: number, chargeId: number? }
 export type TechniqueReleasePayload = {
 	slot: number,
 	direction: Vector3,
@@ -75,6 +77,7 @@ export type TechniqueReleasePayload = {
 	renderTime: number?,
 	castId: number?,
 	origin: Vector3?,
+	chargeId: number?,
 }
 export type EquipSupportPayload = { techniqueSlot: number, supportSlot: number, supportId: string }
 export type UnequipSupportPayload = { techniqueSlot: number, supportSlot: number }
@@ -89,7 +92,7 @@ export type LoadoutPayload = {
 	maxEnergy: number,
 }
 export type LoadoutRejectedPayload = { reason: string }
-export type TechniqueRejectedPayload = { slot: number, reason: string, castId: number? }
+export type TechniqueRejectedPayload = { slot: number, reason: string, castId: number?, chargeId: number? }
 export type ResourcesPayload = { energy: number, maxEnergy: number }
 export type TechniqueCastPayload = {
 	casterId: number,
@@ -116,7 +119,7 @@ export type ProjectileFiredPayload = {
 	castId: number?,
 }
 export type ChargeStartedPayload = { casterId: number, techniqueId: string, fullTime: number }
-export type ChargeEndedPayload = { casterId: number }
+export type ChargeEndedPayload = { casterId: number, chargeId: number? }
 export type BeamFiredPayload = {
 	casterId: number,
 	techniqueId: string,
@@ -317,6 +320,7 @@ local events = {
 		reliable = true,
 		schema = {
 			slot = { type = "integer", min = 1, max = 5 },
+			chargeId = { type = "integer", min = 1, max = MAX_CAST_ID, optional = true },
 		},
 		rateLimit = { count = 8, window = 1 },
 	}) :: Event<TechniqueChargeStartPayload>,
@@ -332,6 +336,7 @@ local events = {
 			renderTime = { type = "number", min = 0, max = 1e10, optional = true },
 			castId = { type = "integer", min = 1, max = MAX_CAST_ID, optional = true },
 			origin = { type = "Vector3", max = 1e5, optional = true },
+			chargeId = { type = "integer", min = 1, max = MAX_CAST_ID, optional = true },
 		},
 		rateLimit = { count = 8, window = 1 },
 	}) :: Event<TechniqueReleasePayload>,

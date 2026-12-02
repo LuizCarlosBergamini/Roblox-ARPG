@@ -43,6 +43,9 @@ type PlayerState = {
 	teleport: MovementCheck.Teleport?,
 	-- Poses do jogador por instante do relógio dos monstros (PlayerPose).
 	poses: PositionHistory.History,
+	-- os.clock() de quando a pose mais nova do histórico chegou (mira dos monstros, aimPosition);
+	-- nil quando ela não serve mais para mirar (personagem novo, teleporte do servidor).
+	newestPoseAt: number?,
 	-- Quando (relógio dos monstros) cada rolamento recente começou, para a esquiva perfeita.
 	dodgeStarts: { number },
 	-- Maior velocidade recente do personagem no servidor (tolerância da pose).
@@ -124,6 +127,7 @@ local function setupCharacter(player: Player, character: Model)
 	if state then
 		-- Personagem novo: as poses do anterior (outro lugar) não servem para julgar golpes.
 		PositionHistory.clear(state.poses)
+		state.newestPoseAt = nil
 	end
 end
 
@@ -137,6 +141,7 @@ local function onPlayerAdded(player: Player)
 		speedMultipliers = {},
 		speedPeak = MovementConfig.WALK_SPEED,
 		poses = PositionHistory.new(POSE_CAPACITY),
+		newestPoseAt = nil,
 		dodgeStarts = {},
 		poseSpeed = PoseRules.newSpeedPeak(),
 	}
@@ -187,11 +192,12 @@ local function onDodge(player: Player, payload: Remotes.DodgePayload)
 		return
 	end
 	local now = os.clock()
-	if not DodgeRules.canStart(state.dodge, now, MovementConfig.Dodge) then
+	-- A recarga é medida pela chegada dos pedidos: folga para o jitter da rede (sem encurtar a média).
+	if not DodgeRules.canStart(state.dodge, now, MovementConfig.Dodge, RewindConfig.ARRIVAL_GRACE) then
 		countDiagnostic(player, "DodgeRefused")
 		return
 	end
-	DodgeRules.start(state.dodge, now)
+	DodgeRules.start(state.dodge, now, MovementConfig.Dodge)
 	local serverNow = workspace:GetServerTimeNow()
 	if payload.t then
 		setDiagnostic(player, "DodgeAgeMs", toMs(serverNow - payload.t))
@@ -240,6 +246,9 @@ local function onPlayerPose(player: Player, payload: Remotes.PlayerPosePayload)
 		return
 	end
 	PositionHistory.push(state.poses, t, payload.position)
+	if PositionHistory.newestTime(state.poses) == t then
+		state.newestPoseAt = os.clock()
+	end
 end
 
 -- Compara cada personagem com a última posição aceita; deslocamento impossível volta.
@@ -311,8 +320,12 @@ end
 -- estava antes: por um instante o cliente (dono da física) ainda manda posições de lá.
 function MovementService.teleported(player: Player, from: Vector3?)
 	local state = states[player]
-	if state and from then
-		state.teleport = { from = from, at = os.clock() }
+	if state then
+		if from then
+			state.teleport = { from = from, at = os.clock() }
+		end
+		-- A pose mais nova é de antes do teleporte: os monstros miram no servidor até chegar outra.
+		state.newestPoseAt = nil
 	end
 	resetBaseline(player)
 end
@@ -333,10 +346,25 @@ function MovementService.setSpeedMultiplier(player: Player, source: string, valu
 	applyWalkSpeed(player, state)
 end
 
--- API pública: o jogador está rolando agora? (técnicas ficam bloqueadas durante o rolamento)
+-- API pública: o jogador está rolando agora? (técnicas ficam bloqueadas durante o rolamento) O fim
+-- tem a folga de chegada: a técnica pedida logo depois do rolamento pode chegar um pouco antes.
 function MovementService.isRolling(player: Player): boolean
 	local state = states[player]
-	return state ~= nil and DodgeRules.isRolling(state.dodge, os.clock(), MovementConfig.Dodge)
+	return state ~= nil
+		and DodgeRules.isRolling(state.dodge, os.clock(), MovementConfig.Dodge, RewindConfig.ARRIVAL_GRACE)
+end
+
+-- API pública para a IA dos monstros: onde mirar neste jogador. A pose mais nova que ele mandou, se
+-- chegou há pouco (PoseRules.aimPosition); senão `serverPosition` (o personagem no servidor, que
+-- está ~ida e volta + interpolação atrás de onde o jogador está).
+function MovementService.aimPosition(player: Player, serverPosition: Vector3): Vector3
+	local state = states[player]
+	if not state then
+		return serverPosition
+	end
+	local newest = PositionHistory.newestTime(state.poses)
+	local position = if newest then PositionHistory.sampleAt(state.poses, newest) else nil
+	return PoseRules.aimPosition(position, state.newestPoseAt, serverPosition, os.clock(), MovementConfig.Pose)
 end
 
 -- API pública para o combate: instante (relógio dos monstros) da pose mais nova do jogador, ou

@@ -91,4 +91,19 @@ function PredictionRules.canAdopt(predictedOrigin: Vector3, serverOrigin: Vector
 	return (predictedOrigin - serverOrigin).Magnitude <= cfg.adoptOffset
 end
 
+-- Próximo id de carga (1..maxCastId, volta a 1 no fim). Vai no TechniqueChargeStart e no
+-- TechniqueRelease; o servidor devolve no ChargeEnded e no TechniqueRejected.
+function PredictionRules.nextChargeId(lastId: number, cfg: Config): number
+	return lastId % cfg.maxCastId + 1
+end
+
+-- O fim/recusa recebido (`received`) é da carga que estou segurando agora (`current`)? Soltar e
+-- apertar de novo em menos de uma ida e volta faz o fim (ou o "TooShort") da carga anterior chegar
+-- depois de a nova começar: sem o id, ele encerrava a nova no cliente e o servidor ficava
+-- carregando sozinho (técnicas "Busy" até rolar). Evento sem id (recusa de outro pedido) nunca
+-- encerra a carga atual.
+function PredictionRules.endsCurrentCharge(current: number?, received: number?): boolean
+	return current ~= nil and received == current
+end
+
 return PredictionRules
