@@ -76,13 +76,38 @@ return function(t: any)
 			expect.near(clock.buffer, 0.2, 1e-6)
 		end)
 
+		-- O bug do buffer preso no máximo: com monstros parados o servidor não manda nada por até
+		-- 1 s (KEYFRAME_INTERVAL). Esse silêncio aparece igual nos tempos do servidor e nas
+		-- chegadas, então não é atraso de rede e o buffer continua no mínimo.
+		t.test("server silence (nothing moved) does not grow the buffer", function()
+			local clock = SnapshotClock.new()
+			local serverTime, arrival = 100, 5
+			for i = 1, 30 do
+				local spacing = if i % 3 == 0 then 1 else 0.1
+				serverTime += spacing
+				arrival += spacing
+				SnapshotClock.onPacket(clock, serverTime, arrival, CONFIG)
+			end
+			expect.near(clock.buffer, CONFIG.minBuffer, 1e-6)
+		end)
+
+		-- Um pacote que chega atrasado em relação ao anterior aumenta o buffer pelo atraso.
+		t.test("a late packet grows the buffer by its delay", function()
+			local clock = SnapshotClock.new()
+			SnapshotClock.onPacket(clock, 100, 5, CONFIG)
+			SnapshotClock.onPacket(clock, 100.1, 5.1, CONFIG)
+			SnapshotClock.onPacket(clock, 100.2, 5.35, CONFIG) -- 0,15 s atrasado
+			expect.truthy(clock.buffer >= CONFIG.sendInterval + 0.15 - 1e-6)
+			expect.truthy(clock.buffer <= CONFIG.maxBuffer)
+		end)
+
 		-- Pacote repetido (pedaços do mesmo envio) ou mais velho: ignorado, sem mexer nas médias.
 		t.test("duplicate or older packets are ignored", function()
 			local clock = SnapshotClock.new()
 			SnapshotClock.onPacket(clock, 100, 5, CONFIG)
 			expect.falsy(SnapshotClock.onPacket(clock, 100, 5.3, CONFIG))
 			expect.falsy(SnapshotClock.onPacket(clock, 99, 5.4, CONFIG))
-			expect.equal(#clock.gaps, 0)
+			expect.equal(#clock.delays, 0)
 			expect.equal(clock.jitter, 0)
 			expect.equal(clock.lastServerTime, 100)
 		end)
@@ -95,7 +120,7 @@ return function(t: any)
 			for i = 2, 30 do
 				SnapshotClock.onPacket(clock, 100 + i * 0.1, 6 + (i - 1) * 0.1, CONFIG)
 			end
-			expect.equal(#clock.gaps, CONFIG.gapWindow)
+			expect.equal(#clock.delays, CONFIG.gapWindow)
 			expect.truthy(clock.buffer < CONFIG.maxBuffer)
 		end)
 	end)
@@ -147,6 +172,35 @@ return function(t: any)
 
 			clock.renderTime = target + 2
 			expect.equal(SnapshotClock.advance(clock, now, 0.016, CONFIG), target + 2)
+		end)
+
+		-- Bug: ao entrar, o buffer começa no máximo (pacotes aos trancos enquanto carrega) e o
+		-- relógio levava ~5 s a 10% de velocidade para alcançar o alvo; as poses do jogador chegavam
+		-- velhas demais e eram recusadas. No aquecimento, segue o alvo direto (sem nunca voltar).
+		t.test("follows the target directly during the warm-up", function()
+			local warm = table.clone(CONFIG)
+			warm.warmup = 3
+			local clock = SnapshotClock.new()
+			local now = feed(clock, 5, 0.05)
+			local target = SnapshotClock.advance(clock, now, 0, warm) :: number
+			clock.renderTime = target - 0.3
+			expect.near(SnapshotClock.advance(clock, now + 0.1, 0.1, warm) :: number, target + 0.1, 1e-9)
+
+			clock.renderTime = target + 0.3
+			expect.equal(SnapshotClock.advance(clock, now + 0.1, 0.1, warm), target + 0.3)
+		end)
+
+		-- Passado o aquecimento (contado da chegada do primeiro pacote), volta ao `slew`.
+		t.test("uses the slew limit again after the warm-up", function()
+			local warm = table.clone(CONFIG)
+			warm.warmup = 3
+			local clock = SnapshotClock.new()
+			feed(clock, 5, 0.05)
+			local later = clock.startedAt + 3
+			local target = SnapshotClock.advance(clock, later, 0, warm) :: number
+			clock.renderTime = target - 0.3
+			local slewed = SnapshotClock.advance(clock, later + 0.1, 0.1, warm) :: number
+			expect.near(slewed - (target - 0.3), 0.1 * (1 + CONFIG.slew), 1e-9)
 		end)
 
 		-- dt zero (ou negativo): não anda.

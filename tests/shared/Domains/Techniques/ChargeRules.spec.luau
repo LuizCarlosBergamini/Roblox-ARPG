@@ -28,6 +28,18 @@ return function(t: any)
 		expect.near(multiplier, 0.5)
 	end)
 
+	-- Servidor: mede pela chegada do começo e do fim (jitter); quem soltou no mínimo pelo relógio
+	-- dele não é recusado. O dano segue o tempo medido (multiplicador mínimo).
+	t.test("the server grace fires a release that arrives a little short", function()
+		local outcome, multiplier = ChargeRules.release(10, 10.125, PARAMS, 0.125)
+		expect.equal(outcome, "Fire")
+		expect.near(multiplier, 0.5)
+		local early = ChargeRules.release(10, 10.12, PARAMS, 0.125)
+		expect.equal(early, "TooShort")
+		local negative = ChargeRules.release(10, 10.2499, PARAMS, -1)
+		expect.equal(negative, "TooShort")
+	end)
+
 	-- No meio do caminho: interpolação linear.
 	t.test("the multiplier is linear between minTime and fullTime", function()
 		local _, multiplier = ChargeRules.release(0, 0.75, PARAMS)

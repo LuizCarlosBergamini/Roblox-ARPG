@@ -5,6 +5,9 @@
 local HitShapes = require(script.Parent.Parent.Combat.HitShapes)
 local Monsters = require(script.Parent.Data.Monsters)
 
+-- O que `hits` precisa de um ataque: a forma e o raio (o cliente só tem isso no aviso).
+export type HitShape = { shape: Monsters.AttackShape, radius: number }
+
 -- Avanço em linha: de `from` a `to` em `duration` segundos.
 export type Dash = { from: Vector3, to: Vector3, start: number, duration: number }
 
@@ -22,19 +25,22 @@ export type Telegraph = {
 local MonsterAttacks = {}
 
 -- Ponto (com raio) dentro da área de um golpe corpo a corpo travado (Circle/Line).
--- Projectile/Nova acertam pelo ProjectileSim, não aqui.
+-- Projectile/Nova acertam pelo ProjectileSim, não aqui. `margin` (opcional) alarga a área: serve
+-- ao filtro grosso de quem pode ser atingido (a posição do jogador no servidor está atrasada).
 function MonsterAttacks.hits(
-	attack: Monsters.MonsterAttack,
+	attack: HitShape,
 	center: Vector3,
 	origin: Vector3,
 	reachEnd: Vector3,
 	point: Vector3,
-	pointRadius: number
+	pointRadius: number,
+	margin: number?
 ): boolean
+	local radius = attack.radius + (margin or 0)
 	if attack.shape == "Circle" then
-		return HitShapes.inSphere(center, attack.radius, point, pointRadius)
+		return HitShapes.inSphere(center, radius, point, pointRadius)
 	elseif attack.shape == "Line" then
-		return HitShapes.inSegment(origin, reachEnd, attack.radius, point, pointRadius)
+		return HitShapes.inSegment(origin, reachEnd, radius, point, pointRadius)
 	end
 	return false
 end

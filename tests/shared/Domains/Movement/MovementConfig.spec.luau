@@ -49,4 +49,30 @@ return function(t: any)
 		expect.truthy(validation.teleportGrace >= validation.interval)
 		expect.truthy(validation.teleportGrace <= 2)
 	end)
+
+	-- Pose do jogador (PlayerPose): valores positivos e tolerância que cobre o rolamento (senão a
+	-- pose de um rolamento honesto seria recusada como implausível).
+	t.test("pose values are positive and cover the roll speed", function()
+		local pose = MovementConfig.Pose
+		expect.truthy(pose.interval > 0)
+		expect.truthy(pose.slack >= 0)
+		expect.truthy(pose.resetGap > 0)
+		expect.truthy(pose.maxLag > 0)
+		expect.truthy(pose.replicaDelay > 0 and pose.replicaDelay <= pose.maxLag)
+		expect.truthy(pose.maxSpeed >= dodge.distance / dodge.duration)
+		expect.truthy(pose.maxSpeed >= MovementConfig.WALK_SPEED * MovementConfig.Validation.speedTolerance)
+	end)
+
+	-- Poucas poses por segundo não bastam para interpolar a posição na hora do golpe.
+	t.test("pose interval is at most the AI tick of the monsters", function()
+		expect.truthy(MovementConfig.Pose.interval <= 0.1)
+	end)
+
+	-- A mira pela pose aguenta pelo menos uma pose perdida e não confia numa pose mais velha que a
+	-- própria réplica do personagem no servidor (aí a réplica já é melhor).
+	t.test("aim freshness survives a lost pose and stays below the replica lag", function()
+		local pose = MovementConfig.Pose
+		expect.truthy(pose.aimFreshness >= 2 * pose.interval)
+		expect.truthy(pose.aimFreshness <= pose.replicaDelay + pose.interval)
+	end)
 end

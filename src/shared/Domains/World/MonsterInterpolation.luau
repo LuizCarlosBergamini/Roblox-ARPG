@@ -31,6 +31,37 @@ function MonsterInterpolation.push(samples: { Sample }, sample: Sample, maxSampl
 	return true
 end
 
+-- Estado discreto (animação) que mudou no instante `time` do servidor. Vai junto com a posição: o
+-- cliente troca a animação quando o relógio dos monstros chega em `time`, não quando o pacote chega
+-- (senão o golpe começava ~um buffer antes do aviso desenhado no mesmo relógio).
+export type Change<T> = { time: number, value: T }
+
+-- Registra uma mudança. Igual à última ou não mais nova que ela (pacote fora de ordem): ignorada.
+-- Mantém no máximo `maxChanges`. Devolve se registrou.
+function MonsterInterpolation.pushChange<T>(changes: { Change<T> }, time: number, value: T, maxChanges: number): boolean
+	local last = changes[#changes]
+	if last and (time <= last.time or last.value == value) then
+		return false
+	end
+	table.insert(changes, { time = time, value = value })
+	while #changes > math.max(1, maxChanges) do
+		table.remove(changes, 1)
+	end
+	return true
+end
+
+-- Índice da mudança que vale em `renderTime`: a mais nova até ele. Antes da primeira, a primeira
+-- (como a posição, nunca "inventa" um estado). Sem mudanças: nil. Devolve o índice (não o valor)
+-- para quem chama ler `changes[i].value` com o tipo exato da lista.
+function MonsterInterpolation.indexAt<T>(changes: { Change<T> }, renderTime: number): number?
+	for index = #changes, 1, -1 do
+		if changes[index].time <= renderTime then
+			return index
+		end
+	end
+	return if #changes > 0 then 1 else nil
+end
+
 -- Menor caminho entre dois ângulos (de 350° para 10° gira 20°, não 340°).
 function MonsterInterpolation.lerpAngle(a: number, b: number, alpha: number): number
 	local delta = (b - a) % TAU

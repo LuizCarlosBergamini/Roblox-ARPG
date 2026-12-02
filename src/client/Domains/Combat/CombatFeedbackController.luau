@@ -4,14 +4,23 @@
 --   do golpe de monstro (Assets.VFX.MonsterTelegraph: Disc para círculos, Line para faixas e
 --   anéis). As barras de vida dos monstros ficam no
 --   MonsterRenderer (os monstros são modelos locais).
+-- O aviso e o golpe são desenhados no relógio dos monstros (MonsterRegistry.renderTime, TelegraphTiming):
+-- o aviso acaba quando o monstro desenhado golpeia. Nesse instante rodamos a MESMA geometria do
+-- servidor (MonsterAttacks.hits) contra o próprio personagem: acertou → flash na hora (ou "Esquiva
+-- perfeita!"); o número e a vida continuam vindo do servidor, que confirma e vence em divergência.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
+local Constants = require(ReplicatedStorage.Shared.Core.Constants)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
+local FlashDedupe = require(ReplicatedStorage.Shared.Domains.Combat.FlashDedupe)
+local RewindConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.RewindConfig)
 local MonsterAttacks = require(ReplicatedStorage.Shared.Domains.World.MonsterAttacks)
+local TelegraphTiming = require(ReplicatedStorage.Shared.Domains.World.TelegraphTiming)
 local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
 local VfxTemplates = require(script.Parent.Parent.Parent.Core.VfxTemplates)
 
@@ -37,6 +46,19 @@ local CombatFeedbackController = {
 }
 
 local ctx: Lifecycle.Context
+-- Flashes de acerto já mostrados por previsão (o DamageDealt do servidor não pisca de novo).
+local predictedFlashes = FlashDedupe.new()
+
+-- Golpe de área de monstro esperando o relógio dos monstros alcançar `strikeAt`.
+type PendingStrike = {
+	monsterId: number,
+	strikeAt: number,
+	-- A posição (do próprio personagem) está dentro da área do golpe?
+	inside: (position: Vector3) -> boolean,
+}
+local pendingStrikes: { PendingStrike } = {}
+-- Resolvido no start: o MovementController decide a esquiva perfeita prevista.
+local movement: typeof(require(script.Parent.Parent.Movement.MovementController))
 
 -- Âncora invisível no mundo para o BillboardGui (infraestrutura, não visual).
 local function anchorAt(position: Vector3): Attachment
@@ -140,10 +162,34 @@ local function telegraphParts(
 	return parts
 end
 
+-- A área do golpe como a função de acerto do servidor (só Circle/Line acertam na hora; Projectile e
+-- Nova viram projéteis, previstos pelo MonsterVfxController).
+local function insideFor(payload: Remotes.MonsterTelegraphPayload): ((position: Vector3) -> boolean)?
+	local attack: MonsterAttacks.HitShape = { shape = payload.shape :: any, radius = payload.radius }
+	local origin = payload.position
+	local direction, length = payload.direction, payload.length
+	if payload.shape == "Circle" then
+		return function(position: Vector3): boolean
+			return MonsterAttacks.hits(attack, origin, origin, origin, position, Constants.PLAYER_HIT_RADIUS)
+		end
+	elseif payload.shape == "Line" and direction and length then
+		local reachEnd = origin + direction * length
+		return function(position: Vector3): boolean
+			return MonsterAttacks.hits(attack, origin, origin, reachEnd, position, Constants.PLAYER_HIT_RADIUS)
+		end
+	end
+	return nil
+end
+
 local function showTelegraph(payload: Remotes.MonsterTelegraphPayload)
 	local template = VfxTemplates.get("MonsterTelegraph")
 	if not template then
 		return
+	end
+	-- O pacote chega antes de o relógio dos monstros alcançar o começo do aviso: espera o resto.
+	local plan = TelegraphTiming.plan(payload.windupStart, payload.strikeAt, MonsterRegistry.renderTime())
+	if plan.expired then
+		return -- o monstro desenhado já golpeou; o DamageDealt do servidor cuida do feedback
 	end
 	local values = Attributes.read(template, CombatFeedbackController.TELEGRAPH_SPEC)
 	local ignore: { Instance } = MonsterRegistry.models()
@@ -154,23 +200,77 @@ local function showTelegraph(payload: Remotes.MonsterTelegraphPayload)
 	end
 	local groundY = VfxTemplates.groundY(payload.position, ignore)
 	local parts = telegraphParts(template, payload, groundY)
-	local fade = TweenInfo.new(payload.duration, Enum.EasingStyle.Linear)
-	for _, part in parts do
-		part.Transparency = values.StartTransparency
-		part.Parent = workspace
-		TweenService:Create(part, fade, { Transparency = values.EndTransparency }):Play()
-	end
-	task.delay(payload.duration + 0.1, function()
+	local startTransparency = values.StartTransparency
+		+ (values.EndTransparency - values.StartTransparency) * plan.progress
+	local fade = TweenInfo.new(plan.remaining, Enum.EasingStyle.Linear)
+	task.delay(plan.delay, function()
+		for _, part in parts do
+			part.Transparency = startTransparency
+			part.Parent = workspace
+			TweenService:Create(part, fade, { Transparency = values.EndTransparency }):Play()
+		end
+	end)
+	task.delay(plan.delay + plan.remaining + 0.1, function()
 		for _, part in parts do
 			part:Destroy()
 		end
 	end)
+
+	local inside = insideFor(payload)
+	if inside then
+		table.insert(pendingStrikes, { monsterId = payload.monsterId, strikeAt = payload.strikeAt, inside = inside })
+	end
+end
+
+-- O próprio personagem foi acertado na tela por um golpe de monstro (previsão): flash na hora; o
+-- DamageDealt do servidor traz o número e não pisca de novo.
+function CombatFeedbackController.predictLocalHit()
+	local character = Players.LocalPlayer.Character
+	if not character then
+		return
+	end
+	local now = os.clock()
+	FlashDedupe.prune(predictedFlashes, now, RewindConfig.PREDICTED_FLASH_WINDOW)
+	local combatantId = character:GetAttribute("CombatantId")
+	if type(combatantId) == "number" then
+		FlashDedupe.mark(predictedFlashes, combatantId, now)
+	end
+	flash(character)
+end
+
+-- Chamado a cada frame: golpes cujo instante o relógio dos monstros já alcançou.
+local function resolveStrikes()
+	if #pendingStrikes == 0 then
+		return
+	end
+	local renderTime = MonsterRegistry.renderTime()
+	local character = Players.LocalPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	for index = #pendingStrikes, 1, -1 do
+		local pending = pendingStrikes[index]
+		if TelegraphTiming.isDue(pending.strikeAt, renderTime) then
+			table.remove(pendingStrikes, index)
+			local monster = MonsterRegistry.get(pending.monsterId)
+			-- Monstro que morreu ou sumiu no aviso não golpeia (o servidor também descarta).
+			if root and monster and monster.alive and monster.hp > 0 and pending.inside(root.Position) then
+				if movement.resolveLocalStrike(pending.strikeAt) == "Hit" then
+					CombatFeedbackController.predictLocalHit()
+				end
+			end
+		end
+	end
 end
 
 function CombatFeedbackController:init(context)
 	ctx = context
 	ctx.net.onClient(Remotes.events.DamageDealt, function(payload: Remotes.DamageDealtPayload)
 		showDamageNumber(payload)
+		local now = os.clock()
+		FlashDedupe.prune(predictedFlashes, now, RewindConfig.PREDICTED_FLASH_WINDOW)
+		-- Se a previsão já piscou este alvo, o acerto não pisca duas vezes; o número vem do servidor.
+		if FlashDedupe.consume(predictedFlashes, payload.targetId, now, RewindConfig.PREDICTED_FLASH_WINDOW) then
+			return
+		end
 		local model = VfxTemplates.findCombatantModel(payload.targetId)
 		if model then
 			flash(model)
@@ -179,6 +279,19 @@ function CombatFeedbackController:init(context)
 	ctx.net.onClient(Remotes.events.MonsterTelegraph, showTelegraph)
 end
 
-function CombatFeedbackController:start() end
+function CombatFeedbackController:start()
+	movement = ctx.get("MovementController")
+	RunService.RenderStepped:Connect(resolveStrikes)
+	-- Acerto que o próprio jogador vê na hora que lança a técnica (previsão; o servidor confirma).
+	local techniques =
+		ctx.get("TechniqueController") :: typeof(require(script.Parent.Parent.Techniques.TechniqueController))
+	techniques.predictedHit:connect(function(targetId: number)
+		local model = VfxTemplates.findCombatantModel(targetId)
+		if model then
+			FlashDedupe.mark(predictedFlashes, targetId, os.clock())
+			flash(model)
+		end
+	end)
+end
 
 return CombatFeedbackController

@@ -120,6 +120,9 @@ local function updateViewer(
 		for _, packet in MonsterSnapshot.encodeAll(serverTime, entries, MonsterConfig.MAX_PACKET_BYTES) do
 			net.fireClient(player, Remotes.events.MonsterSnapshot, packet)
 		end
+	else
+		-- Ninguém mexeu: manda só o tempo, para o relógio do cliente seguir medindo a rede.
+		net.fireClient(player, Remotes.events.MonsterSnapshot, MonsterSnapshot.heartbeat(serverTime))
 	end
 end
 

@@ -36,6 +36,13 @@ return function(t: any)
 		expect.truthy(C.GAP_WINDOW >= 1)
 	end)
 
+	-- O aquecimento do relógio dura até os atrasos da carga (primeiros pacotes) saírem da janela:
+	-- senão o buffer cai depois dele e o relógio volta a levar segundos para alcançar o alvo.
+	t.test("clock warm-up outlasts the delay window", function()
+		expect.truthy(C.CLOCK_WARMUP >= C.GAP_WINDOW * C.SNAPSHOT_INTERVAL)
+		expect.truthy(C.CLOCK_WARMUP <= 5)
+	end)
+
 	-- "Parado" = silêncio maior que um envio normal, mas menor que o keyframe dos parados.
 	t.test("hold gap sits between the snapshot and keyframe intervals", function()
 		expect.truthy(C.HOLD_GAP > C.SNAPSHOT_INTERVAL + C.AI_TICK)

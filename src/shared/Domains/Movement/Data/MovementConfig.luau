@@ -23,10 +23,27 @@ export type ValidationConfig = {
 	teleportGrace: number,
 }
 
+-- Pose do jogador (PlayerPose): de onde ele diz que estava, no relógio dos monstros.
+export type PoseConfig = {
+	interval: number, -- de quanto em quanto tempo o cliente manda a pose
+	maxSpeed: number, -- studs/s: a pose pode se afastar do servidor por até maxSpeed × min(idade, atraso)
+	-- s: atraso da réplica do personagem no servidor = ida e volta medida (Player:GetNetworkPing)
+	-- + replicaDelay (interpolação da física do Roblox), até maxLag. Medido no Studio: ~0,46 s com
+	-- 300 ms de ida e volta. Nunca inclui o buffer de desenho, que não afeta a posição.
+	replicaDelay: number,
+	maxLag: number,
+	slack: number, -- studs extras (física, interpolação da réplica)
+	resetGap: number, -- s: relógio do cliente que voltou mais que isso recomeça o histórico
+	-- s: a IA dos monstros mira pela pose mais nova enquanto ela tiver chegado há no máximo isto
+	-- (PoseRules.aimPosition); sem pose recente, mira pelo personagem no servidor.
+	aimFreshness: number,
+}
+
 export type MovementConfig = {
 	WALK_SPEED: number,
 	Dodge: DodgeConfig,
 	Validation: ValidationConfig,
+	Pose: PoseConfig,
 }
 
 local config: MovementConfig = {
@@ -44,6 +61,15 @@ local config: MovementConfig = {
 		speedTolerance = 1.4,
 		slack = 3,
 		teleportGrace = 0.75,
+	}),
+	Pose = table.freeze({
+		interval = 0.05, -- 20 Hz
+		maxSpeed = 40, -- acima do rolamento (distance / duration = 35)
+		replicaDelay = 0.2,
+		maxLag = 0.8, -- teto: ida e volta de até 600 ms
+		slack = 3,
+		resetGap = 1,
+		aimFreshness = 0.25, -- 5 poses: aguenta algumas perdidas
 	}),
 }
 

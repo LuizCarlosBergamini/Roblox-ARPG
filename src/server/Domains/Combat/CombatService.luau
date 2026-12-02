@@ -2,9 +2,9 @@
 -- Dono de quem luta (jogadores e monstros) e de todo dano (CLAUDE.md §9.1).
 -- Todo golpe passa por `dealHit`: DamageCalculator (fórmula única) → CombatRules → réplica.
 -- Golpes em jogadores passam antes por MovementService.resolveIncomingHit (esquiva perfeita).
--- Golpes de área/projéteis entram por `confirmHit`: em monstro acertam na hora; em jogador
--- esperam a posição mais nova dele (MovementService.positionLag) e só acertam se ele continuar
--- dentro — na dúvida, a favor do jogador (HitConfirmRules).
+-- Golpes de área de monstro em jogador entram por `judgeHit`: o golpe acontece no instante T do
+-- servidor e é julgado contra a posição que o jogador tinha em T no relógio dos monstros que ele
+-- via (pose do cliente, StrikeJudgeRules); sem pose a tempo, usa a posição do servidor.
 -- Defesas do alvo (Armor/resistências) vêm do stack dele via DefenseRules; regeneração e roubo
 -- de vida dos jogadores via SustainRules.
 local Players = game:GetService("Players")
@@ -21,8 +21,10 @@ local Types = require(ReplicatedStorage.Shared.Core.Types)
 local CombatRules = require(ReplicatedStorage.Shared.Domains.Combat.CombatRules)
 local DamageCalculator = require(ReplicatedStorage.Shared.Domains.Combat.DamageCalculator)
 local DefenseRules = require(ReplicatedStorage.Shared.Domains.Combat.DefenseRules)
-local HitConfirmRules = require(ReplicatedStorage.Shared.Domains.Combat.HitConfirmRules)
 local ModifierStack = require(ReplicatedStorage.Shared.Domains.Combat.ModifierStack)
+local PositionHistory = require(ReplicatedStorage.Shared.Domains.Combat.PositionHistory)
+local RewindConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.RewindConfig)
+local StrikeJudgeRules = require(ReplicatedStorage.Shared.Domains.Combat.StrikeJudgeRules)
 local SustainRules = require(ReplicatedStorage.Shared.Domains.Combat.SustainRules)
 local TeamIndex = require(ReplicatedStorage.Shared.Domains.Combat.TeamIndex)
 local Classes = require(ReplicatedStorage.Shared.Domains.Progression.Data.Classes)
@@ -44,6 +46,9 @@ export type Combatant = {
 	humanoid: Humanoid?,
 	getPosition: () -> Vector3,
 	getCFrame: () -> CFrame,
+	-- Posições recentes (só combatentes virtuais; quem registra é dono de preencher). Permite
+	-- julgar o golpe de um jogador pelo instante que ele estava vendo (positionAt).
+	history: PositionHistory.History?,
 	health: number,
 	maxHealth: number,
 	stack: ModifierStack.ModifierStack,
@@ -64,17 +69,19 @@ export type HitSpec = {
 	stack: ModifierStack.ModifierStack?,
 }
 
-local PLAYER_HIT_RADIUS = 1.5
+local PLAYER_HIT_RADIUS = Constants.PLAYER_HIT_RADIUS
 
--- Diz se uma posição ainda está dentro da área do golpe (mesma forma usada na hora do golpe).
-export type StillHits = (position: Vector3) -> boolean
+-- Diz se uma posição está dentro da área do golpe (a mesma forma que o cliente desenhou).
+export type InsideArea = (position: Vector3) -> boolean
 
--- Golpe em jogador esperando a confirmação.
+-- Golpe em jogador esperando a pose dele cobrir o instante do golpe.
 type PendingHit = {
 	attacker: Combatant,
 	target: Combatant,
 	hit: HitSpec,
-	stillHits: StillHits,
+	strikeAt: number, -- instante do servidor em que o golpe aconteceu (T)
+	queuedAt: number, -- os.clock() de quando entrou na fila (para o JUDGE_TIMEOUT)
+	inside: InsideArea,
 }
 
 local CombatService = {
@@ -109,7 +116,7 @@ local leechStates: { [Player]: SustainRules.LeechState } = {}
 local regenElapsed = 0
 -- Vivos por time, com listas de hostis em cache (sem alocar por consulta).
 local roster = TeamIndex.new() :: TeamIndex.TeamIndex<Combatant>
-local pendingHits: { HitConfirmRules.Pending<PendingHit> } = {}
+local pendingHits: { PendingHit } = {}
 
 -- Personagens espelham a vida no Humanoid e em Attributes; combatentes virtuais não têm
 -- Instance (o MonsterReplicator lê `health` direto para os snapshots).
@@ -132,6 +139,7 @@ export type CombatantInfo = {
 	stack: ModifierStack.ModifierStack?,
 	hitRadius: number?,
 	player: Player?,
+	history: PositionHistory.History?,
 }
 
 local function add(combatant: Combatant)
@@ -158,6 +166,7 @@ local function newCombatant(info: CombatantInfo, getPosition: () -> Vector3, get
 		humanoid = nil,
 		getPosition = getPosition,
 		getCFrame = getCFrame,
+		history = info.history,
 		health = info.maxHealth,
 		maxHealth = info.maxHealth,
 		stack = info.stack or ModifierStack.new(),
@@ -203,6 +212,19 @@ end
 
 -- Posição de qualquer combatente (personagem ou virtual).
 function CombatService.positionOf(combatant: Combatant): Vector3
+	return combatant.getPosition()
+end
+
+-- Posição do combatente no instante `time` (relógio do servidor, já limitado por RewindRules):
+-- onde ele estava quando o jogador o viu. Sem `time` ou sem histórico, é a posição de agora.
+function CombatService.positionAt(combatant: Combatant, time: number?): Vector3
+	local history = combatant.history
+	if time and history then
+		local sampled = PositionHistory.sampleAt(history, time)
+		if sampled then
+			return sampled
+		end
+	end
 	return combatant.getPosition()
 end
 
@@ -268,13 +290,15 @@ local function applyLeech(player: Player, attacker: Combatant, hit: HitSpec, dam
 	end
 end
 
--- Aplica um golpe. Devolve o dano causado (0 se esquivado/bloqueado).
-function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitSpec): number
+-- Aplica um golpe. Devolve o dano causado (0 se esquivado/bloqueado). `strikeAt` (relógio do
+-- servidor): quando o golpe aconteceu na tela de quem foi atingido; a esquiva perfeita compara o
+-- rolamento do jogador com ele. Sem `strikeAt`, vale agora.
+function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitSpec, strikeAt: number?): number
 	if not target.alive or not CombatRules.canHit(attacker.team, target.team) then
 		return 0
 	end
 	local player = target.player
-	if player and movement.resolveIncomingHit(player) == "PerfectDodge" then
+	if player and movement.resolveIncomingHit(player, strikeAt or workspace:GetServerTimeNow()) == "PerfectDodge" then
 		return 0
 	end
 
@@ -317,42 +341,97 @@ function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitS
 	return result.amount
 end
 
--- Golpe de área ou projétil que o atacante já viu acertar `target` (na posição que o servidor
--- tem agora). Em monstro (ou qualquer alvo sem jogador) acerta na hora. Em jogador, espera
--- MovementService.positionLag e só acerta se `stillHits` ainda valer na posição mais nova
--- dele (e atacante e alvo seguirem vivos): quem saiu da área na tela dele não leva o golpe.
-function CombatService.confirmHit(attacker: Combatant, target: Combatant, hit: HitSpec, stillHits: StillHits)
+-- Posição do alvo no instante `time` do relógio do servidor, para julgar um golpe: jogador pela
+-- pose que o cliente mandou (nil se não cobre `time`); outros pelo histórico de posições.
+function CombatService.positionAtStrike(target: Combatant, time: number): Vector3
+	local player = target.player
+	if player then
+		return movement.positionAt(player, time) or target.getPosition()
+	end
+	return CombatService.positionAt(target, time)
+end
+
+-- Pose mais nova conhecida do jogador (instante do relógio dos monstros); nil se não há.
+function CombatService.poseCoverage(target: Combatant): number?
+	local player = target.player
+	return if player then movement.poseCoverage(player) else nil
+end
+
+-- Golpe de área de `attacker` em `target` que aconteceu no instante `strikeAt`. Em alvo sem
+-- jogador, a área é checada agora e acerta na hora. Em jogador, espera a pose dele cobrir
+-- `strikeAt` (ou RewindConfig.JUDGE_TIMEOUT) e só acerta se `inside` valer na posição de então
+-- (e atacante e alvo seguirem vivos): quem saiu da área na tela dele não leva o golpe.
+function CombatService.judgeHit(
+	attacker: Combatant,
+	target: Combatant,
+	hit: HitSpec,
+	strikeAt: number,
+	inside: InsideArea
+)
 	local player = target.player
 	if not player then
-		CombatService.dealHit(attacker, target, hit)
+		if inside(target.getPosition()) then
+			CombatService.dealHit(attacker, target, hit, strikeAt)
+		end
 		return
 	end
 	if not target.alive then
 		return
 	end
-	HitConfirmRules.enqueue(
-		pendingHits,
-		{ attacker = attacker, target = target, hit = hit, stillHits = stillHits },
-		os.clock() + movement.positionLag(player)
-	)
+	table.insert(pendingHits, {
+		attacker = attacker,
+		target = target,
+		hit = hit,
+		strikeAt = strikeAt,
+		queuedAt = os.clock(),
+		inside = inside,
+	})
 end
 
 local function resolvePendingHits()
 	if #pendingHits == 0 then
 		return
 	end
-	for _, pending in HitConfirmRules.takeDue(pendingHits, os.clock()) do
+	local now = os.clock()
+	-- Em ordem de chegada; o que ainda espera volta para a fila (dealHit pode enfileirar outros).
+	local queue = pendingHits
+	pendingHits = {}
+	for _, pending in queue do
 		local target = pending.target
 		local player = target.player
-		local landed = HitConfirmRules.shouldLand({
+		local sameTarget = player ~= nil and byPlayer[player] == target
+		local verdict: StrikeJudgeRules.Verdict = "UseServer"
+		if target.alive and pending.attacker.alive and sameTarget then
+			verdict = StrikeJudgeRules.decide(
+				CombatService.poseCoverage(target),
+				pending.strikeAt,
+				pending.queuedAt,
+				now,
+				RewindConfig.JUDGE_TIMEOUT
+			)
+			if verdict == "Wait" then
+				table.insert(pendingHits, pending)
+				continue
+			end
+		end
+		local position = if verdict == "UseHistory"
+			then CombatService.positionAtStrike(target, pending.strikeAt)
+			else target.getPosition()
+		-- Diagnóstico (Studio → Properties do personagem → Attributes): quanto o último golpe
+		-- esperou pela pose e de onde veio a posição (History = pose; Server = timeout/sem pose).
+		local model = target.model
+		if model then
+			model:SetAttribute("JudgeWaitMs", math.floor((now - pending.queuedAt) * 1000))
+			model:SetAttribute("JudgeSource", if verdict == "UseHistory" then "History" else "Server")
+		end
+		local landed = StrikeJudgeRules.shouldLand({
 			attackerAlive = pending.attacker.alive,
 			targetAlive = target.alive,
-			sameTarget = player ~= nil and byPlayer[player] == target,
-			insideAtStrike = true, -- quem chama confirmHit já viu o golpe pegar o alvo
-			insideNow = pending.stillHits(target.getPosition()),
+			sameTarget = sameTarget,
+			inside = pending.inside(position),
 		})
 		if landed then
-			CombatService.dealHit(pending.attacker, target, pending.hit)
+			CombatService.dealHit(pending.attacker, target, pending.hit, pending.strikeAt)
 		end
 	end
 end

@@ -121,6 +121,14 @@ function MonsterSnapshot.encodeAll(time: number, entries: { Entry }, maxBytes: n
 	return packets
 end
 
+-- Pacote só com o tempo (nenhuma entrada): mandado quando nenhum monstro mexeu. O relógio do
+-- cliente (SnapshotClock) mede latência e jitter pela chegada dos pacotes; sem essa batida, com
+-- monstros parados ele recebia ~1 pacote por segundo e levava dezenas de segundos para esquecer
+-- a bagunça da entrada no jogo (buffer preso no máximo).
+function MonsterSnapshot.heartbeat(time: number): buffer
+	return MonsterSnapshot.encode(time, {}, 1, 0)
+end
+
 -- Lê um pacote. Pacote malformado (tamanho errado) devolve nil em vez de quebrar o cliente.
 function MonsterSnapshot.decode(buf: buffer): Packet?
 	local length = buffer.len(buf)

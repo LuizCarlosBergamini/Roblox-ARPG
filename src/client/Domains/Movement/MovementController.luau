@@ -1,6 +1,11 @@
 --!strict
 -- Rolamento com predição local: o cliente rola na hora (sem esperar o servidor) e avisa
 -- o servidor, que é quem decide a esquiva perfeita. As duas pontas usam as mesmas DodgeRules.
+-- O instante do rolamento vai no relógio dos monstros que o cliente desenha (MonsterRegistry): a
+-- esquiva perfeita compara esse instante com o do golpe do monstro desenhado, então vale o que o
+-- jogador viu. Também manda a pose (PlayerPose, ~20 Hz) no mesmo relógio, para o servidor julgar
+-- os golpes de monstro contra onde ele estava (StrikeJudgeRules). Quando o relógio dos monstros
+-- alcança um golpe, `resolveLocalStrike` mostra na hora "Esquiva perfeita!" se foi o caso.
 -- O feedback visual é um asset do Studio: ReplicatedStorage.Assets.VFX.PerfectDodge
 -- (Highlight "Flash" + BillboardGui "Text"); aqui só clonamos e posicionamos.
 -- Rolando (e por mais Dodge.collisionGrace), o personagem atravessa os monstros: os colisores
@@ -13,8 +18,12 @@ local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
+local FlashDedupe = require(ReplicatedStorage.Shared.Domains.Combat.FlashDedupe)
+local RewindConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.RewindConfig)
 local MovementConfig = require(ReplicatedStorage.Shared.Domains.Movement.Data.MovementConfig)
 local DodgeRules = require(ReplicatedStorage.Shared.Domains.Movement.DodgeRules)
+local MonsterScheduler = require(ReplicatedStorage.Shared.Domains.World.MonsterScheduler)
+local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
 
 local MovementController = {
 	name = "MovementController",
@@ -32,6 +41,12 @@ local ctx: Lifecycle.Context
 local localState = DodgeRules.newState()
 local feedbackTemplate: Instance
 local passingThrough = false
+-- Quando (relógio dos monstros) cada rolamento recente começou: o mesmo que o servidor guarda.
+local dodgeStarts: { number } = {}
+-- "Esquiva perfeita!" já mostrada por previsão (o PerfectDodge do servidor não repete).
+local predictedPerfect = FlashDedupe.new()
+local PERFECT_KEY = 0
+local poseElapsed = 0
 
 local function getCharacterParts(): (Humanoid?, BasePart?)
 	local character = Players.LocalPlayer.Character
@@ -82,8 +97,12 @@ local function tryDodge()
 		return
 	end
 	local direction = DodgeRules.resolveDirection(humanoid.MoveDirection, root.CFrame.LookVector)
-	DodgeRules.start(localState, now)
-	ctx.net.fireServer(Remotes.events.Dodge, { direction = direction })
+	DodgeRules.start(localState, now, MovementConfig.Dodge)
+	local renderTime = MonsterRegistry.renderTime()
+	if renderTime then
+		DodgeRules.recordStart(dodgeStarts, renderTime, renderTime - DodgeRules.MEMORY)
+	end
+	ctx.net.fireServer(Remotes.events.Dodge, { direction = direction, t = renderTime })
 	performRoll(humanoid, root, direction)
 end
 
@@ -119,6 +138,20 @@ local function showPerfectDodge()
 	end
 end
 
+-- Um golpe de monstro que acertaria este personagem aconteceu na tela (relógio dos monstros em
+-- `strikeT`). Esquiva perfeita se um rolamento nosso começou até `perfectWindow` antes: mostra o
+-- texto na hora e o PerfectDodge do servidor não repete. Devolve o resultado previsto.
+function MovementController.resolveLocalStrike(strikeT: number): DodgeRules.HitOutcome
+	local outcome: DodgeRules.HitOutcome = DodgeRules.resolveStrike(dodgeStarts, strikeT, MovementConfig.Dodge)
+	if outcome == "PerfectDodge" then
+		local now = os.clock()
+		FlashDedupe.prune(predictedPerfect, now, RewindConfig.PREDICTED_FLASH_WINDOW)
+		FlashDedupe.mark(predictedPerfect, PERFECT_KEY, now)
+		showPerfectDodge()
+	end
+	return outcome
+end
+
 -- Previsão local: técnicas ficam bloqueadas enquanto rola (o servidor confirma).
 function MovementController.isRolling(): boolean
 	return DodgeRules.isRolling(localState, os.clock(), MovementConfig.Dodge)
@@ -127,12 +160,11 @@ end
 function MovementController:init(context)
 	ctx = context
 	ctx.net.onClient(Remotes.events.PerfectDodge, function(_payload: Remotes.PerfectDodgePayload)
+		-- Se a previsão já mostrou o texto para este golpe, não repete.
+		if FlashDedupe.consume(predictedPerfect, PERFECT_KEY, os.clock(), RewindConfig.PREDICTED_FLASH_WINDOW) then
+			return
+		end
 		showPerfectDodge()
-	end)
-	-- Sonda de latência: devolve na hora (o servidor mede a ida e volta para confirmar golpes
-	-- a favor deste jogador; ver HitConfirmRules).
-	ctx.net.onClient(Remotes.events.LatencyProbe, function(payload: Remotes.LatencyProbePayload)
-		ctx.net.fireServer(Remotes.events.LatencyEcho, { id = payload.id })
 	end)
 end
 
@@ -148,7 +180,19 @@ function MovementController:start()
 	end)
 
 	-- Por frame, mas só avisa o renderer quando muda (rolamentos seguidos emendam sem piscar).
-	RunService.Heartbeat:Connect(function()
+	RunService.Heartbeat:Connect(function(dt: number)
+		-- Desconta o intervalo em vez de zerar: zerar jogava fora a sobra de cada frame e, a 60 FPS,
+		-- mandava a ~15 Hz (a cada 4 frames) em vez de 20 Hz.
+		local due
+		due, poseElapsed = MonsterScheduler.tick(poseElapsed, dt, MovementConfig.Pose.interval)
+		if due then
+			-- Pose no relógio dos monstros: "enquanto eu via o instante t, estava aqui".
+			local renderTime = MonsterRegistry.renderTime()
+			local _, root = getCharacterParts()
+			if renderTime and root then
+				ctx.net.fireServer(Remotes.events.PlayerPose, { t = renderTime, position = root.Position })
+			end
+		end
 		local passes = DodgeRules.passesThroughMonsters(localState, os.clock(), MovementConfig.Dodge)
 		if passes ~= passingThrough then
 			passingThrough = passes

@@ -68,10 +68,15 @@ function CombatQuery.groundY(position: Vector3, rise: number, depth: number): nu
 end
 
 -- Alvos que `team` pode acertar, como dados para as regras puras (lista nova a cada chamada).
-function CombatQuery.targets(team: CombatRules.Team): { Target }
+-- Com `time` (relógio do servidor), cada alvo vem na posição que tinha nesse instante (rewind).
+function CombatQuery.targets(team: CombatRules.Team, time: number?): { Target }
 	local targets: { Target } = {}
 	for _, combatant in CombatService.hostilesOf(team) do
-		table.insert(targets, { id = combatant.id, position = combatant.getPosition(), radius = combatant.hitRadius })
+		table.insert(targets, {
+			id = combatant.id,
+			position = CombatService.positionAt(combatant, time),
+			radius = combatant.hitRadius,
+		})
 	end
 	return targets
 end

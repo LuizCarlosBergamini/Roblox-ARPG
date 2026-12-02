@@ -9,6 +9,10 @@
 --     garante que o payload enviado/recebido é o do evento (campo errado = erro de tipo).
 
 local ItemTypes = require(script.Parent.Parent.Parent.Domains.Items.ItemTypes)
+local PredictionConfig = require(script.Parent.Parent.Parent.Domains.Techniques.Data.PredictionConfig)
+
+-- Maior id de lançamento que o cliente pode mandar (PredictionRules).
+local MAX_CAST_ID = PredictionConfig.maxCastId
 
 export type Direction = "ToServer" | "ToClient"
 
@@ -41,17 +45,40 @@ export type Event<T> = { name: string, __payload: T }
 
 -- Payloads ------------------------------------------------------------------
 
-export type DodgePayload = { direction: Vector3 }
+-- `t` (opcional): instante dos monstros desenhados (relógio do servidor, MonsterRegistry.renderTime)
+-- em que o rolamento começou; a esquiva perfeita é julgada com ele (DodgeRules.resolveHitAt).
+export type DodgePayload = { direction: Vector3, t: number? }
+-- Pose do jogador ~20 Hz: `position` é onde ele estava enquanto desenhava os monstros no instante
+-- `t` (o servidor julga os golpes de monstro contra ela, StrikeJudgeRules).
+export type PlayerPosePayload = { t: number, position: Vector3 }
 export type PerfectDodgePayload = {}
--- Medida da ida e volta (HitConfirmRules): o servidor manda `id`, o cliente devolve o mesmo.
-export type LatencyProbePayload = { id: number }
-export type LatencyEchoPayload = { id: number }
 
 -- `aimOffset` (opcional): ponto mirado relativo ao personagem (o servidor limita ao alcance).
 -- Usado por quem mira num ponto (Passo Relâmpago, clones do Eco Fantasma).
-export type UseTechniquePayload = { slot: number, direction: Vector3, aimOffset: Vector3? }
-export type TechniqueChargeStartPayload = { slot: number }
-export type TechniqueReleasePayload = { slot: number, direction: Vector3, aimOffset: Vector3? }
+-- `renderTime` (opcional): instante do servidor que o cliente estava desenhando (relógio dos
+-- monstros); o servidor limita o recuo (RewindRules) e julga o golpe nesse instante.
+-- castId: id que o cliente deu ao lançamento (volta nos eventos visuais; PredictionRules).
+-- origin: posição do personagem no cliente ao apertar (o servidor confere, PoseRules.castOrigin).
+export type UseTechniquePayload = {
+	slot: number,
+	direction: Vector3,
+	aimOffset: Vector3?,
+	renderTime: number?,
+	castId: number?,
+	origin: Vector3?,
+}
+-- chargeId: id que o cliente deu à carga (volta no ChargeEnded e no TechniqueRejected, para o
+-- fim de uma carga já solta não encerrar a seguinte; PredictionRules.endsCurrentCharge).
+export type TechniqueChargeStartPayload = { slot: number, chargeId: number? }
+export type TechniqueReleasePayload = {
+	slot: number,
+	direction: Vector3,
+	aimOffset: Vector3?,
+	renderTime: number?,
+	castId: number?,
+	origin: Vector3?,
+	chargeId: number?,
+}
 export type EquipSupportPayload = { techniqueSlot: number, supportSlot: number, supportId: string }
 export type UnequipSupportPayload = { techniqueSlot: number, supportSlot: number }
 -- Barra do jogador: slot → id da técnica ("" = vazio) e seus slots de suporte (false = vazio;
@@ -65,7 +92,7 @@ export type LoadoutPayload = {
 	maxEnergy: number,
 }
 export type LoadoutRejectedPayload = { reason: string }
-export type TechniqueRejectedPayload = { slot: number, reason: string }
+export type TechniqueRejectedPayload = { slot: number, reason: string, castId: number?, chargeId: number? }
 export type ResourcesPayload = { energy: number, maxEnergy: number }
 export type TechniqueCastPayload = {
 	casterId: number,
@@ -73,6 +100,7 @@ export type TechniqueCastPayload = {
 	origin: Vector3,
 	direction: Vector3,
 	areaScale: number, -- multiplicador de AreaOfEffect (Área Ampliada) para o VFX acompanhar
+	castId: number?, -- lançamento do próprio jogador (o dono já desenhou; PredictionRules)
 }
 export type ProjectileFiredPayload = {
 	id: number,
@@ -82,9 +110,16 @@ export type ProjectileFiredPayload = {
 	range: number,
 	spiralAmplitude: number?, -- suporte Espiral (ProjectileRules.positionAt)
 	spiralWavelength: number?,
+	-- Projéteis de monstro: instante do servidor em que saiu (o cliente voa no relógio dos
+	-- monstros) e raio (previsão do acerto no próprio personagem). Projéteis de jogador: nil.
+	launchedAt: number?,
+	radius: number?,
+	-- Quem lançou e o id do lançamento (projétil de jogador): o dono reconhece o que já desenhou.
+	casterId: number?,
+	castId: number?,
 }
 export type ChargeStartedPayload = { casterId: number, techniqueId: string, fullTime: number }
-export type ChargeEndedPayload = { casterId: number }
+export type ChargeEndedPayload = { casterId: number, chargeId: number? }
 export type BeamFiredPayload = {
 	casterId: number,
 	techniqueId: string,
@@ -94,6 +129,7 @@ export type BeamFiredPayload = {
 	width: number,
 	duration: number,
 	sweepDegrees: number,
+	castId: number?,
 }
 export type FlickerStruckPayload = {
 	casterId: number,
@@ -111,7 +147,9 @@ export type EchoSummonedPayload = {
 	formationRadius: number,
 }
 export type EchoEndedPayload = { casterId: number, techniqueId: string }
-export type ProjectileEndedPayload = { id: number, position: Vector3 }
+-- `at` (opcional): instante do servidor em que terminou; projéteis de monstro somem quando o
+-- relógio dos monstros alcança `at` (sem ele, somem ao chegar o evento).
+export type ProjectileEndedPayload = { id: number, position: Vector3, at: number? }
 export type DamageDealtPayload = {
 	targetId: number, -- Attribute CombatantId do Model atingido
 	position: Vector3,
@@ -133,6 +171,10 @@ export type MonsterTelegraphPayload = {
 	length: number?,
 	count: number?,
 	duration: number,
+	-- Relógio do servidor: quando o aviso começa e quando o golpe acontece. O cliente desenha o
+	-- aviso no relógio dos monstros, então acaba junto com o golpe do monstro desenhado.
+	windupStart: number,
+	strikeAt: number,
 }
 -- Monstros são só dados no servidor; o cliente desenha os que estão no seu raio de interesse.
 -- Entrar no raio manda o "cadastro" (confiável); posição/vida seguem nos snapshots.
@@ -233,32 +275,28 @@ local events = {
 		reliable = true,
 		schema = {
 			direction = { type = "Vector3" },
+			t = { type = "number", min = 0, max = 1e10, optional = true },
 		},
 		rateLimit = { count = 4, window = 1 },
 	}) :: Event<DodgePayload>,
+
+	-- Pose do jogador (~20 Hz), não-confiável: perder uma só deixa um buraco que a próxima cobre.
+	-- O servidor limita o tempo (PoseRules) e confere a posição contra o personagem dele.
+	PlayerPose = define("PlayerPose", {
+		direction = "ToServer",
+		reliable = false,
+		schema = {
+			t = { type = "number", min = 0, max = 1e10 },
+			position = { type = "Vector3", max = 1e5 },
+		},
+		rateLimit = { count = 40, window = 1 },
+	}) :: Event<PlayerPosePayload>,
 
 	-- Feedback visual: um golpe foi evitado pela esquiva perfeita.
 	PerfectDodge = define("PerfectDodge", {
 		direction = "ToClient",
 		reliable = false,
 	}) :: Event<PerfectDodgePayload>,
-
-	-- Sonda de latência (1 por segundo por jogador). Não-confiável: perder uma só atrasa a medida.
-	LatencyProbe = define("LatencyProbe", {
-		direction = "ToClient",
-		reliable = false,
-	}) :: Event<LatencyProbePayload>,
-
-	-- O cliente devolve a sonda na hora. O servidor só aceita ids que mandou, uma vez cada; quem
-	-- atrasar o eco de propósito ganha no máximo HitConfirmConfig.MAX_GRACE.
-	LatencyEcho = define("LatencyEcho", {
-		direction = "ToServer",
-		reliable = false,
-		schema = {
-			id = { type = "integer", min = 1, max = 2 ^ 31 },
-		},
-		rateLimit = { count = 4, window = 1 },
-	}) :: Event<LatencyEchoPayload>,
 
 	-- Intenção do cliente: usar a técnica do slot na direção dada.
 	-- slot max = TechniqueTypes.BAR_SIZE (Remotes.spec garante que batem).
@@ -269,6 +307,9 @@ local events = {
 			slot = { type = "integer", min = 1, max = 5 },
 			direction = { type = "Vector3", max = 1.01 },
 			aimOffset = { type = "Vector3", max = 500, optional = true },
+			renderTime = { type = "number", min = 0, max = 1e10, optional = true },
+			castId = { type = "integer", min = 1, max = MAX_CAST_ID, optional = true },
+			origin = { type = "Vector3", max = 1e5, optional = true },
 		},
 		rateLimit = { count = 12, window = 1 },
 	}) :: Event<UseTechniquePayload>,
@@ -279,6 +320,7 @@ local events = {
 		reliable = true,
 		schema = {
 			slot = { type = "integer", min = 1, max = 5 },
+			chargeId = { type = "integer", min = 1, max = MAX_CAST_ID, optional = true },
 		},
 		rateLimit = { count = 8, window = 1 },
 	}) :: Event<TechniqueChargeStartPayload>,
@@ -291,6 +333,10 @@ local events = {
 			slot = { type = "integer", min = 1, max = 5 },
 			direction = { type = "Vector3", max = 1.01 },
 			aimOffset = { type = "Vector3", max = 500, optional = true },
+			renderTime = { type = "number", min = 0, max = 1e10, optional = true },
+			castId = { type = "integer", min = 1, max = MAX_CAST_ID, optional = true },
+			origin = { type = "Vector3", max = 1e5, optional = true },
+			chargeId = { type = "integer", min = 1, max = MAX_CAST_ID, optional = true },
 		},
 		rateLimit = { count = 8, window = 1 },
 	}) :: Event<TechniqueReleasePayload>,

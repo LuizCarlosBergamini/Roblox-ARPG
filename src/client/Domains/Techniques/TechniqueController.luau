@@ -6,8 +6,10 @@
 --   • carregadas (castType "Charge") → `TechniqueChargeStart` ao apertar e `TechniqueRelease`
 --     ao soltar (ChargeRules decide se soltou cedo demais);
 --   • suportes → `EquipSupport`/`UnequipSupport` (painel de suportes).
--- O servidor decide. VFX tocam a partir dos eventos do servidor (mesmo caminho para mim,
--- outros jogadores e clones do Eco Fantasma).
+-- O servidor decide. VFX dos outros jogadores e dos clones do Eco Fantasma tocam a partir dos
+-- eventos do servidor. O MEU lançamento é desenhado na hora (OwnCastPredictor), saindo do meu
+-- personagem como eu o vejo: o pedido leva `castId` e `origin`, e os eventos do servidor que
+-- voltam com o meu castId não são desenhados de novo. A carga (orbe) também começa e acaba na hora.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -18,11 +20,16 @@ local Signal = require(ReplicatedStorage.Shared.Core.Signal)
 local Supports = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Supports)
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
 local ChargeRules = require(ReplicatedStorage.Shared.Domains.Techniques.ChargeRules)
+local PredictionConfig = require(ReplicatedStorage.Shared.Domains.Techniques.Data.PredictionConfig)
+local PredictionRules = require(ReplicatedStorage.Shared.Domains.Techniques.PredictionRules)
 local SupportResolver = require(ReplicatedStorage.Shared.Domains.Techniques.SupportResolver)
+local EffectGeometry = require(ReplicatedStorage.Shared.Domains.Techniques.EffectGeometry)
 local TechniqueRules = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueRules)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
+local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
 local AimMath = require(script.Parent.AimMath)
+local OwnCastPredictor = require(script.Parent.OwnCastPredictor)
 
 -- Módulos de VFX por técnica (client/Domains/Techniques/VFX/<id>). Cada um define só o que usa:
 -- cast, projectileFired, projectileEnded, chargeStarted, chargeEnded, beamFired,
@@ -34,12 +41,17 @@ for _, child in script.Parent.VFX:GetChildren() do
 	end
 end
 
-export type Charging = { slot: number, startedAt: number }
+-- chargeId: id desta carga (PredictionRules.nextChargeId); o fim/recusa de outra carga não a encerra.
+export type Charging = { slot: number, startedAt: number, chargeId: number }
 
 local TechniqueController = {
 	name = "TechniqueController",
 	-- Disparado quando barra, suportes, energia, carga ou recargas mudam (HUD/painel escutam).
 	changed = Signal.new() :: Signal.Signal<>,
+	-- (id do alvo) — o golpe que acabei de lançar acerta este monstro NA TELA (mesma geometria
+	-- do servidor, contra os monstros como desenhados). O servidor confirma depois; o
+	-- CombatFeedbackController pisca na hora.
+	predictedHit = Signal.new() :: Signal.Signal<number>,
 	-- (slot, motivo) — uso recusado (pelo cliente antes de pedir, ou pelo servidor).
 	rejected = Signal.new() :: Signal.Signal<number, string>,
 	-- Barra/suportes mudaram (o servidor mandou um Loadout novo). Painel de suportes escuta.
@@ -64,6 +76,14 @@ local input: InputController
 local movement: MovementController
 local projectileTechnique: { [number]: string } = {}
 local chargeTechnique: { [number]: string } = {}
+
+local function callVFX(techniqueId: string, method: string, payload: any)
+	local module = VFX[techniqueId]
+	local fn = module and module[method]
+	if fn then
+		task.spawn(fn, payload)
+	end
+end
 
 function TechniqueController.getDef(slot: number): TechniqueTypes.TechniqueDef?
 	local instance = TechniqueController.loadout[slot]
@@ -194,9 +214,69 @@ local function predictUse(slot: number)
 	TechniqueController.changed:fire()
 end
 
+-- Monstros vivos como desenhados agora (posição interpolada + raio do corpo), como alvos das
+-- regras puras de acerto.
+local function drawnTargets(): { EffectGeometry.Target }
+	local targets: { EffectGeometry.Target } = {}
+	for id, entry in MonsterRegistry.all() do
+		local def = Monsters[entry.defId]
+		if def and entry.alive and entry.hp > 0 then
+			table.insert(targets, { id = id, position = entry.position, radius = def.bodyRadius })
+		end
+	end
+	return targets
+end
+
+-- Acerto imediato na tela: roda a MESMA geometria do servidor contra os monstros desenhados.
+-- Só feedback — o dano e a decisão continuam do servidor (um erro aqui é corrigido por ele).
+local function previewHits(slot: number, root: BasePart, direction: Vector3)
+	local resolved = TechniqueController.resolve(slot)
+	if not resolved then
+		return
+	end
+	for _, id in EffectGeometry.previewHits(resolved.def, resolved.stack, root.Position, direction, drawnTargets()) do
+		TechniqueController.predictedHit:fire(id)
+	end
+end
+
 local function face(root: BasePart, direction: Vector3)
 	-- Virar o próprio personagem é permitido ao cliente (ele é dono da física dele).
 	root.CFrame = CFrame.lookAt(root.Position, root.Position + direction)
+end
+
+-- Desenha o meu lançamento na hora, saindo de onde meu personagem está na minha tela.
+local function predictCast(slot: number, root: BasePart, direction: Vector3): (number, Vector3)
+	local castId = OwnCastPredictor.begin()
+	local origin = root.Position
+	local resolved = TechniqueController.resolve(slot)
+	if resolved then
+		OwnCastPredictor.play(castId, resolved, origin, direction, myCombatantId())
+	end
+	return castId, origin
+end
+
+-- Orbe da carga na hora (o ChargeStarted do servidor para mim é ignorado enquanto ela vale).
+local localChargeUntil = 0
+local lastChargeId = 0
+local function startLocalCharge(def: TechniqueTypes.TechniqueDef)
+	local myId = myCombatantId()
+	local charge = def.charge
+	if not myId or not charge then
+		return
+	end
+	chargeTechnique[myId] = def.id
+	localChargeUntil = os.clock() + PredictionConfig.ttl
+	local payload: Remotes.ChargeStartedPayload = { casterId = myId, techniqueId = def.id, fullTime = charge.fullTime }
+	callVFX(def.id, "chargeStarted", payload)
+end
+
+local function endLocalCharge()
+	local myId = myCombatantId()
+	local techniqueId = myId and chargeTechnique[myId]
+	if myId and techniqueId then
+		local payload: Remotes.ChargeEndedPayload = { casterId = myId }
+		callVFX(techniqueId, "chargeEnded", payload)
+	end
 end
 
 local function tryUse(slot: number, dragged: Vector3?, fromTouch: boolean)
@@ -211,15 +291,26 @@ local function tryUse(slot: number, dragged: Vector3?, fromTouch: boolean)
 		return
 	end
 	if TechniqueController.castType(slot) == "Charge" then
-		TechniqueController.charging = { slot = slot, startedAt = os.clock() }
+		lastChargeId = PredictionRules.nextChargeId(lastChargeId, PredictionConfig)
+		TechniqueController.charging = { slot = slot, startedAt = os.clock(), chargeId = lastChargeId }
 		TechniqueController.changed:fire()
-		ctx.net.fireServer(Remotes.events.TechniqueChargeStart, { slot = slot })
+		startLocalCharge(def)
+		ctx.net.fireServer(Remotes.events.TechniqueChargeStart, { slot = slot, chargeId = lastChargeId })
 		return
 	end
 	local direction, aimOffset = resolveAim(root, def, dragged, fromTouch)
 	face(root, direction)
 	predictUse(slot)
-	ctx.net.fireServer(Remotes.events.UseTechnique, { slot = slot, direction = direction, aimOffset = aimOffset })
+	previewHits(slot, root, direction)
+	local castId, origin = predictCast(slot, root, direction)
+	ctx.net.fireServer(Remotes.events.UseTechnique, {
+		slot = slot,
+		direction = direction,
+		aimOffset = aimOffset,
+		renderTime = MonsterRegistry.renderTime(),
+		castId = castId,
+		origin = origin,
+	})
 end
 
 local function release(slot: number, dragged: Vector3?, fromTouch: boolean)
@@ -228,31 +319,38 @@ local function release(slot: number, dragged: Vector3?, fromTouch: boolean)
 		return
 	end
 	TechniqueController.charging = nil
+	endLocalCharge()
 	local root = getRoot()
 	local def = TechniqueController.getDef(slot)
 	local charge = def and def.charge
 	if not root or not def or not charge then
 		TechniqueController.changed:fire()
-		ctx.net.fireServer(Remotes.events.TechniqueRelease, { slot = slot, direction = Vector3.zero })
+		ctx.net.fireServer(
+			Remotes.events.TechniqueRelease,
+			{ slot = slot, direction = Vector3.zero, chargeId = charging.chargeId }
+		)
 		return
 	end
 	local direction, aimOffset = resolveAim(root, def, dragged, fromTouch)
 	local outcome = ChargeRules.release(charging.startedAt, os.clock(), charge)
+	local castId: number? = nil
 	if outcome == "Fire" then
 		face(root, direction)
 		predictUse(slot)
+		previewHits(slot, root, direction)
+		castId = predictCast(slot, root, direction)
 	else
 		TechniqueController.changed:fire()
 	end
-	ctx.net.fireServer(Remotes.events.TechniqueRelease, { slot = slot, direction = direction, aimOffset = aimOffset })
-end
-
-local function callVFX(techniqueId: string, method: string, payload: any)
-	local module = VFX[techniqueId]
-	local fn = module and module[method]
-	if fn then
-		task.spawn(fn, payload)
-	end
+	ctx.net.fireServer(Remotes.events.TechniqueRelease, {
+		slot = slot,
+		direction = direction,
+		aimOffset = aimOffset,
+		renderTime = MonsterRegistry.renderTime(),
+		castId = castId,
+		origin = root.Position,
+		chargeId = charging.chargeId,
+	})
 end
 
 local function onLoadout(payload: Remotes.LoadoutPayload)
@@ -276,6 +374,9 @@ end
 function TechniqueController:init(context)
 	ctx = context
 	local net = ctx.net
+	OwnCastPredictor.init(VFX, function(targetId: number)
+		TechniqueController.predictedHit:fire(targetId)
+	end, drawnTargets)
 
 	net.onClient(Remotes.events.Loadout, onLoadout)
 
@@ -292,24 +393,42 @@ function TechniqueController:init(context)
 	net.onClient(Remotes.events.TechniqueRejected, function(payload: Remotes.TechniqueRejectedPayload)
 		TechniqueController.cooldowns[payload.slot] = nil
 		TechniqueController.cooldownDurations[payload.slot] = nil
+		-- Só a recusa DESTA carga a encerra: a de uma carga já solta chega depois de a próxima começar.
 		local charging = TechniqueController.charging
-		if charging and charging.slot == payload.slot then
+		if
+			charging
+			and charging.slot == payload.slot
+			and PredictionRules.endsCurrentCharge(charging.chargeId, payload.chargeId)
+		then
 			TechniqueController.charging = nil
+			endLocalCharge()
+		end
+		if payload.castId then
+			OwnCastPredictor.cancel(payload.castId)
 		end
 		TechniqueController.rejected:fire(payload.slot, payload.reason)
 		TechniqueController.changed:fire()
 	end)
 
 	net.onClient(Remotes.events.TechniqueCast, function(payload: Remotes.TechniqueCastPayload)
+		if OwnCastPredictor.isOwnEcho(payload.castId, payload.casterId, myCombatantId()) then
+			return -- já desenhado na hora
+		end
 		callVFX(payload.techniqueId, "cast", payload)
 	end)
 
 	net.onClient(Remotes.events.ProjectileFired, function(payload: Remotes.ProjectileFiredPayload)
+		if OwnCastPredictor.adoptProjectile(payload, myCombatantId()) then
+			return -- o previsto já está voando; o fim do servidor encerra ele
+		end
 		projectileTechnique[payload.id] = payload.techniqueId
 		callVFX(payload.techniqueId, "projectileFired", payload)
 	end)
 
 	net.onClient(Remotes.events.ProjectileEnded, function(payload: Remotes.ProjectileEndedPayload)
+		if OwnCastPredictor.projectileEnded(payload) then
+			return
+		end
 		local techniqueId = projectileTechnique[payload.id]
 		projectileTechnique[payload.id] = nil
 		if techniqueId then
@@ -319,14 +438,24 @@ function TechniqueController:init(context)
 
 	net.onClient(Remotes.events.ChargeStarted, function(payload: Remotes.ChargeStartedPayload)
 		chargeTechnique[payload.casterId] = payload.techniqueId
+		if payload.casterId == myCombatantId() and os.clock() < localChargeUntil then
+			return -- o orbe já começou na hora (startLocalCharge)
+		end
 		callVFX(payload.techniqueId, "chargeStarted", payload)
 	end)
 
 	net.onClient(Remotes.events.ChargeEnded, function(payload: Remotes.ChargeEndedPayload)
-		-- O servidor encerrou minha carga (rolei, morri): para de prever.
-		if payload.casterId == myCombatantId() and TechniqueController.charging then
-			TechniqueController.charging = nil
-			TechniqueController.changed:fire()
+		if payload.casterId == myCombatantId() then
+			-- Minha carga: o orbe já acabou na hora em que soltei. Só o fim da carga ATUAL vale (o
+			-- servidor a encerrou: rolei, morri); o eco do fim de uma carga já solta chega ~uma ida e
+			-- volta depois e não pode encerrar a seguinte.
+			local charging = TechniqueController.charging
+			if charging and PredictionRules.endsCurrentCharge(charging.chargeId, payload.chargeId) then
+				TechniqueController.charging = nil
+				TechniqueController.changed:fire()
+				endLocalCharge()
+			end
+			return
 		end
 		local techniqueId = chargeTechnique[payload.casterId]
 		chargeTechnique[payload.casterId] = nil
@@ -336,6 +465,9 @@ function TechniqueController:init(context)
 	end)
 
 	net.onClient(Remotes.events.BeamFired, function(payload: Remotes.BeamFiredPayload)
+		if OwnCastPredictor.isOwnEcho(payload.castId, payload.casterId, myCombatantId()) then
+			return -- já desenhado na hora
+		end
 		callVFX(payload.techniqueId, "beamFired", payload)
 	end)
 

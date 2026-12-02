@@ -5,6 +5,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Validate = require(ServerScriptService.Server.Core.Validate)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
+local PredictionConfig = require(ReplicatedStorage.Shared.Domains.Techniques.Data.PredictionConfig)
 
 return function(t: any)
 	local expect = t.expect
@@ -103,23 +104,26 @@ return function(t: any)
 		expect.falsy(Validate.check(schema, { slot = 1, direction = dir, aimOffset = Vector3.new(1e6, 0, 0) }))
 	end)
 
+	-- renderTime (rewind): opcional e finito, nunca negativo nem absurdo. O servidor ainda o limita
+	-- por RewindRules; aqui só se barra lixo de rede.
+	t.test("renderTime is optional and rejects junk on UseTechnique and TechniqueRelease", function()
+		for _, name in { "UseTechnique", "TechniqueRelease" } do
+			local schema = Remotes.defs[name].schema :: any
+			local base = { slot = 1, direction = Vector3.new(0, 0, -1) }
+			expect.truthy(Validate.check(schema, base))
+			expect.truthy(Validate.check(schema, { slot = 1, direction = base.direction, renderTime = 1.7e9 }))
+			for _, bad in { -1, 1e11, 0 / 0, math.huge, "1" } :: { any } do
+				expect.falsy(Validate.check(schema, { slot = 1, direction = base.direction, renderTime = bad :: any }))
+			end
+		end
+	end)
+
 	-- EquipSupport: id de suporte com tamanho limitado.
 	t.test("EquipSupport rejects oversized support ids", function()
 		local schema = Remotes.defs.EquipSupport.schema :: any
 		expect.truthy(Validate.check(schema, { techniqueSlot = 1, supportSlot = 2, supportId = "Spiral" }))
 		expect.falsy(Validate.check(schema, { techniqueSlot = 1, supportSlot = 2, supportId = string.rep("x", 33) }))
 		expect.falsy(Validate.check(schema, { techniqueSlot = 1, supportSlot = 5, supportId = "Spiral" }))
-	end)
-
-	-- LatencyEcho: só ids inteiros positivos; texto, fração ou zero são rejeitados.
-	t.test("LatencyEcho accepts only positive integer ids", function()
-		local schema = Remotes.defs.LatencyEcho.schema :: any
-		expect.truthy(Validate.check(schema, { id = 1 }))
-		expect.truthy(Validate.check(schema, { id = 123456 }))
-		expect.falsy(Validate.check(schema, { id = 0 }))
-		expect.falsy(Validate.check(schema, { id = 1.5 }))
-		expect.falsy(Validate.check(schema, { id = "1" }))
-		expect.falsy(Validate.check(schema, {}))
 	end)
 
 	-- Unlock/Refund: kind e id string com tamanho limitado; nada de campo a mais ou faltando.
@@ -141,5 +145,85 @@ return function(t: any)
 		expect.truthy(Validate.check(schema, {}))
 		expect.falsy(Validate.check(schema, { all = true }))
 		expect.falsy(Validate.check(schema, nil))
+	end)
+
+	-- Dodge: `t` (instante dos monstros desenhados) é opcional e finito.
+	t.test("Dodge accepts an optional finite t", function()
+		local schema = Remotes.defs.Dodge.schema :: any
+		local direction = Vector3.new(0, 0, -1)
+		expect.truthy(Validate.check(schema, { direction = direction }))
+		expect.truthy(Validate.check(schema, { direction = direction, t = 1.7e9 }))
+		for _, bad in { -1, 1e11, 0 / 0, math.huge, "1" } :: { any } do
+			expect.falsy(Validate.check(schema, { direction = direction, t = bad :: any }))
+		end
+	end)
+
+	-- PlayerPose: tempo e posição obrigatórios, finitos e limitados; campo a mais é rejeitado.
+	t.test("PlayerPose validates time and position", function()
+		local schema = Remotes.defs.PlayerPose.schema :: any
+		local position = Vector3.new(10, 3, -20)
+		expect.truthy(Validate.check(schema, { t = 1.7e9, position = position }))
+		expect.falsy(Validate.check(schema, { position = position }))
+		expect.falsy(Validate.check(schema, { t = 1.7e9 }))
+		for _, bad in { -1, 1e11, 0 / 0, math.huge, "1" } :: { any } do
+			expect.falsy(Validate.check(schema, { t = bad :: any, position = position }))
+		end
+		expect.falsy(Validate.check(schema, { t = 1, position = Vector3.new(0 / 0, 0, 0) }))
+		expect.falsy(Validate.check(schema, { t = 1, position = Vector3.new(1e6, 0, 0) }))
+		expect.falsy(Validate.check(schema, { t = 1, position = position, extra = true }))
+	end)
+
+	-- A pose é não-confiável (perder uma só não importa) e limitada em taxa.
+	-- Lançamento: castId (inteiro até o limite do PredictionConfig) e origin (posição finita e
+	-- limitada) são opcionais nos dois pedidos de uso.
+	t.test("UseTechnique and TechniqueRelease validate castId and origin", function()
+		for _, name in { "UseTechnique", "TechniqueRelease" } do
+			local schema = (Remotes.defs :: any)[name].schema
+			local base = { slot = 1, direction = Vector3.new(0, 0, -1) }
+			local function with(field: string, value: any): any
+				local payload = table.clone(base) :: any
+				payload[field] = value
+				return payload
+			end
+			expect.truthy(Validate.check(schema, base))
+			expect.truthy(Validate.check(schema, with("castId", 1)))
+			expect.truthy(Validate.check(schema, with("castId", PredictionConfig.maxCastId)))
+			expect.truthy(Validate.check(schema, with("origin", Vector3.new(10, 3, -20))))
+			for _, bad in { 0, -1, 1.5, PredictionConfig.maxCastId + 1, 0 / 0, "1" } :: { any } do
+				expect.falsy(Validate.check(schema, with("castId", bad)))
+			end
+			expect.falsy(Validate.check(schema, with("origin", Vector3.new(0 / 0, 0, 0))))
+			expect.falsy(Validate.check(schema, with("origin", Vector3.new(1e6, 0, 0))))
+			expect.falsy(Validate.check(schema, with("origin", 5)))
+		end
+	end)
+
+	-- Carga: chargeId (inteiro até o limite do PredictionConfig) é opcional no começo e no soltar.
+	t.test("TechniqueChargeStart and TechniqueRelease validate chargeId", function()
+		local cases: { { name: string, base: any } } = {
+			{ name = "TechniqueChargeStart", base = { slot = 1 } },
+			{ name = "TechniqueRelease", base = { slot = 1, direction = Vector3.new(0, 0, -1) } },
+		}
+		for _, case in cases do
+			local schema = (Remotes.defs :: any)[case.name].schema
+			local function with(value: any): any
+				local payload = table.clone(case.base)
+				payload.chargeId = value
+				return payload
+			end
+			expect.truthy(Validate.check(schema, case.base))
+			expect.truthy(Validate.check(schema, with(1)))
+			expect.truthy(Validate.check(schema, with(PredictionConfig.maxCastId)))
+			for _, bad in { 0, -1, 2.5, PredictionConfig.maxCastId + 1, 0 / 0, "1" } :: { any } do
+				expect.falsy(Validate.check(schema, with(bad)))
+			end
+		end
+	end)
+
+	t.test("PlayerPose is unreliable, to the server and rate limited", function()
+		local def = Remotes.defs.PlayerPose
+		expect.equal(def.direction, "ToServer")
+		expect.falsy(def.reliable)
+		expect.truthy(def.rateLimit ~= nil)
 	end)
 end

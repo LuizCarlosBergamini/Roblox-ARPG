@@ -9,7 +9,12 @@
 -- ModifierStack montado no spawn (MonsterScaling: nível + raridade + mods).
 -- Golpes: Circle/Line acertam aqui (MonsterAttacks); Projectile/Nova viram projéteis do
 -- ProjectileSim com o monstro como lançador. Tudo passa por CombatService.dealHit (esquiva
--- perfeita incluída).
+-- perfeita incluída). O golpe acontece num instante T do servidor (fim do aviso, `strikeAt`): o
+-- aviso e os projéteis levam T para o cliente desenhá-los no relógio dos monstros, e o
+-- CombatService julga o jogador pela posição que ele tinha em T (CLAUDE.md §15).
+-- A IA enxerga cada jogador pela pose mais nova que ele mandou (MovementService.aimPosition), não
+-- pela réplica do personagem no servidor, que está ~ida e volta + interpolação atrás: perseguir,
+-- mirar e separar usam onde o jogador está agora, não onde estava.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -19,6 +24,8 @@ local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
 local HitShapes = require(ReplicatedStorage.Shared.Domains.Combat.HitShapes)
+local PositionHistory = require(ReplicatedStorage.Shared.Domains.Combat.PositionHistory)
+local RewindConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.RewindConfig)
 local MonsterConfig = require(ReplicatedStorage.Shared.Domains.World.Data.MonsterConfig)
 local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 local MonsterAI = require(ReplicatedStorage.Shared.Domains.World.MonsterAI)
@@ -71,6 +78,9 @@ local MonsterService = {
 local net: NetModule.Net
 local getModule: (name: string) -> any
 local combat: typeof(CombatServiceModule)
+-- Tipo só para o checador (typeof em tipo não executa o require).
+type MovementService = typeof(require(script.Parent.Parent.Movement.MovementService))
+local movement: MovementService
 local records: { [number]: Record } = {}
 -- Ordem fixa para as fatias da IA (remoção por troca com o último).
 local order: { Record } = {}
@@ -81,31 +91,37 @@ local hash = SpatialHash.new(MonsterConfig.SPATIAL_CELL) :: SpatialHash.SpatialH
 -- Jogadores vivos neste frame (posição e combatente), para sono, alvo e separação.
 local playerBodies: { MonsterSteering.Body } = {}
 local playerPositions: { Vector3 } = {}
+-- Onde a IA enxerga cada jogador neste frame (MovementService.aimPosition).
+local perceived: { [CombatServiceModule.Combatant]: Vector3 } = {}
 local neighborBuffer: { number } = {}
 local bodyBuffer: { MonsterSteering.Body } = {}
 -- RNG só no servidor (CLAUDE.md §9.2): raridade e mods dos monstros novos.
 local rng = Random.new()
 
-local function nearestPlayer(position: Vector3, range: number): CombatServiceModule.Combatant?
-	local best, bestDistance = nil, range
+-- Jogador mais perto (como a IA o enxerga) e onde ele está.
+local function nearestPlayer(position: Vector3, range: number): (CombatServiceModule.Combatant?, Vector3?)
+	local best, bestPosition, bestDistance = nil, nil, range
 	for _, target in combat.hostilesOf("Monsters") do
 		if target.player then
-			local distance = (HitShapes.flat(target.getPosition()) - HitShapes.flat(position)).Magnitude
+			local targetPosition = perceived[target] or target.getPosition()
+			local distance = (HitShapes.flat(targetPosition) - HitShapes.flat(position)).Magnitude
 			if distance <= bestDistance then
-				best, bestDistance = target, distance
+				best, bestPosition, bestDistance = target, targetPosition, distance
 			end
 		end
 	end
-	return best
+	return best, bestPosition
 end
 
 local function rootHeightOf(def: Monsters.MonsterDef): number
 	return def.rootHeight or MonsterConfig.ROOT_HEIGHT
 end
 
--- Golpe travado no aviso. Circle/Line: dano agora na área (Line para na parede) e, com
--- `lunge`, o monstro avança pela faixa. Projectile/Nova: projéteis com o monstro como lançador.
-local function strike(record: Record, action: MonsterAI.Action, now: number)
+-- Golpe travado no aviso, no instante `strikeAt` do servidor. Circle/Line: dano na área (Line para
+-- na parede) julgado contra a posição do jogador em `strikeAt` e, com `lunge`, o monstro avança
+-- pela faixa. Projectile/Nova: projéteis com o monstro como lançador, que também voam no relógio
+-- de `strikeAt`.
+local function strike(record: Record, action: MonsterAI.Action, now: number, strikeAt: number)
 	local index, origin, direction, point = action.attackIndex, action.origin, action.direction, action.position
 	if not index or not origin or not direction or not point then
 		return
@@ -121,6 +137,7 @@ local function strike(record: Record, action: MonsterAI.Action, now: number)
 			range = attack.length or attack.range,
 			radius = attack.radius,
 			pierce = 0,
+			launchedAt = strikeAt,
 		}
 		local directions: { Vector3 } = if attack.shape == "Nova"
 			then MonsterAttacks.novaDirections(direction, attack.count or 1)
@@ -139,11 +156,13 @@ local function strike(record: Record, action: MonsterAI.Action, now: number)
 			reachEnd = origin + offset.Unit * wall
 		end
 	end
-	-- Jogador: o CombatService confirma com a posição mais nova (a favor dele).
+	-- Filtro grosso pela posição do servidor (atrasada), com folga; quem decide é a posição que o
+	-- jogador tinha em `strikeAt` (CombatService.judgeHit).
 	for _, target in combat.hostilesOf("Monsters") do
 		local radius = target.hitRadius
-		if MonsterAttacks.hits(attack, point, origin, reachEnd, target.getPosition(), radius) then
-			combat.confirmHit(record.combatant, target, hit, function(position: Vector3): boolean
+		local margin = if target.player then RewindConfig.CANDIDATE_MARGIN else 0
+		if MonsterAttacks.hits(attack, point, origin, reachEnd, target.getPosition(), radius, margin) then
+			combat.judgeHit(record.combatant, target, hit, strikeAt, function(position: Vector3): boolean
 				return MonsterAttacks.hits(attack, point, origin, reachEnd, position, radius)
 			end)
 		end
@@ -249,12 +268,13 @@ local function think(record: Record, now: number, serverNow: number)
 	record.sampledAt = serverNow
 	if not MonsterScheduler.anyWithin(record.position, playerPositions, MonsterConfig.ACTIVATION_RADIUS) then
 		record.anim = "Idle"
+		-- Parado também é uma posição "fresca" (a mesma que vai nos snapshots).
+		PositionHistory.push(record.history, serverNow, record.position)
 		return -- dormindo
 	end
 
 	local def = record.def
-	local target = nearestPlayer(record.position, def.aggroRange)
-	local targetPosition = target and target.getPosition()
+	local target, targetPosition = nearestPlayer(record.position, def.aggroRange)
 	local hasLineOfSight = nil
 	if targetPosition then
 		hasLineOfSight = CombatQuery.bodyWallHit(record.position, targetPosition - record.position) == nil
@@ -288,8 +308,10 @@ local function think(record: Record, now: number, serverNow: number)
 		if index and origin and direction then
 			local attack = def.attacks[index]
 			record.yaw = MonsterSteering.yawOf(direction, record.yaw)
-			local telegraph =
-				MonsterAttacks.telegraph(attack, action.position, origin, direction, action.duration or attack.windup)
+			local duration = action.duration or attack.windup
+			local telegraph = MonsterAttacks.telegraph(attack, action.position, origin, direction, duration)
+			-- O golpe acontece no fim do aviso; o cliente desenha os dois no relógio dos monstros.
+			record.strikeAt = serverNow + duration
 			net.fireNear(origin, Remotes.events.MonsterTelegraph, {
 				monsterId = record.id,
 				shape = telegraph.shape,
@@ -299,12 +321,18 @@ local function think(record: Record, now: number, serverNow: number)
 				length = telegraph.length,
 				count = telegraph.count,
 				duration = telegraph.duration,
+				windupStart = serverNow,
+				strikeAt = serverNow + duration,
 			})
 		end
 	elseif action.kind == "Strike" then
-		strike(record, action, now)
+		-- Sem aviso registrado (não deveria acontecer), o golpe vale agora.
+		strike(record, action, now, record.strikeAt or serverNow)
+		record.strikeAt = nil
 	end
 	move(record, goal, stop, dt, now)
+	-- Depois do passo: `record.position` vale em `serverNow`, o mesmo instante dos snapshots.
+	PositionHistory.push(record.history, serverNow, record.position)
 end
 
 local function removeRecord(record: Record)
@@ -343,10 +371,12 @@ end
 local function collectPlayers()
 	table.clear(playerBodies)
 	table.clear(playerPositions)
+	table.clear(perceived)
 	for _, player in Players:GetPlayers() do
 		local combatant = combat.getByPlayer(player)
 		if combatant and combatant.alive then
-			local position = combatant.getPosition()
+			local position = movement.aimPosition(player, combatant.getPosition())
+			perceived[combatant] = position
 			table.insert(playerPositions, position)
 			table.insert(playerBodies, { position = position, radius = MonsterConfig.PLAYER_BODY_RADIUS })
 		end
@@ -392,6 +422,9 @@ function MonsterService.spawn(monsterId: string, cframe: CFrame, options: SpawnO
 	local now = os.clock()
 	local position = snapToGround(cframe.Position, rootHeightOf(def))
 	local look = cframe.LookVector
+	local spawnedAt = workspace:GetServerTimeNow()
+	local history = PositionHistory.new(RewindConfig.HISTORY_CAPACITY)
+	PositionHistory.push(history, spawnedAt, position)
 	local record: Record
 	local combatant = combat.registerVirtual({
 		team = "Monsters",
@@ -399,6 +432,7 @@ function MonsterService.spawn(monsterId: string, cframe: CFrame, options: SpawnO
 		mitigation = stats.mitigation,
 		stack = stack,
 		hitRadius = def.bodyRadius,
+		history = history,
 	}, function()
 		return record.position
 	end, function()
@@ -417,9 +451,11 @@ function MonsterService.spawn(monsterId: string, cframe: CFrame, options: SpawnO
 		home = position,
 		ai = MonsterAI.newState(now),
 		lastThink = now,
-		sampledAt = workspace:GetServerTimeNow(),
+		sampledAt = spawnedAt,
+		history = history,
 		lastGroundCheck = now,
 		anim = "Idle",
+		strikeAt = nil,
 		dash = nil,
 	}
 	records[record.id] = record
@@ -457,6 +493,7 @@ end
 
 function MonsterService:start()
 	combat = getModule("CombatService")
+	movement = getModule("MovementService")
 	combat.died:connect(function(combatant)
 		if combatant.team == "Monsters" then
 			onDied(combatant)

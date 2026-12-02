@@ -22,7 +22,7 @@ return function(t: any)
 
 	local function rolledAt(time: number): DodgeRules.DodgeState
 		local state = DodgeRules.newState()
-		DodgeRules.start(state, time)
+		DodgeRules.start(state, time, CFG)
 		return state
 	end
 
@@ -38,6 +38,35 @@ return function(t: any)
 			expect.falsy(DodgeRules.canStart(state, 10.74, CFG))
 			expect.truthy(DodgeRules.canStart(state, 10.75, CFG))
 		end)
+
+		-- Servidor: o pedido do próximo rolamento pode chegar até `grace` antes do fim da recarga
+		-- (jitter da rede). Borda incluída; antes disso, recusado.
+		t.test("the server grace accepts a roll that arrives a little early", function()
+			local state = rolledAt(10)
+			expect.truthy(DodgeRules.canStart(state, 10.625, CFG, 0.125))
+			expect.falsy(DodgeRules.canStart(state, 10.62, CFG, 0.125))
+			-- Folga negativa não vira castigo: conta como zero.
+			expect.falsy(DodgeRules.canStart(state, 10.74, CFG, -1))
+			expect.truthy(DodgeRules.canStart(state, 10.75, CFG, -1))
+		end)
+
+		-- A folga absorve jitter mas não deixa rolar mais vezes: aceito cedo, a recarga seguinte
+		-- conta do fim da anterior (10.75), não da chegada (10.625).
+		t.test("a roll accepted early does not shorten the next cooldown", function()
+			local state = rolledAt(10)
+			DodgeRules.start(state, 10.625, CFG)
+			expect.equal(state.lastStart, 10.625)
+			expect.equal(state.readyAt, 11.5)
+			expect.falsy(DodgeRules.canStart(state, 11.25, CFG, 0.125))
+			expect.truthy(DodgeRules.canStart(state, 11.375, CFG, 0.125))
+		end)
+
+		-- Rolamento depois da recarga: a próxima conta do início dele (sem crédito acumulado).
+		t.test("a late roll counts its cooldown from its own start", function()
+			local state = rolledAt(10)
+			DodgeRules.start(state, 12, CFG)
+			expect.equal(state.readyAt, 12.75)
+		end)
 	end)
 
 	t.describe("isRolling", function()
@@ -48,6 +77,16 @@ return function(t: any)
 			expect.truthy(DodgeRules.isRolling(state, 10, CFG))
 			expect.truthy(DodgeRules.isRolling(state, 10.39, CFG))
 			expect.falsy(DodgeRules.isRolling(state, 10.4, CFG))
+		end)
+
+		-- Servidor: com folga, o fim do rolamento chega `grace` antes (uma técnica pedida logo depois
+		-- do rolamento pode chegar um pouco cedo). Começo não muda.
+		t.test("the server grace ends the roll a little earlier", function()
+			local state = rolledAt(10)
+			expect.truthy(DodgeRules.isRolling(state, 10, CFG, 0.125))
+			expect.truthy(DodgeRules.isRolling(state, 10.25, CFG, 0.125))
+			expect.falsy(DodgeRules.isRolling(state, 10.28, CFG, 0.125))
+			expect.falsy(DodgeRules.isRolling(state, 9.99, CFG, 0.125))
 		end)
 
 		-- Sem rolamento, nunca está rolando.
@@ -83,47 +122,12 @@ return function(t: any)
 		t.test("the grace never makes hits miss", function()
 			local state = rolledAt(8)
 			expect.truthy(DodgeRules.passesThroughMonsters(state, 8.6, GHOST_CFG))
-			expect.equal(DodgeRules.resolveHit(state, 8.6, GHOST_CFG, GHOST_CFG.latencyGrace), "Hit")
+			expect.equal(DodgeRules.resolveHitAt(8, 8.6, GHOST_CFG), "Hit")
 		end)
 
 		-- Sem rolamento, nunca atravessa.
 		t.test("is false when never rolled", function()
 			expect.falsy(DodgeRules.passesThroughMonsters(DodgeRules.newState(), 0, GHOST_CFG))
-		end)
-	end)
-
-	t.describe("resolveHit", function()
-		-- Golpe dentro da janela (bordas incluídas) é esquiva perfeita.
-		t.test("PerfectDodge inside the window, edges included", function()
-			local state = rolledAt(10)
-			expect.equal(DodgeRules.resolveHit(state, 10, CFG), "PerfectDodge")
-			expect.equal(DodgeRules.resolveHit(state, 10.1, CFG), "PerfectDodge")
-			expect.equal(DodgeRules.resolveHit(state, 10.2, CFG), "PerfectDodge")
-		end)
-
-		-- Depois da janela, mesmo ainda rolando, o golpe acerta.
-		t.test("Hit after the window even while still rolling", function()
-			local state = rolledAt(10)
-			expect.truthy(DodgeRules.isRolling(state, 10.25, CFG))
-			expect.equal(DodgeRules.resolveHit(state, 10.25, CFG), "Hit")
-		end)
-
-		-- Golpe antes do rolamento começar acerta.
-		t.test("Hit before the roll starts", function()
-			expect.equal(DodgeRules.resolveHit(rolledAt(10), 9.95, CFG), "Hit")
-		end)
-
-		-- A folga de latência estende a janela no servidor.
-		t.test("grace extends the window", function()
-			local state = rolledAt(10)
-			expect.equal(DodgeRules.resolveHit(state, 10.28, CFG), "Hit")
-			expect.equal(DodgeRules.resolveHit(state, 10.28, CFG, CFG.latencyGrace), "PerfectDodge")
-			expect.equal(DodgeRules.resolveHit(state, 10.31, CFG, CFG.latencyGrace), "Hit")
-		end)
-
-		-- Quem nunca rolou leva o golpe.
-		t.test("Hit when never rolled", function()
-			expect.equal(DodgeRules.resolveHit(DodgeRules.newState(), 0, CFG, CFG.latencyGrace), "Hit")
 		end)
 	end)
 
@@ -155,6 +159,81 @@ return function(t: any)
 			local direction = DodgeRules.resolveDirection(Vector3.zero, Vector3.new(0, 1, 0))
 			expect.near(direction.Magnitude, 1)
 			expect.near(direction.Y, 0)
+		end)
+	end)
+
+	-- Esquiva perfeita pelo relógio do jogador: o rolamento (no relógio dos monstros) e o golpe.
+	t.describe("resolveHitAt", function()
+		-- Dentro de [início, início + perfectWindow], bordas incluídas.
+		t.test("a strike inside the window is a perfect dodge, edges included", function()
+			expect.equal(DodgeRules.resolveHitAt(10, 10, CFG), "PerfectDodge")
+			expect.equal(DodgeRules.resolveHitAt(10, 10.1, CFG), "PerfectDodge")
+			expect.equal(DodgeRules.resolveHitAt(10, 10.2, CFG), "PerfectDodge")
+		end)
+
+		-- Golpe antes de rolar (ainda não rolou) ou depois da janela: acerta.
+		t.test("a strike before the roll or after the window hits", function()
+			expect.equal(DodgeRules.resolveHitAt(10, 9.99, CFG), "Hit")
+			expect.equal(DodgeRules.resolveHitAt(10, 10.21, CFG), "Hit")
+		end)
+
+		-- Sem rolamento nenhum, acerta.
+		t.test("without a roll it hits", function()
+			expect.equal(DodgeRules.resolveHitAt(nil, 10, CFG), "Hit")
+		end)
+
+		-- Não depende de latencyGrace nem de quando o pacote chegou: só dos dois instantes.
+		t.test("ignores the latency grace", function()
+			local strict = table.clone(CFG)
+			strict.latencyGrace = 0
+			expect.equal(DodgeRules.resolveHitAt(10, 10.2, strict), DodgeRules.resolveHitAt(10, 10.2, CFG))
+			expect.equal(DodgeRules.resolveHitAt(10, 10.21, strict), "Hit")
+		end)
+	end)
+
+	t.describe("resolveStrike and recordStart", function()
+		-- Vários rolamentos recentes: qualquer um que cubra o golpe evita.
+		t.test("any recent roll covering the strike evades it", function()
+			expect.equal(DodgeRules.resolveStrike({ 5, 10 }, 5.1, CFG), "PerfectDodge")
+			expect.equal(DodgeRules.resolveStrike({ 5, 10 }, 10.15, CFG), "PerfectDodge")
+			expect.equal(DodgeRules.resolveStrike({ 5, 10 }, 7, CFG), "Hit")
+			expect.equal(DodgeRules.resolveStrike({}, 7, CFG), "Hit")
+		end)
+
+		-- O servidor esquece rolamentos velhos demais, mas guarda o resto (e o novo).
+		t.test("recordStart keeps recent starts and forgets the old ones", function()
+			local starts = { 1, 8, 9 }
+			DodgeRules.recordStart(starts, 10, 8)
+			expect.equal(#starts, 3)
+			expect.equal(starts[1], 8)
+			expect.equal(starts[3], 10)
+		end)
+
+		-- Borda: exatamente em keepFrom ainda vale.
+		t.test("a start exactly at the keep limit is kept", function()
+			local starts: { number } = {}
+			DodgeRules.recordStart(starts, 5, 5)
+			expect.equal(#starts, 1)
+		end)
+
+		-- Dois rolamentos seguidos: o segundo não apaga o primeiro (golpe antigo ainda sendo julgado).
+		t.test("a second roll does not erase the first one", function()
+			local starts: { number } = {}
+			DodgeRules.recordStart(starts, 10, 7)
+			DodgeRules.recordStart(starts, 10.8, 7.8)
+			expect.equal(DodgeRules.resolveStrike(starts, 10.1, CFG), "PerfectDodge")
+			expect.equal(DodgeRules.resolveStrike(starts, 10.9, CFG), "PerfectDodge")
+		end)
+
+		-- Diagnóstico: o rolamento mais perto do golpe, antes (+) ou depois (−) dele.
+		t.test("closestElapsed picks the roll nearest to the strike", function()
+			expect.equal(DodgeRules.closestElapsed({}, 7), nil)
+			expect.near(DodgeRules.closestElapsed({ 5, 9.8 }, 10) :: number, 0.2, 1e-9)
+			expect.near(DodgeRules.closestElapsed({ 5, 10.1 }, 10) :: number, -0.1, 1e-9)
+		end)
+
+		t.test("the keep window is positive", function()
+			expect.truthy(DodgeRules.MEMORY > 0)
 		end)
 	end)
 end
