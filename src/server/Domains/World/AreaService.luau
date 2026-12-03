@@ -10,6 +10,8 @@
 --   • checkpoints (Checkpoints/<Part>): passar perto ativa para o jogador; a área reiniciar zera;
 --   • pontos de renascimento para o RespawnService: último checkpoint (ou a entrada) e, para quem
 --     caiu na luta do chefe, ArenaEntrance (do lado de fora do portão).
+-- Cada place (hub, atos) diz no Attribute `HasMonsters` do Workspace se tem monstros; sem eles
+-- (ex.: hub) nenhuma área é montada.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -43,6 +45,11 @@ local AreaService = {
 	PACK_SPEC = table.freeze({
 		PackId = { default = "" },
 		Radius = { default = 6, min = 0, max = 40 },
+	} :: Attributes.Spec),
+	-- Attributes do Workspace de cada place: este place tem monstros (áreas de combate)?
+	-- Faltando, vale true (com aviso) para um place de combate antigo não ficar vazio.
+	PLACE_SPEC = table.freeze({
+		HasMonsters = { default = true },
 	} :: Attributes.Spec),
 }
 
@@ -426,15 +433,17 @@ function AreaService:start()
 		end
 	end)
 
-	local ids = {}
-	for id in Areas.defs do
-		table.insert(ids, id)
-	end
-	table.sort(ids)
-	for _, id in ids do
-		local area = setupArea(Areas.defs[id])
-		if area then
-			table.insert(areas, area)
+	if Attributes.read(workspace, AreaService.PLACE_SPEC).HasMonsters then
+		local ids = {}
+		for id in Areas.defs do
+			table.insert(ids, id)
+		end
+		table.sort(ids)
+		for _, id in ids do
+			local area = setupArea(Areas.defs[id])
+			if area then
+				table.insert(areas, area)
+			end
 		end
 	end
 
