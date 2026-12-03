@@ -387,7 +387,27 @@ return function(t: any)
 		return part :: BasePart
 	end
 
+	-- Cada place (hub, atos) declara no Workspace se tem monstros; sem monstros, sem greybox.
+	local function placeHasMonsters(): boolean
+		return Attributes.sanitize(workspace:GetAttributes(), AreaService.PLACE_SPEC).HasMonsters
+	end
+
+	t.test("the Workspace declares whether this place has monsters", function()
+		expectNoProblems(workspace, AreaService.PLACE_SPEC)
+	end)
+
+	t.test("a place without the HasMonsters attribute keeps its monsters", function()
+		expect.truthy(Attributes.sanitize({}, AreaService.PLACE_SPEC).HasMonsters)
+		expect.falsy(Attributes.sanitize({ HasMonsters = false }, AreaService.PLACE_SPEC).HasMonsters)
+		expect.truthy(Attributes.sanitize({ HasMonsters = true }, AreaService.PLACE_SPEC).HasMonsters)
+		-- Tipo errado vale o padrão (com aviso), não desliga os monstros.
+		expect.truthy(Attributes.sanitize({ HasMonsters = 0 }, AreaService.PLACE_SPEC).HasMonsters)
+	end)
+
 	t.test("the default area has entrance, arena, gate and boss spawn", function()
+		if not placeHasMonsters() then
+			return
+		end
 		local def = Areas.defs[Areas.DEFAULT_AREA]
 		local folder = workspace:FindFirstChild(def.id)
 		if not folder then
@@ -420,6 +440,9 @@ return function(t: any)
 
 	-- Um marcador por pacote dos dados, sem colisão nem raycast (o chão é achado por raycast).
 	t.test("every pack of the default area has exactly one valid marker", function()
+		if not placeHasMonsters() then
+			return
+		end
 		local def = Areas.defs[Areas.DEFAULT_AREA]
 		local folder = workspace:FindFirstChild(def.id) :: Instance
 		local packs = expectChild(folder, AreaService.PARTS.Packs, "Folder")
@@ -457,6 +480,9 @@ return function(t: any)
 	end)
 	-- Renascer na entrada da arena: marcador fora da arena; checkpoints com cores válidas.
 	t.test("the default area has an arena entrance outside the arena and checkpoints", function()
+		if not placeHasMonsters() then
+			return
+		end
 		local def = Areas.defs[Areas.DEFAULT_AREA]
 		local folder = workspace:FindFirstChild(def.id) :: Instance
 		local parts = AreaService.PARTS

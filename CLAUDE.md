@@ -368,3 +368,24 @@ StarterGui/<Tela>                                 # UI (ex.: StarterGui.MobileCo
 **Contrato testado:** `tests/studio/StudioAssets.spec.luau` verifica que todo asset que o código espera existe, tem os filhos certos e Attributes válidos. Ao criar um asset novo usado pelo código, adicione o caso nesse spec (§9, regra 11).
 
 **Versionamento:** esses assets vivem no **place** (salvo na nuvem do Roblox, com histórico de versões em Asset Manager/Version History), não no git. Depois de criar/alterar assets, salve o place (File → Save to Roblox ou `save_place` pelo MCP).
+
+## 17. Places (hub e atos)
+
+O jogo é **uma experiencia com vários places**: o hub e cada ato ficam num place próprio (experiencia `10779082322`). Todos rodam o **mesmo código do Rojo**; o que muda entre eles é o que vive no place (Workspace, mapa, assets do Studio, §16).
+
+**Nome do place = papel dele.** O hub se chama `Hub`, o ato 1 `Act1`, o ato 2 `Act2`, e assim por diante.
+- Quando o usuário disser **"edit hub"**, **"edit act1"** (ou "edita o act2"…), o alvo é o Studio cujo nome de place é esse: chame `list_roblox_studios` e use o `id` da instância cujo `name` começa com o nome pedido (sem diferenciar maiúsculas). Todas as chamadas do MCP daquela tarefa vão para esse `studio_id`.
+- Se o place pedido não estiver aberto no Studio, peça para o usuário abri-lo; nunca edite outro place no lugar dele. Se dois places casarem com o nome, pergunte.
+- Sem place nomeado na tarefa e com mais de um Studio aberto, pergunte qual.
+- O Rojo sincroniza só com o Studio conectado: código novo só chega aos outros places quando o usuário conectar o plugin do Rojo neles. Confira antes de testar (ex.: procure no `Source` do módulo alterado).
+
+**Cada place declara no Workspace** (Attributes, lidos por `AreaService.PLACE_SPEC`):
+- `HasMonsters` (boolean): o place tem monstros (áreas de combate de `Data/Areas` montadas a partir de `Workspace.<AreaId>`)? `false` no hub. Faltando, vale `true` com aviso; `StudioAssets.spec` exige que todo place declare. Com `false`, os testes do greybox da área padrão não se aplicam.
+
+**Assets compartilhados** (`ReplicatedStorage.Config`, `ReplicatedStorage.Assets`, telas do `StarterGui`, grupo de colisão `Spectre`) existem em cada place. Enquanto não forem Packages, uma mudança num place tem que ser copiada para os outros.
+
+**Places atuais** (ainda com os nomes antigos; renomear em Game Settings → Places):
+| Place | placeId | Conteúdo | `HasMonsters` |
+| --- | --- | --- | --- |
+| Act1 | 106869900862585 | place original, greybox `Workspace.Area1` | true |
+| Hub_Dojo | 87518660558431 | mapa do Blender `Map_Act1_ShatteredDojo` e personagem `StarterCharacter` (Swordsman, ×0,22) | false |
