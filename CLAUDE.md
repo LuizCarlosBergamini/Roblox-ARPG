@@ -181,7 +181,7 @@ src/
       Techniques/    TechniqueController.luau, AimMath.luau (contas puras de mira), OwnCastPredictor.luau (meu lançamento desenhado na hora), VFX/<TechniqueId>.luau
       Combat/        CombatFeedbackController.luau (números de dano, hit flash)
       World/         MonsterRenderer.luau (pool de modelos, interpolação, barra de vida, colisor local)
-      Items/         InventoryController.luau (espelho do inventário e da ficha), InventoryPanelController.luau (StarterGui.InventoryPanel: grade, equipamento, tooltip + comparação, arrastar e soltar), DropTarget.luau (alvo do arrastar + pedido validado), TooltipLayout.luau
+      Items/         InventoryController.luau (espelho do inventário e da ficha), InventoryPanelController.luau (StarterGui.InventoryPanel: grade, equipamento, tooltip com imagem no hover + comparação com Shift, arrastar e soltar), DropTarget.luau (alvo do arrastar + pedido validado), TooltipFocus.luau (hover mostra, clique fixa), TooltipLayout.luau
       Loot/          LootController.luau (item no chão só do dono, rótulo clicável)
       Forge/         ForgeController.luau, UI/
       HUD/           HUDController.luau, UI/
