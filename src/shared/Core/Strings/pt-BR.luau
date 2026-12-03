@@ -228,6 +228,7 @@ local strings: { [string]: string } = {
 	["loot.error.NotReady"] = "Carregando seus dados...",
 	["loot.shard"] = "Shard: {affix}",
 	["loot.shardPicked"] = "+{amount} shard: {affix}",
+	["loot.shardPickedMany"] = "+{amount} shards: {affix}",
 }
 
 return table.freeze(strings)

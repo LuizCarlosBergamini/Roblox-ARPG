@@ -8,7 +8,9 @@
 --     servidor decide (dono, distância, espaço) e responde `LootRemoved` ou `PickupRejected`;
 --   • shards de affix clonam `Assets.Loot.GroundShard` e são coletados sozinhos ao passar perto
 --     (PICKUP_RADIUS, `PickupRules.autoCollectIds`, 1 pedido a cada AUTO_PICKUP_INTERVAL s);
---     vão para os materiais, nunca ocupam célula.
+--     vão para os materiais, nunca ocupam célula; cada coleta entra numa lista pequena à
+--     esquerda (`LootMessage.PickupFeed`, linhas clonadas do `Template`), não no aviso central;
+--     o mesmo affix vira uma linha só com a soma (PickupFeed).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -22,6 +24,7 @@ local ItemBases = require(ReplicatedStorage.Shared.Domains.Items.Data.ItemBases)
 local ItemText = require(ReplicatedStorage.Shared.Domains.Items.ItemText)
 local ItemTypes = require(ReplicatedStorage.Shared.Domains.Items.ItemTypes)
 local PickupRules = require(ReplicatedStorage.Shared.Domains.Loot.PickupRules)
+local PickupFeed = require(script.Parent.PickupFeed)
 
 local LootController = {
 	name = "LootController",
@@ -33,11 +36,15 @@ local LootController = {
 		ShardColor = { default = Color3.fromRGB(170, 110, 255) },
 		MessageDuration = { default = 2.5, min = 0.1 },
 		LabelRefresh = { default = 0.2, min = 0.02 }, -- s entre as checagens de distância
+		PickupFeedMax = { default = 5, min = 1, max = 20 }, -- linhas visíveis na lista de coletas
+		PickupFeedDuration = { default = 3, min = 0.1 }, -- s que cada linha fica na tela
 	} :: Attributes.Spec),
 	BILLBOARD_NAME = "Billboard",
 	LABEL_NAME = "Label",
 	MESSAGE_GUI = "LootMessage",
 	MESSAGE_LABEL = "Message",
+	PICKUP_FEED = "PickupFeed",
+	FEED_TEMPLATE = "Template",
 }
 
 type AutoWalk = typeof(require(script.Parent.Parent.Movement.AutoWalk))
@@ -58,6 +65,11 @@ local ground: { [number]: Ground } = {}
 local walkingTo: number? = nil
 local folder: Folder
 local messageLabel: TextLabel?
+local feed: GuiObject?
+local feedTemplate: TextLabel?
+local feedState = PickupFeed.new()
+-- Rótulo de cada linha da lista (chave = affix).
+local feedLabels: { [string]: TextLabel } = {}
 local messageToken = 0
 local refreshCarry = 0
 local autoPickupCarry = 0
@@ -84,6 +96,56 @@ local function showMessage(text: string)
 			label.Visible = false
 		end
 	end)
+end
+
+local function shardFeedText(affixId: string, amount: number): string
+	return Strings.format(if amount == 1 then "loot.shardPicked" else "loot.shardPickedMany", {
+		amount = tostring(amount),
+		affix = Strings.get(ItemText.affixNameKey(affixId)),
+	})
+end
+
+-- Desenha o estado da lista: um rótulo por linha (clonado do Template), na ordem do estado.
+local function renderFeed()
+	local parent, source = feed, feedTemplate
+	if not parent or not source then
+		return
+	end
+	local alive: { [string]: boolean } = {}
+	for _, line in feedState.lines do
+		alive[line.key] = true
+		local label = feedLabels[line.key]
+		if not label then
+			local clone = source:Clone()
+			clone.Name = "Line"
+			clone.TextColor3 = settings.ShardColor
+			clone.Visible = true
+			clone.Parent = parent
+			feedLabels[line.key] = clone
+			label = clone
+		end
+		local shown = label :: TextLabel
+		shown.Text = shardFeedText(line.key, line.amount)
+		shown.LayoutOrder = line.order
+	end
+	for key, label in feedLabels do
+		if not alive[key] then
+			label:Destroy()
+			feedLabels[key] = nil
+		end
+	end
+end
+
+local function pushShardFeed(shard: Remotes.GroundShard)
+	PickupFeed.push(
+		feedState,
+		shard.affixId,
+		shard.amount,
+		os.clock(),
+		settings.PickupFeedDuration,
+		settings.PickupFeedMax
+	)
+	renderFeed()
 end
 
 local function remove(dropId: number)
@@ -237,6 +299,9 @@ local function refreshLabels(dt: number)
 		return
 	end
 	refreshCarry = 0
+	if PickupFeed.expire(feedState, os.clock()) then
+		renderFeed()
+	end
 	local position = rootPosition()
 	for _, entry in ground do
 		entry.billboard.Enabled = position ~= nil
@@ -257,10 +322,7 @@ function LootController:init(context: Lifecycle.Context)
 			local entry = ground[dropId]
 			local shard = entry and entry.shard
 			if shard and shardRequestedAt[dropId] then
-				showMessage(Strings.format("loot.shardPicked", {
-					amount = tostring(shard.amount),
-					affix = Strings.get(ItemText.affixNameKey(shard.affixId)),
-				}))
+				pushShardFeed(shard)
 			end
 			remove(dropId)
 		end
@@ -301,6 +363,15 @@ function LootController:start()
 		label.Visible = false
 	else
 		warn("[LootController] StarterGui.LootMessage.Message não encontrado")
+	end
+	local feedFrame = gui and gui:FindFirstChild(LootController.PICKUP_FEED)
+	local line = feedFrame and feedFrame:FindFirstChild(LootController.FEED_TEMPLATE)
+	if feedFrame and feedFrame:IsA("GuiObject") and line and line:IsA("TextLabel") then
+		feed = feedFrame
+		feedTemplate = line
+		line.Visible = false
+	else
+		warn("[LootController] StarterGui.LootMessage.PickupFeed.Template não encontrado")
 	end
 
 	RunService.Heartbeat:Connect(refreshLabels)

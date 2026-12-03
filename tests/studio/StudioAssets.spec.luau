@@ -562,7 +562,9 @@ return function(t: any)
 		expect.falsy((template :: BasePart).CanCollide)
 		expect.falsy((template :: BasePart).CanQuery)
 		local billboard = expectChild(template, LootController.BILLBOARD_NAME, "BillboardGui")
-		expectChild(billboard, LootController.LABEL_NAME, "TextButton")
+		-- O fundo do rótulo acompanha o tamanho do nome (AutomaticSize X).
+		local itemLabel = expectChild(billboard, LootController.LABEL_NAME, "TextButton") :: TextButton
+		expect.equal(itemLabel.AutomaticSize, Enum.AutomaticSize.X)
 		local config = find(ReplicatedStorage, { "Config", "Loot" })
 		if not config then
 			error("falta ReplicatedStorage.Config.Loot")
@@ -574,6 +576,11 @@ return function(t: any)
 		end
 		expect.falsy((screen :: ScreenGui).ResetOnSpawn)
 		expectChild(screen, LootController.MESSAGE_LABEL, "TextLabel")
+		-- Lista de coletas à esquerda: linhas clonadas do Template, empilhadas por um UIListLayout.
+		local feed = expectChild(screen, LootController.PICKUP_FEED, "GuiObject")
+		expectChild(feed, "UIListLayout", "UIListLayout")
+		local line = expectChild(feed, LootController.FEED_TEMPLATE, "TextLabel") :: TextLabel
+		expect.equal(line.AutomaticSize, Enum.AutomaticSize.X)
 		for _, code in { "InventoryFull", "TooFar", "Unknown", "NotReady" } do
 			expect.truthy(ptBR["loot.error." .. code])
 		end
@@ -589,8 +596,9 @@ return function(t: any)
 		expect.falsy((template :: BasePart).CanCollide)
 		expect.falsy((template :: BasePart).CanQuery)
 		local billboard = expectChild(template, LootController.BILLBOARD_NAME, "BillboardGui")
-		expectChild(billboard, LootController.LABEL_NAME, "TextLabel")
-		expect.truthy(ptBR["loot.shard"] and ptBR["loot.shardPicked"])
+		local shardLabel = expectChild(billboard, LootController.LABEL_NAME, "TextLabel") :: TextLabel
+		expect.equal(shardLabel.AutomaticSize, Enum.AutomaticSize.X)
+		expect.truthy(ptBR["loot.shard"] and ptBR["loot.shardPicked"] and ptBR["loot.shardPickedMany"])
 	end)
 
 	-- Renascer é escolha do jogador (RespawnService): o Roblox não recria o personagem sozinho.
