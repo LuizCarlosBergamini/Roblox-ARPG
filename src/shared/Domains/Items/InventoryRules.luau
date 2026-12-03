@@ -26,6 +26,7 @@ export type ErrorCode =
 	| "WrongSlot"
 	| "LevelTooLow"
 	| "EmptySlot"
+	| "UidMismatch"
 
 local ERROR_CODES: { ErrorCode } = table.freeze({
 	"InventoryFull",
@@ -38,6 +39,7 @@ local ERROR_CODES: { ErrorCode } = table.freeze({
 	"WrongSlot",
 	"LevelTooLow",
 	"EmptySlot",
+	"UidMismatch",
 } :: { ErrorCode })
 
 local InventoryRules = {}
@@ -179,6 +181,23 @@ function InventoryRules.unequip(state: State, slot: ItemTypes.SlotId, cell: numb
 	end
 	state.equipment[slot] = nil
 	state.inventory[target] = item
+	return true, nil
+end
+
+-- Troca o item de uma célula do inventário pela versão nova dele (forja: mesmo uid, mesma
+-- célula). Item equipado não é trocado: a forja só mexe no que está no inventário.
+function InventoryRules.replace(state: State, uid: string, item: Item): (boolean, ErrorCode?)
+	if item.uid ~= uid then
+		return false, "UidMismatch"
+	end
+	local current, cell = InventoryRules.find(state, uid)
+	if not current then
+		return false, "UnknownItem"
+	end
+	if not cell then
+		return false, "NotInInventory"
+	end
+	state.inventory[cell] = item
 	return true, nil
 end
 

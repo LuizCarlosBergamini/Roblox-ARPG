@@ -190,6 +190,28 @@ return function(t: any)
 		end)
 	end)
 
+	t.describe("replace", function()
+		t.test("swaps the item in its own cell", function()
+			local state = InventoryRules.new(3)
+			state.inventory[2] = item("a", "ShortBlade")
+			local forged = item("a", "ShortBlade")
+			forged.forgePotential = 5
+			local ok = InventoryRules.replace(state, "a", forged)
+			expect.truthy(ok)
+			expect.equal(state.inventory[2], forged)
+		end)
+
+		t.test("refuses equipped items, unknown items and a different uid", function()
+			local state = InventoryRules.new(3)
+			state.inventory[1] = item("a", "ShortBlade")
+			state.equipment.Helmet = item("h", "Bandana")
+			expect.equal(select(2, InventoryRules.replace(state, "h", item("h", "Bandana"))), "NotInInventory")
+			expect.equal(select(2, InventoryRules.replace(state, "zz", item("zz", "Bandana"))), "UnknownItem")
+			expect.equal(select(2, InventoryRules.replace(state, "a", item("b", "ShortBlade"))), "UidMismatch")
+			expect.equal((state.inventory[1] :: ItemTypes.ItemInstance).uid, "a")
+		end)
+	end)
+
 	t.describe("remove, find and clone", function()
 		-- Remove do inventário ou do equipamento e devolve o item; desconhecido falha.
 		t.test("removes from the inventory or the equipment", function()

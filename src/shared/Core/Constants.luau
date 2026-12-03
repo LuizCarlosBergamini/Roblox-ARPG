@@ -73,6 +73,8 @@ local Constants = table.freeze({
 	-- Potencial de forja rolado em cada item novo (inteiro, bordas inclusas).
 	FORGE_POTENTIAL_MIN = 15,
 	FORGE_POTENTIAL_MAX = 40,
+	-- Teto de cada material de crafting (shards); o excedente se perde (save editado, bug).
+	MATERIAL_STACK_MAX = 9999,
 	-- Itens no chão somem depois disto (s). Só do dono; nunca salvos.
 	GROUND_ITEM_LIFETIME = 300,
 	-- Distância (studs) para pegar um item do chão ao chegar nele.

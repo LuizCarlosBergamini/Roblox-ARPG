@@ -228,6 +228,66 @@ function ItemFactory.equipmentModifiers(
 	return result
 end
 
+-- Affixes que uma base deste slot aceita, em ordem de id (sem olhar o nível: a forja põe T1 em
+-- qualquer item, decisão do MVP).
+function ItemFactory.allowedAffixes(slot: ItemTypes.SlotId, defs: ItemTypes.ItemDefs?): { ItemTypes.AffixDef }
+	local d = defs or DEFAULT_DEFS
+	local result: { ItemTypes.AffixDef } = {}
+	for _, id in sortedKeys(d.affixes) do
+		local def = d.affixes[id]
+		if table.find(def.allowedSlots, slot) then
+			table.insert(result, def)
+		end
+	end
+	return result
+end
+
+-- Quantos prefixos e sufixos a lista tem (affix desconhecido não conta).
+function ItemFactory.countAffixTypes(affixes: { ItemTypes.AffixRoll }, defs: ItemTypes.ItemDefs?): (number, number)
+	local d = defs or DEFAULT_DEFS
+	local prefixes, suffixes = 0, 0
+	for _, roll in affixes do
+		local def = d.affixes[roll.id]
+		if def and def.slotType == "Prefix" then
+			prefixes += 1
+		elseif def then
+			suffixes += 1
+		end
+	end
+	return prefixes, suffixes
+end
+
+-- Raridade de um item com estes affixes, quando eles mudam (forja): a de menor `order` que
+-- comporta a contagem e os limites de prefixo/sufixo, nunca abaixo da atual (uma raridade não
+-- cai) e nunca acima de `maxRarityId` (a forja não cria Exalted/Unique). nil = nenhuma comporta.
+-- `minAffixes` não conta: ele é do sorteio do drop; um Magic com 1 prefixo que ganha outro
+-- prefixo vira Rare com 2 affixes (o Magic só aceita 1 prefixo).
+function ItemFactory.rarityFor(
+	affixes: { ItemTypes.AffixRoll },
+	currentRarityId: ItemTypes.RarityId,
+	maxRarityId: ItemTypes.RarityId,
+	defs: ItemTypes.ItemDefs?
+): ItemTypes.RarityId?
+	local d = defs or DEFAULT_DEFS
+	local current = d.rarities[currentRarityId]
+	local ceiling = d.rarities[maxRarityId]
+	if not current or not ceiling then
+		return nil
+	end
+	local prefixes, suffixes = ItemFactory.countAffixTypes(affixes, d)
+	local count = prefixes + suffixes
+	local best: ItemTypes.RarityDef? = nil
+	for _, id in sortedKeys(d.rarities) do
+		local rarity = d.rarities[id]
+		local inRange = rarity.order >= current.order and (rarity.order <= ceiling.order or rarity.id == current.id)
+		local fits = count <= rarity.maxAffixes and prefixes <= rarity.maxPrefixes and suffixes <= rarity.maxSuffixes
+		if inRange and fits and (best == nil or rarity.order < best.order) then
+			best = rarity
+		end
+	end
+	return if best then best.id else nil
+end
+
 -- Requisito para equipar = levelReq da base. nil = base desconhecida.
 function ItemFactory.levelReq(item: ItemTypes.ItemInstance, defs: ItemTypes.ItemDefs?): number?
 	local base = (defs or DEFAULT_DEFS).bases[item.baseId]

@@ -306,4 +306,62 @@ return function(t: any)
 			expect.equal(#ItemFactory.equipmentModifiers({}, "equipment", DEFS), 0)
 		end)
 	end)
+
+	t.describe("allowedAffixes", function()
+		t.test("lists the affixes of the slot in id order, ignoring item level", function()
+			local ids = {}
+			for _, def in ItemFactory.allowedAffixes("Weapon", DEFS) do
+				table.insert(ids, def.id)
+			end
+			expect.deepEqual(ids, { "P1", "P2", "P3", "S1", "S2", "S3" })
+			expect.equal(#ItemFactory.allowedAffixes("Boots", DEFS), 0)
+		end)
+	end)
+
+	t.describe("countAffixTypes", function()
+		t.test("counts prefixes and suffixes and skips unknown affixes", function()
+			local prefixes, suffixes = ItemFactory.countAffixTypes({
+				{ id = "P1", tier = 1, roll = 0 },
+				{ id = "S1", tier = 1, roll = 0 },
+				{ id = "S2", tier = 1, roll = 0 },
+				{ id = "Gone", tier = 1, roll = 0 },
+			}, DEFS)
+			expect.equal(prefixes, 1)
+			expect.equal(suffixes, 2)
+		end)
+	end)
+
+	t.describe("rarityFor", function()
+		local function rolls(...: string): { ItemTypes.AffixRoll }
+			local result: { ItemTypes.AffixRoll } = {}
+			for _, id in { ... } do
+				table.insert(result, { id = id, tier = 1, roll = 0 })
+			end
+			return result
+		end
+
+		t.test("goes up to the lowest rarity that holds the affixes", function()
+			expect.equal(ItemFactory.rarityFor(rolls("P1"), "Normal", "Rare", DEFS), "Magic")
+			expect.equal(ItemFactory.rarityFor(rolls("P1", "S1"), "Magic", "Rare", DEFS), "Magic")
+			expect.equal(ItemFactory.rarityFor(rolls("P1", "S1", "S2"), "Magic", "Rare", DEFS), "Rare")
+		end)
+
+		t.test("two prefixes need Rare even with only two affixes", function()
+			expect.equal(ItemFactory.rarityFor(rolls("P1", "P2"), "Magic", "Rare", DEFS), "Rare")
+		end)
+
+		t.test("never goes down", function()
+			expect.equal(ItemFactory.rarityFor(rolls("P1"), "Rare", "Rare", DEFS), "Rare")
+		end)
+
+		t.test("nothing above the ceiling: no rarity holds three prefixes", function()
+			expect.equal(ItemFactory.rarityFor(rolls("P1", "P2", "P3"), "Rare", "Rare", DEFS), nil)
+			expect.equal(ItemFactory.rarityFor(rolls("P1", "S1", "S2"), "Magic", "Magic", DEFS), nil)
+		end)
+
+		t.test("unknown rarities give nil", function()
+			expect.equal(ItemFactory.rarityFor(rolls("P1"), "Mythic", "Rare", DEFS), nil)
+			expect.equal(ItemFactory.rarityFor(rolls("P1"), "Normal", "Mythic", DEFS), nil)
+		end)
+	end)
 end
