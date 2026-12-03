@@ -60,7 +60,7 @@ function DropTarget.find(point: Vector2, targets: { Target }, window: Rect): Dro
 	return { kind = "Ground" }
 end
 
-local function samePlace(a: Place, b: Place): boolean
+function DropTarget.samePlace(a: Place, b: Place): boolean
 	if a.kind == "Cell" and b.kind == "Cell" then
 		return a.cell == b.cell
 	elseif a.kind == "Slot" and b.kind == "Slot" then
@@ -68,6 +68,7 @@ local function samePlace(a: Place, b: Place): boolean
 	end
 	return false
 end
+local samePlace = DropTarget.samePlace
 
 local function itemAt(state: InventoryRules.State, place: Place): ItemTypes.ItemInstance?
 	if place.kind == "Cell" then

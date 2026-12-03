@@ -5,8 +5,10 @@
 --     Grid: uma célula por célula do inventário; Stats: a ficha CharacterStats (StatText).
 --     Todas as células são clones de Templates.ItemCell; a borda tem a cor da raridade
 --     (Config.Loot, a mesma do rótulo no chão) e o ícone é o do slot (Config.ItemIcons).
---   • Tocar/clicar seleciona: tooltip do item (ItemText) + tooltip do equipado no mesmo slot ao
---     lado (Q18) + botões Equipar/Desequipar/Jogar no chão. Clique direito equipa/desequipa.
+--   • Passar o mouse mostra o tooltip do item (texto do ItemText + imagem); Shift compara com o
+--     equipado no mesmo slot. Tocar/clicar seleciona e fixa o tooltip, sempre com a comparação
+--     (Q18), + botões Equipar/Desequipar/Jogar no chão (TooltipFocus decide qual mostrar).
+--     Clique direito equipa/desequipa.
 --   • Arrastar (mouse e toque, um só tratador de ponteiro): fantasma segue o dedo; ao soltar,
 --     DropTarget decide célula, slot ou fora da janela (= chão, Q16) e valida com as mesmas
 --     InventoryRules do servidor antes de pedir.
@@ -26,6 +28,7 @@ local ItemTypes = require(ReplicatedStorage.Shared.Domains.Items.ItemTypes)
 local StatText = require(ReplicatedStorage.Shared.Domains.Progression.StatText)
 
 local DropTarget = require(script.Parent.DropTarget)
+local TooltipFocus = require(script.Parent.TooltipFocus)
 local TooltipLayout = require(script.Parent.TooltipLayout)
 
 type Item = ItemTypes.ItemInstance
@@ -70,6 +73,8 @@ local InventoryPanelController = {
 			FooterLabel = "TextLabel",
 			Lines = "GuiObject",
 			Border = "UIStroke",
+			Image = "ImageLabel", -- imagem do item, embaixo do texto
+			ImageBorder = "UIStroke", -- moldura da imagem, cor da raridade
 		},
 		AffixLine = {},
 		StatRow = {
@@ -123,6 +128,8 @@ local cells: { Cell } = {}
 local tooltips: { Frame } = {}
 local statRows: { Instance } = {}
 local selectedUid: string? = nil
+local hoveredPlace: Place? = nil -- célula sob o mouse (com ou sem item)
+local compareHeld = false -- Shift apertado
 local press: Press? = nil
 local ghost: GuiObject? = nil
 local messageToken = 0
@@ -338,6 +345,15 @@ local function fillTooltip(frame: Frame, item: Item, compare: boolean)
 	end
 	find(frame, "FooterLabel", "TextLabel").Text = `{desc.itemLevel}\n{desc.forgePotential}`
 	find(frame, "Border", "UIStroke").Color = rarityColor(desc.rarity)
+	local image = find(frame, "Image", "ImageLabel") :: ImageLabel?
+	if image then
+		image.Image = iconFor(item, nil)
+		image.Visible = image.Image ~= ""
+		local imageBorder = find(image, "ImageBorder", "UIStroke") :: UIStroke?
+		if imageBorder then
+			imageBorder.Color = rarityColor(desc.rarity)
+		end
+	end
 
 	local lines = find(frame, "Lines", "GuiObject") :: GuiObject
 	for _, child in lines:GetChildren() do
@@ -384,14 +400,32 @@ local function placeTooltips(anchor: GuiObject)
 	end
 end
 
-local function drawSelection()
-	local item, place = selectedPlace()
-	if not item then
-		selectedUid = nil
+local function focus(): TooltipFocus.Focus?
+	local _, selected = selectedPlace()
+	local hovered = hoveredPlace
+	local current = press
+	return TooltipFocus.resolve({
+		hovered = if hovered and itemAt(hovered) then hovered else nil,
+		selected = selected,
+		dragging = current ~= nil and current.dragging,
+		compareHeld = compareHeld,
+	})
+end
+
+local function placeFocusedTooltips()
+	local current = focus()
+	local cell = current and cellFor(current.place)
+	if cell then
+		placeTooltips(cell.button)
 	end
+end
+
+local function drawTooltips()
+	local current = focus()
+	local item = current and itemAt(current.place)
 	local main, compare = tooltips[1], tooltips[2]
 	local equipped: Item? = nil
-	if item and place and place.kind == "Cell" then
+	if item and current and current.compare and current.place.kind == "Cell" then
 		local slot = ItemFactory.slotOf(item)
 		equipped = if slot then inventory.state.equipment[slot] else nil
 	end
@@ -406,6 +440,17 @@ local function drawSelection()
 		if equipped then
 			fillTooltip(compare, equipped, true)
 		end
+	end
+	if item then
+		-- AutomaticSize só acerta o tamanho no próximo quadro de layout.
+		task.defer(placeFocusedTooltips)
+	end
+end
+
+local function drawSelection()
+	local item, place = selectedPlace()
+	if not item then
+		selectedUid = nil
 	end
 
 	local panel = gui :: ScreenGui
@@ -422,12 +467,7 @@ local function drawSelection()
 	if dropButton then
 		dropButton.Visible = item ~= nil
 	end
-
-	local cell = place and cellFor(place)
-	if cell then
-		-- AutomaticSize só acerta o tamanho no próximo quadro de layout.
-		task.defer(placeTooltips, cell.button)
-	end
+	drawTooltips()
 end
 
 local function drawStats()
@@ -515,6 +555,34 @@ local function startDrag(current: Press)
 	end
 	clone.Parent = panel
 	ghost = clone
+	drawTooltips() -- arrastando, o hover não vale
+end
+
+local function dropAt(panel: ScreenGui, position: Vector2): DropTarget.Drop
+	local targets: { DropTarget.Target } = {}
+	for _, cell in cells do
+		table.insert(targets, { place = cell.place, rect = rectOf(cell.button) })
+	end
+	local window = find(panel, "Window", "GuiObject") :: GuiObject
+	return DropTarget.find(position, targets, rectOf(window))
+end
+
+-- Célula sob o mouse (mesma busca do arrastar). Só redesenha quando muda de célula.
+local function hoverAt(position: Vector2?)
+	local panel = gui
+	local found: Place? = nil
+	if position and panel and panel.Enabled then
+		local drop = dropAt(panel, position)
+		if drop.kind == "Place" then
+			found = drop.place
+		end
+	end
+	local previous = hoveredPlace
+	local same = if found and previous then DropTarget.samePlace(found, previous) else found == previous
+	if not same then
+		hoveredPlace = found
+		drawTooltips()
+	end
 end
 
 local function finishDrag(position: Vector2)
@@ -523,18 +591,16 @@ local function finishDrag(position: Vector2)
 	if not current or not panel then
 		return
 	end
-	local targets: { DropTarget.Target } = {}
-	for _, cell in cells do
-		table.insert(targets, { place = cell.place, rect = rectOf(cell.button) })
-	end
-	local window = find(panel, "Window", "GuiObject") :: GuiObject
-	local drop = DropTarget.find(position, targets, rectOf(window))
+	local drop = dropAt(panel, position)
 	perform(DropTarget.intent(inventory.state, current.place, drop, progression.level))
 end
 
 local function onCellInput(place: Place, input: InputObject)
 	if input.UserInputState ~= Enum.UserInputState.Begin then
 		return
+	end
+	if input.UserInputType == Enum.UserInputType.Touch then
+		hoveredPlace = nil -- toque não tem hover; o tooltip é o da seleção
 	end
 	if input.UserInputType == Enum.UserInputType.MouseButton2 then
 		quickAction(place)
@@ -569,6 +635,9 @@ local function samePointer(current: Press, input: InputObject, mouseType: Enum.U
 end
 
 local function onPointerMoved(input: InputObject)
+	if input.UserInputType == Enum.UserInputType.MouseMovement then
+		hoverAt(Vector2.new(input.Position.X, input.Position.Y))
+	end
 	local current = press
 	if not current then
 		return
@@ -651,13 +720,7 @@ local function build(panel: ScreenGui)
 			clone.Name = name
 			clone.Visible = false
 			clone.Parent = panel
-			clone:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-				local _, place = selectedPlace()
-				local cell = place and cellFor(place)
-				if cell then
-					placeTooltips(cell.button)
-				end
-			end)
+			clone:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeFocusedTooltips)
 			table.insert(tooltips, clone)
 		end
 	end
@@ -679,6 +742,7 @@ function InventoryPanelController.setOpen(open: boolean)
 	panel.Enabled = open
 	stopDrag()
 	selectedUid = nil
+	hoveredPlace = nil
 	if open then
 		readConfig()
 		drawStats()
@@ -743,6 +807,22 @@ function InventoryPanelController:start()
 
 	UserInputService.InputChanged:Connect(onPointerMoved)
 	UserInputService.InputEnded:Connect(onPointerEnded)
+	-- Shift (qualquer lado) liga a comparação do hover enquanto estiver apertado.
+	local function onShift(key: InputObject)
+		if key.KeyCode ~= Enum.KeyCode.LeftShift and key.KeyCode ~= Enum.KeyCode.RightShift then
+			return
+		end
+		local held = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
+			or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+		if held ~= compareHeld then
+			compareHeld = held
+			if InventoryPanelController.isOpen() then
+				drawTooltips()
+			end
+		end
+	end
+	UserInputService.InputBegan:Connect(onShift)
+	UserInputService.InputEnded:Connect(onShift)
 	input.action:connect(function(action: string)
 		if action == "InventoryPanel" then
 			InventoryPanelController.setOpen(not InventoryPanelController.isOpen())
