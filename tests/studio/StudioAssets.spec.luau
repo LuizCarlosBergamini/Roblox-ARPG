@@ -14,6 +14,8 @@ local Areas = require(ReplicatedStorage.Shared.Domains.World.Data.Areas)
 local RespawnRules = require(ReplicatedStorage.Shared.Domains.World.RespawnRules)
 local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
+local EquipmentSlots = require(ReplicatedStorage.Shared.Domains.Items.Data.EquipmentSlots)
+local Rarities = require(ReplicatedStorage.Shared.Domains.Items.Data.Rarities)
 local ClientDomains = StarterPlayer.StarterPlayerScripts.Client.Domains
 local CameraConfig = require(ClientDomains.Camera.CameraConfig)
 local MovementController = require(ClientDomains.Movement.MovementController)
@@ -28,6 +30,7 @@ local FlashStepVFX = require(ClientDomains.Techniques.VFX.FlashStep)
 local SupportPanelController = require(ClientDomains.Techniques.SupportPanelController)
 local UnlockPanelController = require(ClientDomains.Progression.UnlockPanelController)
 local LootController = require(ClientDomains.Loot.LootController)
+local InventoryPanelController = require(ClientDomains.Items.InventoryPanelController)
 local MonsterRenderer = require(ClientDomains.World.MonsterRenderer)
 local MonsterVfxController = require(ClientDomains.World.MonsterVfxController)
 local AreaController = require(ClientDomains.World.AreaController)
@@ -177,6 +180,59 @@ return function(t: any)
 			local key = descendant:GetAttribute("StringKey")
 			if key ~= nil and (type(key) ~= "string" or ptBR[key] == nil) then
 				error(`{descendant:GetFullName()}: StringKey inválida ({tostring(key)})`)
+			end
+		end
+	end)
+
+	-- Tela de inventário: peças, moldes escondidos, Attributes e StringKeys válidas; os ícones
+	-- de slot (Config.ItemIcons, um por iconKey de EquipmentSlots) e as cores por raridade
+	-- (Config.Loot, as mesmas do rótulo no chão) existem.
+	t.test("InventoryPanel has its parts, hidden templates, icons and valid string keys", function()
+		local panel = StarterGui:FindFirstChild("InventoryPanel")
+		expect.truthy(panel and panel:IsA("ScreenGui"))
+		local root = panel :: ScreenGui
+		expect.falsy(root.ResetOnSpawn)
+		for partName, className in InventoryPanelController.PARTS do
+			expectChild(root, partName, className)
+		end
+		local templates = expectChild(root, "Templates", "Folder")
+		for templateName, parts in InventoryPanelController.TEMPLATE_PARTS do
+			local template = expectChild(templates, templateName, "GuiObject") :: GuiObject
+			if template.Visible then
+				error(`{template:GetFullName()} deveria estar invisível (é só molde)`)
+			end
+			for partName, className in parts do
+				expectChild(template, partName, className)
+			end
+		end
+		expect.truthy(expectChild(templates, "ItemCell", "GuiButton"))
+		expect.truthy(expectChild(templates, "AffixLine", "TextLabel"))
+		expectNoProblems(root, InventoryPanelController.SPEC)
+		for _, descendant in root:GetDescendants() do
+			local key = descendant:GetAttribute("StringKey")
+			if key ~= nil and (type(key) ~= "string" or ptBR[key] == nil) then
+				error(`{descendant:GetFullName()}: StringKey inválida ({tostring(key)})`)
+			end
+		end
+
+		local icons = find(ReplicatedStorage, { "Config", InventoryPanelController.ICON_CONFIG })
+		if not icons then
+			error(`falta ReplicatedStorage.Config.{InventoryPanelController.ICON_CONFIG}`)
+		end
+		expectNoProblems(icons :: Instance, InventoryPanelController.ICON_SPEC)
+		for _, slotDef in EquipmentSlots do
+			local id = (icons :: Instance):GetAttribute(slotDef.iconKey)
+			if type(id) ~= "string" or id == "" then
+				error(`Config.ItemIcons.{slotDef.iconKey}: sem imagem`)
+			end
+		end
+		local rarityConfig = find(ReplicatedStorage, { "Config", InventoryPanelController.RARITY_CONFIG })
+		if not rarityConfig then
+			error(`falta ReplicatedStorage.Config.{InventoryPanelController.RARITY_CONFIG}`)
+		end
+		for rarity in Rarities do
+			if typeof((rarityConfig :: Instance):GetAttribute(`{rarity}Color`)) ~= "Color3" then
+				error(`Config.{InventoryPanelController.RARITY_CONFIG}: falta {rarity}Color`)
 			end
 		end
 	end)

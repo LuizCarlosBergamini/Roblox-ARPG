@@ -1,0 +1,169 @@
+--!strict
+-- Arrastar e soltar: qual alvo o ponteiro acertou e qual pedido mandar (validado localmente
+-- com as mesmas InventoryRules do servidor).
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterPlayer = game:GetService("StarterPlayer")
+local ItemTypes = require(ReplicatedStorage.Shared.Domains.Items.ItemTypes)
+local InventoryRules = require(ReplicatedStorage.Shared.Domains.Items.InventoryRules)
+local DropTarget = require(StarterPlayer.StarterPlayerScripts.Client.Domains.Items.DropTarget)
+
+local function rect(x: number, y: number, w: number, h: number): DropTarget.Rect
+	return { position = Vector2.new(x, y), size = Vector2.new(w, h) }
+end
+
+local WINDOW = rect(0, 0, 500, 300)
+local TARGETS: { DropTarget.Target } = {
+	{ place = { kind = "Cell", cell = 1 }, rect = rect(100, 100, 50, 50) },
+	{ place = { kind = "Cell", cell = 2 }, rect = rect(150, 100, 50, 50) }, -- encosta na 1
+	{ place = { kind = "Slot", slot = "Weapon" }, rect = rect(10, 10, 60, 60) },
+}
+
+-- Bases reais: ShortBlade/FocusStaff (Weapon, nv 1/3), Bandana (Helmet, nv 1).
+local function item(uid: string, baseId: string): ItemTypes.ItemInstance
+	return { uid = uid, baseId = baseId, rarity = "Normal", itemLevel = 1, affixes = {}, forgePotential = 20, seed = 1 }
+end
+
+local function cell(n: number): DropTarget.Place
+	return { kind = "Cell", cell = n }
+end
+
+local function slot(id: string): DropTarget.Place
+	return { kind = "Slot", slot = id }
+end
+
+local function at(place: DropTarget.Place): DropTarget.Drop
+	return { kind = "Place", place = place }
+end
+
+-- Célula 1: lâmina; 2: cajado (nv 3); 3: bandana; 4: vazia; arma equipada: outra lâmina.
+local function state(): InventoryRules.State
+	local s = InventoryRules.new(6)
+	s.inventory[1] = item("blade", "ShortBlade")
+	s.inventory[2] = item("staff", "FocusStaff")
+	s.inventory[3] = item("band", "Bandana")
+	s.equipment.Weapon = item("worn", "ShortBlade")
+	return s
+end
+
+return function(t: any)
+	local expect = t.expect
+
+	t.describe("find", function()
+		-- Ponto dentro de uma célula ou slot acha o alvo.
+		t.test("point inside a cell or slot finds it", function()
+			expect.deepEqual(DropTarget.find(Vector2.new(120, 120), TARGETS, WINDOW), at(cell(1)))
+			expect.deepEqual(DropTarget.find(Vector2.new(40, 40), TARGETS, WINDOW), at(slot("Weapon")))
+		end)
+
+		-- Borda inclusiva: o canto exato ainda conta.
+		t.test("edges are inclusive", function()
+			expect.deepEqual(DropTarget.find(Vector2.new(100, 100), TARGETS, WINDOW), at(cell(1)))
+			expect.deepEqual(DropTarget.find(Vector2.new(70, 70), TARGETS, WINDOW), at(slot("Weapon")))
+		end)
+
+		-- Na borda comum de dois alvos vence o centro mais perto.
+		t.test("overlap picks the closest center", function()
+			expect.deepEqual(DropTarget.find(Vector2.new(150, 110), TARGETS, WINDOW), at(cell(1)))
+			expect.deepEqual(DropTarget.find(Vector2.new(150, 110.5), TARGETS, WINDOW).kind, "Place")
+			expect.deepEqual(DropTarget.find(Vector2.new(151, 125), TARGETS, WINDOW), at(cell(2)))
+		end)
+
+		-- Dentro da janela sem alvo: nada; fora da janela: chão.
+		t.test("inside window without target is None, outside is Ground", function()
+			expect.equal(DropTarget.find(Vector2.new(400, 250), TARGETS, WINDOW).kind, "None")
+			expect.equal(DropTarget.find(Vector2.new(501, 10), TARGETS, WINDOW).kind, "Ground")
+			expect.equal(DropTarget.find(Vector2.new(-1, -1), {}, WINDOW).kind, "Ground")
+		end)
+	end)
+
+	t.describe("intent", function()
+		-- Célula → célula (vazia ou ocupada) = mover (o servidor troca se ocupada).
+		t.test("cell to cell moves", function()
+			expect.deepEqual(
+				DropTarget.intent(state(), cell(1), at(cell(4)), 1),
+				{ action = "Move", uid = "blade", cell = 4 }
+			)
+			expect.deepEqual(
+				DropTarget.intent(state(), cell(1), at(cell(3)), 1),
+				{ action = "Move", uid = "blade", cell = 3 }
+			)
+		end)
+
+		-- Soltar no mesmo lugar, dentro da janela sem alvo ou de uma célula vazia: nada.
+		t.test("same place, no target or empty source do nothing", function()
+			expect.deepEqual(DropTarget.intent(state(), cell(1), at(cell(1)), 1), { action = "None" })
+			expect.deepEqual(DropTarget.intent(state(), cell(1), { kind = "None" }, 1), { action = "None" })
+			expect.deepEqual(DropTarget.intent(state(), cell(4), at(cell(1)), 1), { action = "None" })
+			expect.deepEqual(DropTarget.intent(state(), slot("Helmet"), at(cell(4)), 1), { action = "None" })
+		end)
+
+		-- Fora da janela = jogar no chão (de célula ou de slot).
+		t.test("ground drops the item", function()
+			expect.deepEqual(
+				DropTarget.intent(state(), cell(3), { kind = "Ground" }, 1),
+				{ action = "Drop", uid = "band" }
+			)
+			expect.deepEqual(
+				DropTarget.intent(state(), slot("Weapon"), { kind = "Ground" }, 1),
+				{ action = "Drop", uid = "worn" }
+			)
+		end)
+
+		-- Célula → slot certo equipa; slot errado e nível baixo são recusados na hora.
+		t.test("cell to slot equips or rejects", function()
+			expect.deepEqual(
+				DropTarget.intent(state(), cell(1), at(slot("Weapon")), 1),
+				{ action = "Equip", uid = "blade" }
+			)
+			expect.deepEqual(
+				DropTarget.intent(state(), cell(3), at(slot("Weapon")), 1),
+				{ action = "Reject", code = "WrongSlot" }
+			)
+			expect.deepEqual(
+				DropTarget.intent(state(), cell(2), at(slot("Weapon")), 2),
+				{ action = "Reject", code = "LevelTooLow" }
+			)
+			expect.deepEqual(
+				DropTarget.intent(state(), cell(2), at(slot("Weapon")), 3),
+				{ action = "Equip", uid = "staff" }
+			)
+		end)
+
+		-- Slot → célula vazia desequipa nela; ocupada por item do mesmo slot = troca (equipa o
+		-- da célula); ocupada por outro tipo = recusa.
+		t.test("slot to cell unequips, swaps or rejects", function()
+			expect.deepEqual(
+				DropTarget.intent(state(), slot("Weapon"), at(cell(4)), 1),
+				{ action = "Unequip", slot = "Weapon", cell = 4 }
+			)
+			expect.deepEqual(
+				DropTarget.intent(state(), slot("Weapon"), at(cell(1)), 1),
+				{ action = "Equip", uid = "blade" }
+			)
+			expect.deepEqual(
+				DropTarget.intent(state(), slot("Weapon"), at(cell(2)), 1),
+				{ action = "Reject", code = "LevelTooLow" }
+			)
+			expect.deepEqual(
+				DropTarget.intent(state(), slot("Weapon"), at(cell(3)), 1),
+				{ action = "Reject", code = "CellOccupied" }
+			)
+		end)
+
+		-- Slot → outro slot nunca serve.
+		t.test("slot to another slot is rejected", function()
+			expect.deepEqual(
+				DropTarget.intent(state(), slot("Weapon"), at(slot("Helmet")), 1),
+				{ action = "Reject", code = "WrongSlot" }
+			)
+		end)
+
+		-- A validação é numa cópia: o estado da UI não muda.
+		t.test("does not mutate the state", function()
+			local s = state()
+			DropTarget.intent(s, cell(1), at(slot("Weapon")), 1)
+			expect.equal((s.inventory[1] :: any).uid, "blade")
+			expect.equal(s.equipment.Weapon.uid, "worn")
+		end)
+	end)
+end
