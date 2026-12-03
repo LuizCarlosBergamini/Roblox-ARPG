@@ -1,0 +1,134 @@
+--!strict
+-- Arrastar e soltar do inventário (lógica pura, sem Instances):
+--   • `find`: onde o ponteiro soltou — numa célula, num slot de equipamento, dentro da janela
+--     sem alvo (nada acontece) ou fora da janela (= jogar no chão, decisão Q16);
+--   • `intent`: que pedido mandar ao servidor, já validado com as MESMAS InventoryRules (numa
+--     cópia do estado), para a UI recusar na hora com a mesma mensagem do servidor.
+-- O servidor continua a autoridade: ele valida de novo cada pedido.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local InventoryRules = require(ReplicatedStorage.Shared.Domains.Items.InventoryRules)
+local ItemFactory = require(ReplicatedStorage.Shared.Domains.Items.ItemFactory)
+local ItemTypes = require(ReplicatedStorage.Shared.Domains.Items.ItemTypes)
+
+-- Retângulo em pixels de tela (AbsolutePosition/AbsoluteSize).
+export type Rect = { position: Vector2, size: Vector2 }
+
+-- De onde o item saiu ou onde ele caiu.
+export type Place = { kind: "Cell", cell: number } | { kind: "Slot", slot: string }
+
+export type Target = { place: Place, rect: Rect }
+
+export type Drop = { kind: "Place", place: Place } | { kind: "Ground" } | { kind: "None" }
+
+export type Intent =
+	{ action: "Equip", uid: string }
+	| { action: "Unequip", slot: string, cell: number }
+	| { action: "Move", uid: string, cell: number }
+	| { action: "Drop", uid: string }
+	| { action: "None" }
+	| { action: "Reject", code: string }
+
+local DropTarget = {}
+
+function DropTarget.contains(rect: Rect, point: Vector2): boolean
+	local min = rect.position
+	local max = rect.position + rect.size
+	return point.X >= min.X and point.X <= max.X and point.Y >= min.Y and point.Y <= max.Y
+end
+
+-- Alvos que se sobrepõem (bordas encostadas, layout apertado): vence o de centro mais perto.
+function DropTarget.find(point: Vector2, targets: { Target }, window: Rect): Drop
+	local best: Place? = nil
+	local bestDistance = math.huge
+	for _, target in targets do
+		if DropTarget.contains(target.rect, point) then
+			local center = target.rect.position + target.rect.size / 2
+			local distance = (center - point).Magnitude
+			if distance < bestDistance then
+				best = target.place
+				bestDistance = distance
+			end
+		end
+	end
+	if best then
+		return { kind = "Place", place = best }
+	end
+	if DropTarget.contains(window, point) then
+		return { kind = "None" }
+	end
+	return { kind = "Ground" }
+end
+
+function DropTarget.samePlace(a: Place, b: Place): boolean
+	if a.kind == "Cell" and b.kind == "Cell" then
+		return a.cell == b.cell
+	elseif a.kind == "Slot" and b.kind == "Slot" then
+		return a.slot == b.slot
+	end
+	return false
+end
+local samePlace = DropTarget.samePlace
+
+local function itemAt(state: InventoryRules.State, place: Place): ItemTypes.ItemInstance?
+	if place.kind == "Cell" then
+		local entry = state.inventory[place.cell]
+		return if entry then entry :: ItemTypes.ItemInstance else nil
+	end
+	return state.equipment[place.slot]
+end
+
+local function check(ok: boolean, code: string?, intent: Intent): Intent
+	if ok then
+		return intent
+	end
+	return { action = "Reject", code = code or "UnknownItem" }
+end
+
+-- Pedido para levar o item de `from` até `drop`. `level` = nível do jogador.
+function DropTarget.intent(
+	state: InventoryRules.State,
+	from: Place,
+	drop: Drop,
+	level: number,
+	defs: ItemTypes.ItemDefs?
+): Intent
+	local item = itemAt(state, from)
+	if not item then
+		return { action = "None" }
+	end
+	if drop.kind == "None" then
+		return { action = "None" }
+	elseif drop.kind == "Ground" then
+		return { action = "Drop", uid = item.uid }
+	end
+	local to = drop.place
+	if samePlace(from, to) then
+		return { action = "None" }
+	end
+	local preview = InventoryRules.clone(state)
+
+	if from.kind == "Cell" then
+		if to.kind == "Cell" then
+			local ok, code = InventoryRules.move(preview, item.uid, to.cell)
+			return check(ok, code, { action = "Move", uid = item.uid, cell = to.cell })
+		end
+		local ok, code = InventoryRules.equip(preview, item.uid, level, to.slot, defs)
+		return check(ok, code, { action = "Equip", uid = item.uid })
+	end
+	if to.kind == "Cell" then
+		-- Célula com um item do mesmo slot = trocar (equipar o da célula); senão, desequipar.
+		local targetCell = to.cell
+		local occupant = itemAt(state, to)
+		if occupant and ItemFactory.slotOf(occupant, defs) == from.slot then
+			local ok, code = InventoryRules.equip(preview, occupant.uid, level, from.slot, defs)
+			return check(ok, code, { action = "Equip", uid = occupant.uid })
+		end
+		local ok, code = InventoryRules.unequip(preview, from.slot, targetCell)
+		return check(ok, code, { action = "Unequip", slot = from.slot, cell = targetCell })
+	end
+	-- Slot → outro slot: cada base tem um slot só, nunca serve.
+	return { action = "Reject", code = "WrongSlot" }
+end
+
+return DropTarget

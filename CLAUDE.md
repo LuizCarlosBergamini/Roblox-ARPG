@@ -144,12 +144,12 @@ src/
       Strings/Strings.luau, Strings/pt-BR.luau
       Attributes.luau              # leitura segura de Attributes do Studio (seção 16)
     Domains/
-      Combat/        DamageCalculator.luau, ModifierStack.luau, TagMatcher.luau, HitShapes.luau, ProjectileRules.luau, CombatRules.luau, TeamIndex.luau (hostis por time em cache), Ailments.luau, PositionHistory.luau + RewindRules.luau + Data/RewindConfig.luau (rewind), StrikeJudgeRules.luau (golpe de monstro julgado pela pose do jogador), FlashDedupe.luau
+      Combat/        DamageCalculator.luau, ModifierStack.luau, TagMatcher.luau, HitShapes.luau, ProjectileRules.luau, CombatRules.luau, TeamIndex.luau (hostis por time em cache), DefenseRules.luau (armadura, resistências), SustainRules.luau (regeneração, roubo de vida), Ailments.luau, PositionHistory.luau + RewindRules.luau + Data/RewindConfig.luau (rewind), StrikeJudgeRules.luau (golpe de monstro julgado pela pose do jogador), FlashDedupe.luau
       Techniques/    Data/Techniques.luau, Data/Supports.luau, SupportResolver.luau, TechniqueTypes.luau, TechniqueRules.luau, EnergyRules.luau, EffectGeometry.luau, PredictionRules.luau + Data/PredictionConfig.luau (previsão do próprio lançamento)
-      Progression/   Data/Classes.luau, Data/Trees/*.luau, TreeRules.luau, StatAggregator.luau, XpCurve.luau
-      Items/         Data/ItemBases.luau, Data/Affixes.luau, Data/EquipmentSlots.luau, ItemTypes.luau, ItemFactory.luau
+      Progression/   Data/Classes.luau, Data/Trees/*.luau, TreeRules.luau, StatAggregator.luau (ficha de atributos), StatText.luau (linhas da coluna Atributos), XpCurve.luau
+      Items/         Data/ItemBases.luau, Data/Affixes.luau, Data/Rarities.luau, Data/EquipmentSlots.luau, ItemTypes.luau, ItemFactory.luau, InventoryRules.luau (grade + equipamento, mesma regra no servidor e no arrastar), ItemText.luau (texto do tooltip)
       Forge/         ForgeRules.luau, ForgeOps/*.luau
-      Loot/          Data/LootTables.luau, LootRoller.luau
+      Loot/          Data/LootTables.luau, LootRoller.luau, LootScatter.luau, GroundLootRules.luau (validade do item no chão), PickupRules.luau
       World/         Data/Areas.luau, Data/Monsters.luau, Data/MonsterConfig.luau, WorldTypes.luau, MonsterAI.luau (IA pura), MonsterLocomotion.luau (animação), MonsterSteering.luau (movimento sem Humanoid), MonsterScheduler.luau (fatias de IA, sono, coleira), PathFollow.luau, SpatialHash.luau, MonsterSnapshot.luau (formato binário da réplica), MonsterInterpolation.luau, TelegraphTiming.luau (aviso no relógio dos monstros)
       Movement/      Data/MovementConfig.luau, DodgeRules.luau (rolamento, esquiva perfeita), PoseRules.luau (pose do jogador, mira dos monstros), MovementCheck.luau (checagem anti speed hack)
   server/                          -> ServerScriptService.Server
@@ -177,11 +177,12 @@ src/
     Domains/
       Input/         InputController.luau (teclado, mouse, gamepad -> ações), TouchAimController.luau (mira por arrasto no mobile)
       Camera/        CameraController.luau, CameraConfig.luau, CameraMath.luau (contas puras)
-      Movement/      MovementController.luau (rolamento, predição local)
+      Movement/      MovementController.luau (rolamento, predição local), AutoWalk.luau (andar até o item clicado)
       Techniques/    TechniqueController.luau, AimMath.luau (contas puras de mira), OwnCastPredictor.luau (meu lançamento desenhado na hora), VFX/<TechniqueId>.luau
       Combat/        CombatFeedbackController.luau (números de dano, hit flash)
       World/         MonsterRenderer.luau (pool de modelos, interpolação, barra de vida, colisor local)
-      Items/         InventoryController.luau, UI/
+      Items/         InventoryController.luau (espelho do inventário e da ficha), InventoryPanelController.luau (StarterGui.InventoryPanel: grade, equipamento, tooltip com imagem no hover + comparação com Shift, arrastar e soltar), DropTarget.luau (alvo do arrastar + pedido validado), TooltipFocus.luau (hover mostra, clique fixa), TooltipLayout.luau
+      Loot/          LootController.luau (item no chão só do dono, rótulo clicável)
       Forge/         ForgeController.luau, UI/
       HUD/           HUDController.luau, UI/
       Audio/         AudioController.luau
@@ -266,7 +267,8 @@ dano = (base + adicionado) × (1 + Σ aumentado) × Π(1 + mais) × crítico × 
 - **TechniqueInstance** (do jogador): `techniqueId`, `level`, `xp`, `supportSlots: {SupportId?}`, `allocatedNodes: {NodeId}`.
 - **SupportDef**: `id`, `displayNameKey`, `requiredTags`, `modifiers`, `costMultiplier`.
 - **Modifier**: `{ stat, kind = "Flat" | "Increased" | "More", value, conditionTags?, source }`.
-- **AffixDef**: `id`, `slotType` ("Prefix" | "Suffix"), `allowedBases`, `tiers = { {min, max, levelReq} }` (tiers 6–7 marcados `dropOnly`).
+- **AffixDef**: `id`, `slotType` ("Prefix" | "Suffix"), `stat`, `kind`, `allowedSlots` (grão do MVP para o `allowedBases`: qualquer base desses slots), `weight`, `step?`, `displayKey`, `tiers = { {min, max, levelReq} }` (tiers 6–7 marcados `dropOnly`). Valor = lerp(min, max, `roll`) com `roll` 0–1 guardado no item.
+- **Stats do jogador** (além de dano/crítico/energia): `Armor` (só Physical), `Fire/Ice/Lightning/ShadowResistance` (teto 75%), `MoveSpeed`, `HealthRegen` (por segundo), `LifeLeech` (fração do dano, teto 10% da vida por segundo), `AttackSpeed`. Ficha calculada no servidor (`StatAggregator`) e replicada em `CharacterStats`.
 - **TreeDef**: `nodes = { [id] = { modifiers, cost, keystone?, unlocks? } }`, `edges`, `root`.
 - **AreaDef**: `id`, `level`, `monsterPool`, `modifiers`, `boss?`, `rewards`.
 
