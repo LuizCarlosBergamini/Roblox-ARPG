@@ -47,9 +47,39 @@ return function(t: any)
 		expect.truthy(seen.Rare)
 	end)
 
-	-- Só `Item` dropa por enquanto; espalhamento com valores positivos.
+	-- Shards: normal ~15% de 1, raro sempre 1–2, chefe 3–5 (plano dos dias 11–12).
+	t.test("MVP sources have the decided shard drops", function()
+		local normal = LootTables.sources.Normal.shards :: LootTables.ShardDropDef
+		local rare = LootTables.sources.Rare.shards :: LootTables.ShardDropDef
+		local boss = LootTables.sources.Boss.shards :: LootTables.ShardDropDef
+		expect.near(normal.chance, 0.15)
+		expect.equal(normal.maxCount, 1)
+		expect.equal(rare.chance, 1)
+		expect.equal(boss.minCount, 3)
+		expect.equal(boss.maxCount, 5)
+	end)
+
+	-- Chance em 0–1 e contagens inteiras ≥ 1 com min ≤ max.
+	t.test("shard drops are in valid ranges", function()
+		for id, source in LootTables.sources do
+			local shards = source.shards
+			if shards then
+				local ok, err = pcall(function()
+					expect.truthy(shards.chance >= 0 and shards.chance <= 1)
+					expect.truthy(shards.minCount >= 1 and shards.minCount <= shards.maxCount)
+					expect.equal(shards.minCount, math.floor(shards.minCount))
+					expect.equal(shards.maxCount, math.floor(shards.maxCount))
+				end)
+				if not ok then
+					error(`{id}: {err}`)
+				end
+			end
+		end
+	end)
+
+	-- Itens e shards dropam; espalhamento com valores positivos.
 	t.test("entry kinds and scatter are valid", function()
-		expect.deepEqual(LootTables.entryKinds, { "Item" })
+		expect.deepEqual(LootTables.entryKinds, { "Item", "Shard" })
 		expect.truthy(LootTables.scatter.minRadius > 0)
 		expect.truthy(LootTables.scatter.spacing > 0)
 	end)

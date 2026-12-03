@@ -61,4 +61,17 @@ return function(t: any)
 		end
 		expect.equal(#LootDrops.build("Nope", 7, 5, counter()), 0)
 	end)
+
+	-- Shards saem junto, depois dos itens: o chefe dá 3–5; mesma seed, mesmos shards.
+	t.test("shards come with the items and follow the seed", function()
+		for seed = 1, 20 do
+			local _, shards = LootDrops.build("Boss", 10, seed, counter())
+			expect.truthy(#shards >= 3 and #shards <= 5)
+		end
+		local _, a = LootDrops.build("Boss", 10, 7, counter())
+		local _, b = LootDrops.build("Boss", 10, 7, counter())
+		expect.deepEqual(a, b)
+		local _, none = LootDrops.build("Nope", 10, 7, counter())
+		expect.equal(#none, 0)
+	end)
 end

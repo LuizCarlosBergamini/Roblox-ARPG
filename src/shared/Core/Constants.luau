@@ -88,6 +88,11 @@ local Constants = table.freeze({
 	AUTOWALK_CANCEL_INPUT = 0.1,
 	-- Só itens a até esta distância (studs) mostram o rótulo clicável.
 	LABEL_RADIUS = 60,
+	-- Coleta automática de shards: o cliente pede no máximo 1 a cada AUTO_PICKUP_INTERVAL s
+	-- (abaixo do rate limit do PickupLoot, sobra espaço para o clique) e repete um pedido sem
+	-- resposta depois de AUTO_PICKUP_RETRY s.
+	AUTO_PICKUP_INTERVAL = 0.15,
+	AUTO_PICKUP_RETRY = 1,
 
 	-- Save (ProfileStore). No Studio, por padrão, usa o store de teste (Mock): cada Play começa
 	-- com perfil novo e nunca suja os saves reais. `true` = testar persistência de verdade

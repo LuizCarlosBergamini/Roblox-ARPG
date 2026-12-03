@@ -574,9 +574,23 @@ return function(t: any)
 		end
 		expect.falsy((screen :: ScreenGui).ResetOnSpawn)
 		expectChild(screen, LootController.MESSAGE_LABEL, "TextLabel")
-		for _, code in { "InventoryFull", "TooFar", "Unknown" } do
+		for _, code in { "InventoryFull", "TooFar", "Unknown", "NotReady" } do
 			expect.truthy(ptBR["loot.error." .. code])
 		end
+	end)
+
+	-- Shard de affix no chão: peça sem colisão + rótulo (não clicável: a coleta é automática).
+	t.test("the ground shard template exists", function()
+		local template = find(ReplicatedStorage, { "Assets", "Loot", "GroundShard" })
+		if not (template and template:IsA("BasePart")) then
+			error("falta ReplicatedStorage.Assets.Loot.GroundShard (BasePart)")
+		end
+		expect.truthy((template :: BasePart).Anchored)
+		expect.falsy((template :: BasePart).CanCollide)
+		expect.falsy((template :: BasePart).CanQuery)
+		local billboard = expectChild(template, LootController.BILLBOARD_NAME, "BillboardGui")
+		expectChild(billboard, LootController.LABEL_NAME, "TextLabel")
+		expect.truthy(ptBR["loot.shard"] and ptBR["loot.shardPicked"])
 	end)
 
 	-- Renascer é escolha do jogador (RespawnService): o Roblox não recria o personagem sozinho.

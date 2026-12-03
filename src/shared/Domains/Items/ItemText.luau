@@ -56,6 +56,16 @@ function ItemText.formatLine(displayKey: string, value: number): string
 	return Strings.format(displayKey, { value = ItemText.formatNumber(shown) })
 end
 
+-- Nome curto de um affix (shard no chão, lista da forja): `affixName.<id>`; affix fora dos
+-- dados mostra a chave (Strings.get devolve a chave quando falta a string).
+function ItemText.affixNameKey(affixId: string): string
+	return `affixName.{affixId}`
+end
+
+function ItemText.shardLabel(affixId: string): string
+	return Strings.format("loot.shard", { affix = Strings.get(ItemText.affixNameKey(affixId)) })
+end
+
 function ItemText.describe(item: ItemTypes.ItemInstance, defs: ItemTypes.ItemDefs?): Description
 	local d = defs or ItemFactory.DEFAULT_DEFS
 	local base = d.bases[item.baseId]

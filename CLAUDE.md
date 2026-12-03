@@ -149,7 +149,7 @@ src/
       Progression/   Data/Classes.luau, Data/Trees/*.luau, TreeRules.luau, StatAggregator.luau (ficha de atributos), StatText.luau (linhas da coluna Atributos), XpCurve.luau
       Items/         Data/ItemBases.luau, Data/Affixes.luau, Data/Rarities.luau, Data/EquipmentSlots.luau, ItemTypes.luau, ItemFactory.luau, InventoryRules.luau (grade + equipamento, mesma regra no servidor e no arrastar), ItemText.luau (texto do tooltip), Materials.luau (shards do realm, fora do inventário)
       Forge/         Data/ForgeConfig.luau, ForgeTypes.luau, ForgeRules.luau (validar, prévia de custo, aplicar), ForgeOps/init.luau (registro) + ForgeOps/<Op>.luau (AddAffix, UpgradeAffix, Salvage)
-      Loot/          Data/LootTables.luau, LootRoller.luau, LootScatter.luau, GroundLootRules.luau (validade do item no chão), PickupRules.luau
+      Loot/          Data/LootTables.luau (itens + shards por fonte), LootRoller.luau (itens; `rollShards`), LootScatter.luau, GroundLootRules.luau (validade do item no chão), PickupRules.luau (inclui a coleta automática de shards)
       World/         Data/Areas.luau, Data/Monsters.luau, Data/MonsterConfig.luau, WorldTypes.luau, MonsterAI.luau (IA pura), MonsterLocomotion.luau (animação), MonsterSteering.luau (movimento sem Humanoid), MonsterScheduler.luau (fatias de IA, sono, coleira), PathFollow.luau, SpatialHash.luau, MonsterSnapshot.luau (formato binário da réplica), MonsterInterpolation.luau, TelegraphTiming.luau (aviso no relógio dos monstros)
       Movement/      Data/MovementConfig.luau, DodgeRules.luau (rolamento, esquiva perfeita), PoseRules.luau (pose do jogador, mira dos monstros), MovementCheck.luau (checagem anti speed hack)
   server/                          -> ServerScriptService.Server
@@ -182,7 +182,7 @@ src/
       Combat/        CombatFeedbackController.luau (números de dano, hit flash)
       World/         MonsterRenderer.luau (pool de modelos, interpolação, barra de vida, colisor local)
       Items/         InventoryController.luau (espelho do inventário e da ficha), InventoryPanelController.luau (StarterGui.InventoryPanel: grade, equipamento, tooltip com imagem no hover + comparação com Shift, arrastar e soltar), DropTarget.luau (alvo do arrastar + pedido validado), TooltipFocus.luau (hover mostra, clique fixa), TooltipLayout.luau
-      Loot/          LootController.luau (item no chão só do dono, rótulo clicável)
+      Loot/          LootController.luau (item no chão só do dono, rótulo clicável; shard coletado sozinho ao passar perto)
       Forge/         ForgeController.luau, UI/
       HUD/           HUDController.luau, UI/
       Audio/         AudioController.luau

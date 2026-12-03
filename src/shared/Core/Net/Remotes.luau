@@ -270,11 +270,18 @@ export type ForgeResultPayload = {
 export type ForgeRejectedPayload = { uid: string, code: string }
 
 -- Loot no chão (Loot): só o dono recebe. `dropId` é único no servidor.
-export type GroundDrop = { dropId: number, item: ItemTypes.ItemInstance, position: Vector3 }
+-- Um drop no chão é um item (vai para a grade) OU um stack de shards (vai para os materiais).
+export type GroundShard = { affixId: string, amount: number }
+export type GroundDrop = {
+	dropId: number,
+	item: ItemTypes.ItemInstance?,
+	shard: GroundShard?,
+	position: Vector3,
+}
 export type LootDroppedPayload = { drops: { GroundDrop } }
 export type LootRemovedPayload = { dropIds: { number } }
 export type PickupLootPayload = { dropId: number }
--- Motivo da recusa: "InventoryFull" | "TooFar" | "Unknown" (string `loot.error.<code>`).
+-- Motivo da recusa: "InventoryFull" | "TooFar" | "Unknown" | "NotReady" (string `loot.error.<code>`).
 export type PickupRejectedPayload = { dropId: number, code: string }
 
 -- Eventos -------------------------------------------------------------------

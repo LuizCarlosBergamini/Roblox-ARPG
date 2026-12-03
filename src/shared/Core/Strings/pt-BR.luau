@@ -144,6 +144,26 @@ local strings: { [string]: string } = {
 	["affix.ShadowResistance"] = "+{value}% de resistência a Sombra",
 	["affix.HealthRegen"] = "+{value} de Vida regenerada por segundo",
 	["affix.LifeLeech"] = "{value}% do dano causado vira Vida",
+	-- Nome curto do affix (shards, lista da forja).
+	["affixName.AddedDamage"] = "Dano adicional",
+	["affixName.IncreasedDamage"] = "Dano aumentado",
+	["affixName.AddedFireDamage"] = "Dano de Fogo",
+	["affixName.AddedLightningDamage"] = "Dano de Raio",
+	["affixName.MaxHealth"] = "Vida máxima",
+	["affixName.MaxEnergy"] = "Energia máxima",
+	["affixName.Armor"] = "Armadura",
+	["affixName.IncreasedArmor"] = "Armadura aumentada",
+	["affixName.CritChance"] = "Chance de crítico",
+	["affixName.CritMultiplier"] = "Multiplicador de crítico",
+	["affixName.AttackSpeed"] = "Velocidade de ataque",
+	["affixName.EnergyRegen"] = "Regeneração de Energia",
+	["affixName.MoveSpeed"] = "Velocidade de movimento",
+	["affixName.FireResistance"] = "Resistência a Fogo",
+	["affixName.IceResistance"] = "Resistência a Gelo",
+	["affixName.LightningResistance"] = "Resistência a Raio",
+	["affixName.ShadowResistance"] = "Resistência a Sombra",
+	["affixName.HealthRegen"] = "Regeneração de Vida",
+	["affixName.LifeLeech"] = "Roubo de Vida",
 
 	["inventory.title"] = "Inventário",
 	["inventory.open"] = "Itens",
@@ -205,6 +225,9 @@ local strings: { [string]: string } = {
 	["loot.error.InventoryFull"] = "Inventário cheio!",
 	["loot.error.TooFar"] = "Muito longe do item.",
 	["loot.error.Unknown"] = "O item não está mais aí.",
+	["loot.error.NotReady"] = "Carregando seus dados...",
+	["loot.shard"] = "Shard: {affix}",
+	["loot.shardPicked"] = "+{amount} shard: {affix}",
 }
 
 return table.freeze(strings)
