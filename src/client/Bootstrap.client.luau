@@ -21,6 +21,8 @@ Lifecycle.run({
 	Domains.Progression.UnlockPanelController,
 	Domains.Items.InventoryController,
 	Domains.Items.InventoryPanelController,
+	Domains.Forge.ForgeController,
+	Domains.Forge.ForgePanelController,
 	Domains.Input.TouchAimController,
 	Domains.World.MonsterRenderer,
 	Domains.World.MonsterVfxController,

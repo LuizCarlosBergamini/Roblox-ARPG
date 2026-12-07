@@ -1,6 +1,6 @@
 --!strict
--- Lado do cliente do inventário: espelho do `Inventory` (snapshot completo) e da ficha
--- `CharacterStats` vindos do servidor, e os pedidos de equipar/desequipar/mover/jogar fora.
+-- Lado do cliente do inventário: espelho do `Inventory` (snapshot completo), da ficha
+-- `CharacterStats` e dos materiais (`Materials`), e os pedidos de equipar/desequipar/mover/jogar fora.
 -- O servidor decide; a tela (InventoryPanelController) só desenha e valida antes de pedir.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -8,6 +8,7 @@ local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
 local InventoryRules = require(ReplicatedStorage.Shared.Domains.Items.InventoryRules)
+local Materials = require(ReplicatedStorage.Shared.Domains.Items.Materials)
 
 local InventoryController = {
 	name = "InventoryController",
@@ -15,12 +16,16 @@ local InventoryController = {
 	changed = Signal.new() :: Signal.Signal<>,
 	-- A ficha de atributos mudou.
 	statsChanged = Signal.new() :: Signal.Signal<>,
+	-- Os materiais (shards) mudaram.
+	materialsChanged = Signal.new() :: Signal.Signal<>,
 	-- (código) — o servidor recusou uma operação (string `inventory.error.<código>`).
 	rejected = Signal.new() :: Signal.Signal<string>,
 	received = false, -- já chegou o primeiro snapshot?
 	-- Espelho somente leitura (substituído a cada snapshot; nunca mexa nele).
 	state = InventoryRules.new() :: InventoryRules.State,
 	stats = {} :: { [string]: number },
+	-- Espelho dos materiais do realm (snapshot `Materials`; somente leitura).
+	materials = {} :: Materials.Materials,
 }
 
 local ctx: Lifecycle.Context
@@ -52,6 +57,10 @@ function InventoryController:init(context)
 	ctx.net.onClient(Remotes.events.CharacterStats, function(payload: Remotes.CharacterStatsPayload)
 		InventoryController.stats = payload :: any
 		InventoryController.statsChanged:fire()
+	end)
+	ctx.net.onClient(Remotes.events.Materials, function(payload: Remotes.MaterialsPayload)
+		InventoryController.materials = payload.materials
+		InventoryController.materialsChanged:fire()
 	end)
 	ctx.net.onClient(Remotes.events.InventoryRejected, function(payload: Remotes.InventoryRejectedPayload)
 		InventoryController.rejected:fire(payload.code)

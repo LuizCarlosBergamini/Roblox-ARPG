@@ -20,6 +20,7 @@ export type ActionName =
 	| "SupportPanel"
 	| "UnlockPanel"
 	| "InventoryPanel"
+	| "ForgePanel"
 
 -- Botões simples (toque = ação) de StarterGui.MobileControls. Os botões de técnica
 -- (Tech1..Tech5) têm mira por arrasto e ficam no TouchAimController.
@@ -28,12 +29,14 @@ local TOUCH_BUTTONS: { [string]: ActionName } = {
 	SupportButton = "SupportPanel",
 	UnlockButton = "UnlockPanel",
 	InventoryButton = "InventoryPanel",
+	ForgeButton = "ForgePanel",
 }
 
--- Teclas dos painéis de suportes, de desbloqueios e de inventário.
+-- Teclas dos painéis de suportes, de desbloqueios, de inventário e da forja.
 local SUPPORT_PANEL_KEY = Enum.KeyCode.K
 local UNLOCK_PANEL_KEY = Enum.KeyCode.L
 local INVENTORY_PANEL_KEY = Enum.KeyCode.I
+local FORGE_PANEL_KEY = Enum.KeyCode.G
 
 -- Teclas da barra de técnicas (slot = índice). Mudar controles = mudar só aqui.
 local TECHNIQUE_KEYS: { Enum.KeyCode } = {
@@ -61,7 +64,7 @@ local InputController = {
 	--   carregadas disparam ao soltar); direction só quando o jogador mirou (arrasto no mobile);
 	--   fromTouch = veio de um botão de toque (sem direção → auto-mira no inimigo mais próximo);
 	--   SupportPanel → abre/fecha o painel de suportes; UnlockPanel → a tela de desbloqueios;
-	--   InventoryPanel → a tela de inventário.
+	--   InventoryPanel → a tela de inventário; ForgePanel → a forja (com o inventário ao lado).
 	action = Signal.new() :: Signal.Signal<ActionName, number, Vector3?, boolean?>,
 }
 
@@ -174,6 +177,13 @@ function InputController:start()
 		end
 		return Enum.ContextActionResult.Sink
 	end, false, INVENTORY_PANEL_KEY)
+
+	ContextActionService:BindAction("ForgePanel", function(_name, state, _input)
+		if state == Enum.UserInputState.Begin then
+			InputController.action:fire("ForgePanel", 1, nil, false)
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, FORGE_PANEL_KEY)
 
 	UserInputService.InputChanged:Connect(function(input, gameProcessed)
 		if not gameProcessed and input.UserInputType == Enum.UserInputType.MouseWheel then

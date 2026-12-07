@@ -181,9 +181,9 @@ src/
       Techniques/    TechniqueController.luau, AimMath.luau (contas puras de mira), OwnCastPredictor.luau (meu lançamento desenhado na hora), VFX/<TechniqueId>.luau
       Combat/        CombatFeedbackController.luau (números de dano, hit flash)
       World/         MonsterRenderer.luau (pool de modelos, interpolação, barra de vida, colisor local)
-      Items/         InventoryController.luau (espelho do inventário e da ficha), InventoryPanelController.luau (StarterGui.InventoryPanel: grade, equipamento, tooltip com imagem no hover + comparação com Shift, arrastar e soltar), DropTarget.luau (alvo do arrastar + pedido validado), TooltipFocus.luau (hover mostra, clique fixa), TooltipLayout.luau
+      Items/         InventoryController.luau (espelho do inventário, da ficha e dos materiais), InventoryPanelController.luau (StarterGui.InventoryPanel: grade, equipamento, tooltip com imagem no hover + comparação com Shift, arrastar e soltar), DropTarget.luau (alvo do arrastar + pedido validado), TooltipFocus.luau (hover mostra, clique fixa), TooltipLayout.luau
       Loot/          LootController.luau (item no chão só do dono, rótulo clicável; shard coletado sozinho ao passar perto), PickupFeed.luau (lista de coletas à esquerda: agrupa o mesmo shard, máximo de linhas)
-      Forge/         ForgeController.luau, UI/
+      Forge/         ForgeController.luau (pedido ForgeCraft e respostas), ForgePanelController.luau (StarterGui.ForgePanel: abre com G, inventário encaixado à direita, clique no item o põe na forja), ForgeView.luau (modelo puro da tela: linhas +/↑, lista de shards, prévia de custo)
       HUD/           HUDController.luau, UI/
       Audio/         AudioController.luau
   character/Health.server.luau     # -> StarterCharacterScripts.Health (vazio: desliga a regen padrão do Roblox)
@@ -384,7 +384,10 @@ O jogo é **uma experiencia com vários places**: o hub e cada ato ficam num pla
 **Cada place declara no Workspace** (Attributes, lidos por `AreaService.PLACE_SPEC`):
 - `HasMonsters` (boolean): o place tem monstros (áreas de combate de `Data/Areas` montadas a partir de `Workspace.<AreaId>`)? `false` no hub. Faltando, vale `true` com aviso; `StudioAssets.spec` exige que todo place declare. Com `false`, os testes do greybox da área padrão não se aplicam.
 
-**Assets compartilhados** (`ReplicatedStorage.Config`, `ReplicatedStorage.Assets`, telas do `StarterGui`, grupo de colisão `Spectre`) existem em cada place. Enquanto não forem Packages, uma mudança num place tem que ser copiada para os outros.
+**Assets compartilhados são Roblox Packages** (AutoUpdate ligado): `ReplicatedStorage.Config`, `ReplicatedStorage.Assets` e as telas do `StarterGui` (`StudioAssets.spec` exige o `PackageLink`). O grupo de colisão `Spectre` não entra em Package: crie-o em cada place.
+- Mudar um asset compartilhado = editar num place e **botão direito → Publish to Package**; os outros places recebem ao abrir (AutoUpdate). Depois de editar pelo MCP, lembre o usuário de publicar.
+- Tela nova: crie num place, **Convert to Package** (usuário; não há API), ligue o AutoUpdate, copie para os outros places e acrescente o nome em `SHARED_SCREENS` do `StudioAssets.spec`.
+- O aviso "This object has 3D content but is not a Model" ao converter a pasta `Assets` pode ser aceito: ela não é movida no mundo, e clonar templates não altera o Package.
 
 **Places atuais** (ainda com os nomes antigos; renomear em Game Settings → Places):
 | Place | placeId | Conteúdo | `HasMonsters` |

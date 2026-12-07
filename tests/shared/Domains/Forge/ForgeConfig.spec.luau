@@ -52,6 +52,15 @@ return function(t: any)
 		expect.truthy(ForgeOps.AddAffix and ForgeOps.UpgradeAffix and ForgeOps.Salvage)
 	end)
 
+	-- A tela da forja mostra `forge.result.<op>` depois de cada craft aceito.
+	t.test("every op has a result string", function()
+		for id in ForgeOps do
+			if not ptBR[`forge.result.{id}`] then
+				error(`falta a string forge.result.{id}`)
+			end
+		end
+	end)
+
 	t.test("every refusal code has a player-facing string", function()
 		-- Códigos das regras + os do ForgeService (posse do item).
 		local codes: { string } = { "UnknownItem", "ItemEquipped" }

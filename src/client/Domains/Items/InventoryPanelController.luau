@@ -8,7 +8,10 @@
 --   • Passar o mouse mostra o tooltip do item (texto do ItemText + imagem); Shift compara com o
 --     equipado no mesmo slot. Tocar/clicar seleciona e fixa o tooltip, sempre com a comparação
 --     (Q18), + botões Equipar/Desequipar/Jogar no chão (TooltipFocus decide qual mostrar).
---     Clique direito equipa/desequipa.
+--     Clique direito equipa/desequipa. Clicar num item também avisa `itemActivated` (a forja usa
+--     para pôr o item nela).
+--   • Encaixado (`setDocked`): com a forja aberta, a janela vai para a metade direita (Attributes
+--     Docked*); fora disso, volta ao lugar do Studio.
 --   • Arrastar (mouse e toque, um só tratador de ponteiro): fantasma segue o dedo; ao soltar,
 --     DropTarget decide célula, slot ou fora da janela (= chão, Q16) e valida com as mesmas
 --     InventoryRules do servidor antes de pedir.
@@ -19,6 +22,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
+local Signal = require(ReplicatedStorage.Shared.Core.Signal)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
 local EquipmentSlots = require(ReplicatedStorage.Shared.Domains.Items.Data.EquipmentSlots)
 local InventoryRules = require(ReplicatedStorage.Shared.Domains.Items.InventoryRules)
@@ -92,12 +96,20 @@ local InventoryPanelController = {
 		ImplicitColor = { default = Color3.fromRGB(200, 200, 200) },
 		AffixColor = { default = Color3.fromRGB(140, 180, 255) },
 		RequirementFailColor = { default = Color3.fromRGB(255, 90, 90) },
+		-- Janela encaixada ao lado da forja (metade direita).
+		DockedPosition = { default = UDim2.new(0.5, 6, 0.5, 0) },
+		DockedAnchorPoint = { default = Vector2.new(0, 0.5) },
+		DockedSize = { default = UDim2.new(0.5, -18, 0.92, 0) },
 	} :: Attributes.Spec),
 	ICON_SPEC = ICON_SPEC,
 	-- ReplicatedStorage.Config.<nome>
 	ICON_CONFIG = "ItemIcons",
 	RARITY_CONFIG = "Loot", -- cores por raridade (<Raridade>Color), as mesmas do rótulo no chão
 	TOOLTIP_NAMES = table.freeze({ "Tooltip", "CompareTooltip" }),
+	-- (uid) — o jogador clicou/tocou num item (mochila ou equipado), sem arrastar.
+	itemActivated = Signal.new() :: Signal.Signal<string>,
+	-- (aberto) — a tela abriu ou fechou.
+	openChanged = Signal.new() :: Signal.Signal<boolean>,
 }
 
 type InventoryController = typeof(require(script.Parent.InventoryController))
@@ -134,6 +146,10 @@ local press: Press? = nil
 local ghost: GuiObject? = nil
 local messageToken = 0
 local emptyBorderColor = Color3.new(1, 1, 1)
+local docked = false
+type WindowLayout = { position: UDim2, anchor: Vector2, size: UDim2 }
+-- Lugar da janela feito no Studio (volta para ele ao desencaixar).
+local homeLayout: WindowLayout? = nil
 
 local function find(parent: Instance, name: string, className: string): any
 	local child = parent:FindFirstChild(name, true)
@@ -670,6 +686,9 @@ local function onPointerEnded(input: InputObject)
 		-- Toque/clique sem arrastar: seleciona (de novo no mesmo item = desmarca).
 		local item = itemAt(current.place)
 		selectedUid = if item and item.uid ~= selectedUid then item.uid else nil
+		if item then
+			InventoryPanelController.itemActivated:fire(item.uid)
+		end
 	end
 	stopDrag()
 	redraw()
@@ -734,19 +753,47 @@ function InventoryPanelController.isOpen(): boolean
 	return gui ~= nil and (gui :: ScreenGui).Enabled
 end
 
+local function applyDock()
+	local panel = gui
+	local window: GuiObject? = panel and find(panel, "Window", "GuiObject")
+	if not window then
+		return
+	end
+	local home: WindowLayout = homeLayout
+		or { position = window.Position, anchor = window.AnchorPoint, size = window.Size }
+	homeLayout = home
+	window.Position = if docked then settings.DockedPosition else home.position
+	window.AnchorPoint = if docked then settings.DockedAnchorPoint else home.anchor
+	window.Size = if docked then settings.DockedSize else home.size
+end
+
+-- Encaixa a janela ao lado da forja (true) ou devolve ao lugar do Studio (false).
+function InventoryPanelController.setDocked(value: boolean)
+	docked = value
+	applyDock()
+	if InventoryPanelController.isOpen() then
+		task.defer(placeFocusedTooltips)
+	end
+end
+
 function InventoryPanelController.setOpen(open: boolean)
 	local panel = gui
 	if not panel then
 		return
 	end
+	local changed = panel.Enabled ~= open
 	panel.Enabled = open
 	stopDrag()
 	selectedUid = nil
 	hoveredPlace = nil
 	if open then
 		readConfig()
+		applyDock()
 		drawStats()
 		redraw()
+	end
+	if changed then
+		InventoryPanelController.openChanged:fire(open)
 	end
 end
 
