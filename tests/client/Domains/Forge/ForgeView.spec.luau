@@ -219,6 +219,26 @@ return function(t: any)
 		end)
 	end)
 
+	t.describe("pending request", function()
+		-- Bug: cliques rápidos passavam do limite de chamadas, o servidor descartava o pedido sem responder
+		-- e os botões da forja ficavam desabilitados até fechar a tela.
+		t.test("expires without a reply", function()
+			local pending: ForgeView.Pending = { uid = "u", sentAt = 10 }
+			expect.truthy(ForgeView.isPending(pending, 10))
+			expect.truthy(ForgeView.isPending(pending, 10 + ForgeView.REPLY_TIMEOUT - 0.01))
+			expect.falsy(ForgeView.isPending(pending, 10 + ForgeView.REPLY_TIMEOUT))
+			expect.falsy(ForgeView.isPending(nil, 10))
+		end)
+
+		-- A resposta libera; a de outro item (atrasada) não mexe no pedido atual.
+		t.test("only a reply about the same item settles it", function()
+			local pending: ForgeView.Pending = { uid = "u", sentAt = 10 }
+			expect.equal(ForgeView.afterReply(pending, "u"), nil)
+			expect.equal(ForgeView.afterReply(pending, "other"), pending)
+			expect.equal(ForgeView.afterReply(nil, "u"), nil)
+		end)
+	end)
+
 	t.describe("resolveItem", function()
 		local function state(): InventoryRules.State
 			local s = InventoryRules.new(3)

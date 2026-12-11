@@ -60,9 +60,27 @@ export type Model = {
 	salvage: ForgeTypes.CostRange?, -- quantos shards o desmanchar dá (mín..máx)
 }
 
+-- Pedido mandado ao servidor, esperando a resposta (evita clique duplo).
+export type Pending = { uid: string, sentAt: number }
+
 local UPGRADE = ForgeOps.UpgradeAffix :: ForgeTypes.ForgeOp
 
-local ForgeView = {}
+local ForgeView = {
+	-- s sem resposta até liberar os botões: o servidor descarta sem avisar o pedido que passa do limite
+	-- de chamadas. Bem acima de uma ida e volta ruim (~0,6 s).
+	REPLY_TIMEOUT = 2,
+}
+
+-- Ainda espera a resposta em `now`?
+function ForgeView.isPending(pending: Pending?, now: number): boolean
+	return pending ~= nil and now - pending.sentAt < ForgeView.REPLY_TIMEOUT
+end
+
+-- O que continua esperando depois da resposta sobre o item `uid`: a de outro item (atrasada, de um
+-- pedido que já tinha expirado) não libera o pedido atual.
+function ForgeView.afterReply(pending: Pending?, uid: string): Pending?
+	return if pending and pending.uid == uid then nil else pending
+end
 
 -- Item na forja a partir do inventário: só item da mochila (equipado precisa sair antes).
 -- (item, nil) ou (nil, "UnknownItem" | "ItemEquipped").
