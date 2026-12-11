@@ -275,5 +275,4 @@ if __name__ == "__main__":
             f.write(svg(layout, stats))
     with open(os.path.join(HERE, f"act1-layout-{APPROVED}.json"), "w", encoding="utf-8") as f:
         json.dump(export(LAYOUTS[APPROVED]), f, indent=2)
-        f.write("
-")
+        f.write("\n")
