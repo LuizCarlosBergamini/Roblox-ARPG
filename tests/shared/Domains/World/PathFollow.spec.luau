@@ -33,6 +33,22 @@ return function(t: any)
 		end)
 	end)
 
+	t.describe("usesPath", function()
+		-- Bug: voltando para casa, o monstro ficava preso contra uma parede de frente.
+		t.test("returning home uses a path only when a wall is in the way", function()
+			expect.truthy(PathFollow.usesPath("ReturnHome", false))
+			expect.falsy(PathFollow.usesPath("ReturnHome", true))
+		end)
+
+		t.test("chasing without sight always uses a path, other actions never do", function()
+			expect.truthy(PathFollow.usesPath("PathTo", false))
+			expect.truthy(PathFollow.usesPath("PathTo", true))
+			for _, kind in { "Idle", "MoveTo", "Hold", "BeginWindup", "Strike" } do
+				expect.falsy(PathFollow.usesPath(kind, false))
+			end
+		end)
+	end)
+
 	t.describe("needsRepath", function()
 		-- Nunca antes do intervalo, nem quando o caminho falhou (sem enxurrada de pedidos).
 		t.test("never before the interval, even without a path", function()

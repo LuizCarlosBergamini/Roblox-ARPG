@@ -36,6 +36,7 @@ local MonsterScaling = require(ReplicatedStorage.Shared.Domains.World.MonsterSca
 local MonsterScheduler = require(ReplicatedStorage.Shared.Domains.World.MonsterScheduler)
 local MonsterSnapshot = require(ReplicatedStorage.Shared.Domains.World.MonsterSnapshot)
 local MonsterSteering = require(ReplicatedStorage.Shared.Domains.World.MonsterSteering)
+local PathFollow = require(ReplicatedStorage.Shared.Domains.World.PathFollow)
 local SpatialHash = require(ReplicatedStorage.Shared.Domains.World.SpatialHash)
 local CombatQuery = require(script.Parent.Parent.Combat.CombatQuery)
 local CombatServiceModule = require(script.Parent.Parent.Combat.CombatService)
@@ -292,9 +293,6 @@ local function think(record: Record, now: number, serverNow: number)
 	local hasLineOfSight = nil
 	if targetPosition then
 		hasLineOfSight = CombatQuery.bodyWallHit(record.position, targetPosition - record.position) == nil
-		if hasLineOfSight then
-			MonsterNavigator.forget(record.id)
-		end
 	end
 	local combatant = record.combatant
 	local action = MonsterAI.step(record.ai, {
@@ -311,9 +309,17 @@ local function think(record: Record, now: number, serverNow: number)
 
 	local goal: Vector3? = nil
 	local stop = 0
+	-- Linha reta livre até onde o monstro quer ir: a casa, se está voltando; senão o alvo.
+	local straightIsClear = hasLineOfSight == true
+	if action.kind == "ReturnHome" and action.position then
+		straightIsClear = CombatQuery.bodyWallHit(record.position, action.position - record.position) == nil
+	end
+	if straightIsClear then
+		MonsterNavigator.forget(record.id)
+	end
 	if action.kind == "MoveTo" and action.position then
 		goal, stop = action.position, action.stop or 0
-	elseif action.kind == "PathTo" and action.position then
+	elseif action.position and PathFollow.usesPath(action.kind, straightIsClear) then
 		local point, final = MonsterNavigator.next(record.id, def.bodyRadius, record.position, action.position, now)
 		goal, stop = point, if final then action.stop or 0 else 0
 	elseif action.kind == "ReturnHome" and action.position then

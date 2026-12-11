@@ -1,6 +1,6 @@
 --!strict
--- Caminhos para monstros sem Humanoid. Só é usado quando a IA pede PathTo (sem linha de visão
--- até o alvo). PathfindingService trabalha só com posições, então serve sem corpo no servidor.
+-- Caminhos para monstros sem Humanoid. Só é usado sem linha reta livre até o alvo ou até a casa
+-- (PathFollow.usesPath). PathfindingService trabalha só com posições, então serve sem corpo no servidor.
 -- O cálculo é assíncrono (ComputeAsync espera): enquanto não chega, o monstro vai reto.
 -- Recalcula no máximo a cada PATH_RECOMPUTE_INTERVAL e com no máximo PATH_MAX_CONCURRENT
 -- cálculos ao mesmo tempo no servidor inteiro.
@@ -92,7 +92,7 @@ function MonsterNavigator.next(
 	return state.waypoints[state.index], false
 end
 
--- O monstro voltou a ver o alvo (ou sumiu): esquece o caminho.
+-- O monstro voltou a ter a linha reta livre (ou sumiu): esquece o caminho.
 function MonsterNavigator.forget(id: number)
 	states[id] = nil
 end

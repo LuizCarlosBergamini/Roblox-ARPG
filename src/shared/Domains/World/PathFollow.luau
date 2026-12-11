@@ -15,6 +15,12 @@ function PathFollow.advance(waypoints: { Vector3 }, index: number, position: Vec
 	return current
 end
 
+-- Esta ação segue um caminho calculado? Perseguir sem visão (PathTo) sempre; voltar para casa só
+-- se uma parede corta a linha reta (senão o monstro ficaria empurrando a parede para sempre).
+function PathFollow.usesPath(actionKind: string, straightIsClear: boolean): boolean
+	return actionKind == "PathTo" or (actionKind == "ReturnHome" and not straightIsClear)
+end
+
 -- Precisa recalcular? Nunca antes de `interval` desde a última tentativa (um caminho que falha
 -- não vira uma enxurrada de pedidos). Depois disso: sem caminho, caminho acabado, ou o alvo
 -- andou mais que `reach` desde o cálculo. Sem tentativa anterior, use computedAt = -math.huge.
