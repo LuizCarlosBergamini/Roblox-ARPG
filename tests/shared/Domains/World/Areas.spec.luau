@@ -65,13 +65,33 @@ return function(t: any)
 			expect.truthy(monster)
 			expect.equal(monster.behavior, "Boss")
 			expect.truthy(validLevel(def.level + boss.levelOffset))
+			expect.truthy(boss.resetDelay > 0)
 		end)
+	end)
+
+	-- Ato 1: cada área começa acima do pacote mais forte da anterior, e só a última tem chefe, acima
+	-- de tudo (o jogador nunca encontra um trecho mais fácil ao avançar).
+	t.test("the act gets harder from area to area and ends with the boss", function()
+		local strongest = 0
+		for _, id in { "Area1", "Area2", "Area3" } do
+			local def = Areas.defs[id]
+			local top = 0
+			for _, pack in def.packs do
+				local level = def.level + pack.levelOffset
+				expect.truthy(level > strongest)
+				top = math.max(top, level)
+			end
+			strongest = top
+			expect.equal(def.boss ~= nil, id == "Area3")
+			if def.boss then
+				expect.truthy(def.level + def.boss.levelOffset > top)
+			end
+		end
 	end)
 
 	t.test("level is valid and delays are positive", function()
 		each(function(_, def)
 			expect.truthy(validLevel(def.level))
-			expect.truthy(def.resetDelay > 0)
 		end)
 		expect.truthy(Areas.TICK > 0)
 		expect.truthy(Areas.ARENA_RETURN_MARGIN >= 0)

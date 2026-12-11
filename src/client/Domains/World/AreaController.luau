@@ -6,7 +6,7 @@
 --   • faixa de vitória: StarterGui.Banner (Label com Attribute StringKey) por `Duration` s;
 --   • previsão de acerto: de fora da arena o chefe não leva dano (canHitMonster);
 --   • checkpoints (Workspace.<AreaId>.Checkpoints/<Part>): o ativo do jogador local fica com a
---     cor ActiveColor, os outros com InactiveColor (Attributes de cada marcador), só neste cliente.
+--     cor ActiveColor, os outros (de todas as áreas) com InactiveColor (Attributes de cada marcador), só neste cliente.
 -- O servidor garante a regra de qualquer jeito (participante fora da arena volta para dentro).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,6 +17,7 @@ local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
 local AreaRules = require(ReplicatedStorage.Shared.Domains.World.AreaRules)
+local RespawnRules = require(ReplicatedStorage.Shared.Domains.World.RespawnRules)
 local Areas = require(ReplicatedStorage.Shared.Domains.World.Data.Areas)
 local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
 
@@ -47,8 +48,8 @@ local net: NetModule.Net
 local player = Players.LocalPlayer
 -- Último estado de cada área (o portão pode chegar depois, por streaming).
 local latest: { [string]: Remotes.BossFightPayload } = {}
--- Checkpoint ativo do jogador local em cada área ("" = nenhum).
-local activeCheckpoint: { [string]: string } = {}
+-- Checkpoint ativo do jogador local (nil = nenhum).
+local activeCheckpoint: RespawnRules.ActiveCheckpoint? = nil
 local bannerToken = 0
 
 local function applyGate(gate: BasePart, payload: Remotes.BossFightPayload)
@@ -66,7 +67,9 @@ end
 
 local function applyCheckpoint(areaId: string, part: BasePart)
 	local values = Attributes.read(part, AreaController.CHECKPOINT_SPEC)
-	part.Color = if activeCheckpoint[areaId] == part.Name then values.ActiveColor else values.InactiveColor
+	local active = activeCheckpoint
+	local isActive = active ~= nil and active.areaId == areaId and active.checkpointId == part.Name
+	part.Color = if isActive then values.ActiveColor else values.InactiveColor
 end
 
 local function applyCheckpoints(areaId: string)
@@ -166,9 +169,13 @@ function AreaController.canHitMonster(monsterId: number): boolean
 end
 
 local function onCheckpointReached(payload: Remotes.CheckpointReachedPayload)
-	activeCheckpoint[payload.areaId] = payload.checkpointId
+	local previous = activeCheckpoint
+	activeCheckpoint = RespawnRules.nextActive(previous, payload)
 	watchArea(payload.areaId)
 	applyCheckpoints(payload.areaId)
+	if previous and previous.areaId ~= payload.areaId then
+		applyCheckpoints(previous.areaId)
+	end
 end
 
 function AreaController:init(ctx: Lifecycle.Context)

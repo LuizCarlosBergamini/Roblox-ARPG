@@ -20,6 +20,8 @@ export type PackDef = {
 export type AreaBoss = {
 	monsterId: string,
 	levelOffset: number,
+	-- Vitória sobre o chefe → a área dele reinicia (pacotes renascem) depois deste tempo (s).
+	resetDelay: number,
 }
 
 export type AreaDef = {
@@ -28,13 +30,11 @@ export type AreaDef = {
 	level: number,
 	-- packId → pacote. Cada packId tem um marcador em Workspace.<id>.Packs (Attribute PackId).
 	packs: { [string]: PackDef },
-	boss: AreaBoss?,
+	boss: AreaBoss?, -- sem chefe, a área não precisa de arena no Studio e não reinicia
 	-- Modificadores da área (mesmo Modifier de tudo). Vazio no MVP; mapas do endgame usam.
 	modifiers: { Types.Modifier },
 	-- Recompensas da área (XP/loot extra). Vazio no MVP.
 	rewards: { [string]: number },
-	-- Vitória sobre o chefe → a área reinicia (pacotes renascem) depois deste tempo (s).
-	resetDelay: number,
 }
 
 return {}
