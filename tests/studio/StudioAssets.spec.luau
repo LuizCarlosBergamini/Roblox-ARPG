@@ -1,6 +1,7 @@
 --!strict
 -- Contrato entre o código e os assets feitos no Studio (CLAUDE.md §16).
 -- Se um designer apagar/renomear um asset ou colocar um valor inválido, este spec falha.
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 local Players = game:GetService("Players")
@@ -8,9 +9,11 @@ local StarterGui = game:GetService("StarterGui")
 local StarterPlayer = game:GetService("StarterPlayer")
 
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
+local PlaceConfig = require(ReplicatedStorage.Shared.Core.PlaceConfig)
 local ptBR: { [string]: string } = require(ReplicatedStorage.Shared.Core.Strings["pt-BR"]) :: any
 local AreaRules = require(ReplicatedStorage.Shared.Domains.World.AreaRules)
 local Areas = require(ReplicatedStorage.Shared.Domains.World.Data.Areas)
+local InteractionRules = require(ReplicatedStorage.Shared.Domains.World.InteractionRules)
 local RespawnRules = require(ReplicatedStorage.Shared.Domains.World.RespawnRules)
 local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
@@ -35,6 +38,7 @@ local ForgePanelController = require(ClientDomains.Forge.ForgePanelController)
 local MonsterRenderer = require(ClientDomains.World.MonsterRenderer)
 local MonsterVfxController = require(ClientDomains.World.MonsterVfxController)
 local AreaController = require(ClientDomains.World.AreaController)
+local InteractionController = require(ClientDomains.World.InteractionController)
 local RespawnController = require(ClientDomains.World.RespawnController)
 local AreaService = require(ServerScriptService.Server.Domains.World.AreaService)
 
@@ -489,21 +493,68 @@ return function(t: any)
 		return part :: BasePart
 	end
 
-	-- Cada place (hub, atos) declara no Workspace se tem monstros; sem monstros, sem greybox.
+	-- Cada place (hub, atos) declara no Workspace se tem monstros (sem monstros, sem greybox) e se
+	-- permite técnicas.
 	local function placeHasMonsters(): boolean
-		return Attributes.sanitize(workspace:GetAttributes(), AreaService.PLACE_SPEC).HasMonsters
+		return PlaceConfig.current().hasMonsters
 	end
 
-	t.test("the Workspace declares whether this place has monsters", function()
-		expectNoProblems(workspace, AreaService.PLACE_SPEC)
+	t.test("the Workspace declares whether this place has monsters and allows techniques", function()
+		expectNoProblems(workspace, PlaceConfig.SPEC)
 	end)
 
 	t.test("a place without the HasMonsters attribute keeps its monsters", function()
-		expect.truthy(Attributes.sanitize({}, AreaService.PLACE_SPEC).HasMonsters)
-		expect.falsy(Attributes.sanitize({ HasMonsters = false }, AreaService.PLACE_SPEC).HasMonsters)
-		expect.truthy(Attributes.sanitize({ HasMonsters = true }, AreaService.PLACE_SPEC).HasMonsters)
+		expect.truthy(PlaceConfig.fromAttributes({}).hasMonsters)
+		expect.falsy(PlaceConfig.fromAttributes({ HasMonsters = false }).hasMonsters)
+		expect.truthy(PlaceConfig.fromAttributes({ HasMonsters = true }).hasMonsters)
 		-- Tipo errado vale o padrão (com aviso), não desliga os monstros.
-		expect.truthy(Attributes.sanitize({ HasMonsters = 0 }, AreaService.PLACE_SPEC).HasMonsters)
+		expect.truthy(PlaceConfig.fromAttributes({ HasMonsters = 0 }).hasMonsters)
+	end)
+
+	-- Todo objeto interativo (tag Interactable) tem uma interação conhecida e um prompt com textos.
+	t.test("every interactable has a known interaction and a localized prompt", function()
+		for _, owner in CollectionService:GetTagged(InteractionRules.TAG) do
+			if not owner:IsDescendantOf(workspace) then
+				continue
+			end
+			local interaction = InteractionRules.parse(owner:GetAttribute("Interaction"))
+			if not interaction then
+				error(`{owner:GetFullName()}: Attribute Interaction desconhecido`)
+			end
+			local prompt = expectChild(owner, "Prompt", "ProximityPrompt") :: ProximityPrompt
+			expectNoProblems(prompt, InteractionController.PROMPT_SPEC)
+			expect.truthy(ptBR[prompt:GetAttribute("ActionKey") :: string])
+			expect.truthy(ptBR[prompt:GetAttribute("ObjectKey") :: string])
+			expect.equal(prompt.KeyboardKeyCode, Enum.KeyCode.E)
+			if interaction == "Travel" then
+				local destination = owner:GetAttribute("Destination")
+				expect.truthy(type(destination) == "string" and destination ~= "")
+			end
+		end
+	end)
+
+	-- O hub (zona segura) tem o NPC que abre a forja; ele é cenário: ancorado e sem scripts.
+	t.test("a safe-zone place has the forge NPC", function()
+		if PlaceConfig.current().allowsTechniques then
+			return
+		end
+		local npc = find(workspace, { "Hub", "ForgeNpc" })
+		if not (npc and npc:IsA("Model")) then
+			error("falta Workspace.Hub.ForgeNpc (Model)")
+		end
+		local model = npc :: Model
+		expect.truthy(CollectionService:HasTag(model, InteractionRules.TAG))
+		expect.equal(model:GetAttribute("Interaction"), "Forge")
+		for _, descendant in model:GetDescendants() do
+			expect.falsy(descendant:IsA("LuaSourceContainer"))
+			if descendant:IsA("BasePart") then
+				expect.truthy(descendant.Anchored)
+				-- Só o Collider (invisível) bloqueia, como nos monstros: membros sólidos sobrepostos
+				-- dão quinas em que o jogador engancha ao rolar contra o NPC.
+				expect.equal(descendant.CanCollide, descendant.Name == "Collider")
+			end
+		end
+		expectChild(model, "Collider", "BasePart")
 	end)
 
 	t.test("the default area has entrance, arena, gate and boss spawn", function()

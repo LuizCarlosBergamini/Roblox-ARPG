@@ -11,7 +11,16 @@ local TechniqueTypes = require(script.Parent.TechniqueTypes)
 export type Cooldowns = { [number]: number }
 
 -- "NoTarget" vem da checagem do efeito (ex.: Passo Relâmpago sem inimigo no alcance).
-export type UseResult = "Ok" | "EmptySlot" | "UnknownTechnique" | "Busy" | "Cooldown" | "Energy" | "NoTarget"
+-- "SafeZone" = o place não permite técnicas (hub; PlaceConfig.allowsTechniques).
+export type UseResult =
+	"Ok"
+	| "SafeZone"
+	| "EmptySlot"
+	| "UnknownTechnique"
+	| "Busy"
+	| "Cooldown"
+	| "Energy"
+	| "NoTarget"
 
 local TechniqueRules = {}
 
@@ -23,6 +32,7 @@ end
 -- `supportDefs` (opcional): suportes encaixados mudam o custo (costMultiplier).
 -- `grace` (opcional, só no servidor, RewindConfig.ARRIVAL_GRACE): a recarga é medida pela chegada
 -- dos pedidos, que varia com a rede; o pedido feito na hora certa pode chegar até `grace` antes.
+-- `safeZone` (opcional): zona segura recusa tudo, antes de qualquer outra checagem.
 function TechniqueRules.canUse(
 	loadout: TechniqueTypes.Loadout,
 	cooldowns: Cooldowns,
@@ -32,8 +42,12 @@ function TechniqueRules.canUse(
 	isBusy: boolean,
 	defs: { [string]: TechniqueTypes.TechniqueDef },
 	supportDefs: SupportResolver.SupportDefs?,
-	grace: number?
+	grace: number?,
+	safeZone: boolean?
 ): (UseResult, TechniqueTypes.TechniqueDef?)
+	if safeZone then
+		return "SafeZone", nil
+	end
 	local instance = loadout[slot]
 	if not instance then
 		return "EmptySlot", nil

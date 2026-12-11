@@ -35,4 +35,14 @@ return function(t: any)
 		expect.falsy(InputMode.showsTouchControls(InputMode.fromLastInput(Type.Keyboard, true)))
 		expect.truthy(InputMode.showsTouchControls(InputMode.fromLastInput(Type.Touch, true)))
 	end)
+
+	-- A barra do PC some no toque e, em qualquer modo, na zona segura.
+	t.test("the technique bar hides on touch and in a safe zone", function()
+		expect.truthy(InputMode.showsTechniqueBar("MouseKeyboard", true))
+		expect.truthy(InputMode.showsTechniqueBar("Gamepad", true))
+		expect.falsy(InputMode.showsTechniqueBar("Touch", true))
+		expect.falsy(InputMode.showsTechniqueBar("MouseKeyboard", false))
+		expect.falsy(InputMode.showsTechniqueBar("Gamepad", false))
+		expect.falsy(InputMode.showsTechniqueBar("Touch", false))
+	end)
 end

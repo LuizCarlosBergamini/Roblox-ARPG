@@ -16,6 +16,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
+local PlaceConfig = require(ReplicatedStorage.Shared.Core.PlaceConfig)
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
 local Supports = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Supports)
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
@@ -196,7 +197,9 @@ local function check(slot: number): (TechniqueRules.UseResult, TechniqueTypes.Te
 		os.clock(),
 		movement.isRolling() or TechniqueController.charging ~= nil,
 		Techniques,
-		Supports
+		Supports,
+		nil,
+		not PlaceConfig.current().allowsTechniques
 	)
 end
 

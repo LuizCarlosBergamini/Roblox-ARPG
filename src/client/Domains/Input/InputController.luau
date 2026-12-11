@@ -9,6 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
+local InteractionRules = require(ReplicatedStorage.Shared.Domains.World.InteractionRules)
 
 local InputMode = require(script.Parent.InputMode)
 
@@ -76,17 +77,32 @@ function InputController.getMode(): InputMode
 	return InputMode.fromLastInput(UserInputService:GetLastInputType(), UserInputService.TouchEnabled)
 end
 
+-- Quem diz se uma tecla está tomada por um prompt visível (InteractionController).
+local keyClaim: ((keyCode: Enum.KeyCode) -> boolean)? = nil
+-- Teclas de técnica cujo aperto foi para a técnica (InteractionRules.routeKey).
+local heldKeys: { [Enum.KeyCode]: boolean } = {}
+
+-- Tecla tomada não lança técnica e passa adiante: com Sink, o ProximityPrompt não a receberia.
+function InputController.setKeyClaim(isClaimed: (keyCode: Enum.KeyCode) -> boolean)
+	keyClaim = isClaimed
+end
+
 local function onTechniqueAction(
 	_name: string,
 	state: Enum.UserInputState,
 	input: InputObject
 ): Enum.ContextActionResult
 	local slot = table.find(TECHNIQUE_KEYS, input.KeyCode) or table.find(TECHNIQUE_GAMEPAD, input.KeyCode)
-	if slot and state == Enum.UserInputState.Begin then
-		InputController.action:fire("Technique", slot, nil, false)
-	elseif slot and (state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel) then
-		InputController.action:fire("TechniqueRelease", slot, nil, false)
+	if not slot or state == Enum.UserInputState.Change then
+		return Enum.ContextActionResult.Sink
 	end
+	local phase: InteractionRules.KeyPhase = if state == Enum.UserInputState.Begin then "Begin" else "End"
+	local claimed = keyClaim ~= nil and keyClaim(input.KeyCode)
+	local outcome = InteractionRules.routeKey(heldKeys, input.KeyCode, phase, claimed)
+	if outcome == "Pass" then
+		return Enum.ContextActionResult.Pass
+	end
+	InputController.action:fire(if outcome == "Press" then "Technique" else "TechniqueRelease", slot, nil, false)
 	return Enum.ContextActionResult.Sink
 end
 

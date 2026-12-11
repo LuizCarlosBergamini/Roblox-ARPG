@@ -248,6 +248,13 @@ local strings: { [string]: string } = {
 	["forge.result.UpgradeAffix"] = "Affix subiu de tier! Potencial −{cost}",
 	["forge.result.Salvage"] = "Item desmanchado! Shards recebidos: {count}",
 
+	-- Objetos interativos do mapa (ProximityPrompt; InteractionController).
+	["interaction.default"] = "Interagir",
+	["interaction.forge.action"] = "Forjar",
+	["interaction.forge.object"] = "Mestre da Forja",
+	["interaction.travel.action"] = "Viajar",
+	["interaction.travel.Act1"] = "Portal do Ato 1",
+
 	["loot.error.InventoryFull"] = "Inventário cheio!",
 	["loot.error.TooFar"] = "Muito longe do item.",
 	["loot.error.Unknown"] = "O item não está mais aí.",

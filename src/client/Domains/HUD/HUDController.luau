@@ -7,8 +7,9 @@
 -- Os dois têm as mesmas peças (TECHNIQUE_WIDGET_PARTS): custo, véu de desabilitado, brilho de
 -- clique e véu/número de recarga. O aviso ("Energia insuficiente!") do PC fica dentro do slot;
 -- no toque é um único MobileControls.TechniqueMessage acima dos botões, longe do polegar.
--- No toque, a barra de técnicas some e cada elemento com o Attribute UDim2 "TouchPosition"
--- vai para essa posição.
+-- No toque, a barra de técnicas some e cada elemento com o Attribute UDim2 "TouchPosition" vai
+-- para essa posição. Na zona segura (hub, PlaceConfig) ela também some, e no PC esses mesmos
+-- elementos (vida, energia, XP) descem para o lugar dela.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -18,11 +19,13 @@ local TweenService = game:GetService("TweenService")
 
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
+local PlaceConfig = require(ReplicatedStorage.Shared.Core.PlaceConfig)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
 local CombatRules = require(ReplicatedStorage.Shared.Domains.Combat.CombatRules)
 local XpCurve = require(ReplicatedStorage.Shared.Domains.Progression.XpCurve)
 local TechniqueRules = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueRules)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
+local InputMode = require(script.Parent.Parent.Input.InputMode)
 local TouchAimController = require(script.Parent.Parent.Input.TouchAimController)
 local HudMath = require(script.Parent.HudMath)
 
@@ -114,6 +117,8 @@ local techniqueBar: GuiObject?
 local widgets: { [number]: { Widget } } = {}
 -- Elemento → (posição do PC, posição no toque) para alternar quando o tipo de input muda.
 local layouts: { [GuiObject]: { pc: UDim2, touch: UDim2 } } = {}
+-- Quanto os elementos descem no PC sem a barra de técnicas (calculado das posições do Studio).
+local dropWithoutBar = 0
 
 local function collectTouchLayouts(hud: Instance)
 	for _, descendant in hud:GetDescendants() do
@@ -122,14 +127,25 @@ local function collectTouchLayouts(hud: Instance)
 			layouts[descendant] = { pc = descendant.Position, touch = touch }
 		end
 	end
+	local bar = techniqueBar
+	if bar then
+		local bottoms: { number } = {}
+		for gui in layouts do
+			table.insert(bottoms, HudMath.bottomOffset(gui.Position, gui.Size, gui.AnchorPoint.Y))
+		end
+		local barBottom = HudMath.bottomOffset(bar.Position, bar.Size, bar.AnchorPoint.Y)
+		dropWithoutBar = HudMath.dropWithoutBar(barBottom, bottoms)
+	end
 end
 
-local function applyLayout(isTouch: boolean)
+local function applyLayout(mode: InputMode.InputMode)
+	local isTouch = InputMode.showsTouchControls(mode)
+	local barVisible = InputMode.showsTechniqueBar(mode, PlaceConfig.current().allowsTechniques)
 	for gui, positions in layouts do
-		gui.Position = if isTouch then positions.touch else positions.pc
+		gui.Position = HudMath.layoutPosition(positions.pc, positions.touch, isTouch, barVisible, dropWithoutBar)
 	end
 	if techniqueBar then
-		techniqueBar.Visible = not isTouch
+		techniqueBar.Visible = barVisible
 	end
 end
 
@@ -153,9 +169,9 @@ local function setBar(bar: Bar, current: number, max: number, labelKey: string)
 end
 
 local function refreshSlots()
-	local mode = input.getMode()
+	local mode: InputMode.InputMode = input.getMode()
 	local showKeys = mode == "MouseKeyboard"
-	applyLayout(mode == "Touch")
+	applyLayout(mode)
 	for index, slot in slots do
 		local def = techniques.getDef(index)
 		if slot.nameLabel then
@@ -464,6 +480,7 @@ function HUDController:start()
 		end
 	end)
 	UserInputService.LastInputTypeChanged:Connect(refreshSlots)
+	PlaceConfig.onAllowsTechniquesChanged(refreshSlots)
 	RunService.RenderStepped:Connect(update)
 end
 

@@ -42,6 +42,18 @@ return function(t: any)
 			expect.equal(TechniqueRules.canUse(loadout(), {}, 1, 50, 0, true, DEFS), "Busy")
 		end)
 
+		-- Zona segura (hub) recusa uma técnica pronta, e vence os outros motivos.
+		t.test("a safe zone rejects every use before any other reason", function()
+			local function use(slot: number, energy: number, busy: boolean, safeZone: boolean?): string
+				return (TechniqueRules.canUse(loadout(), {}, slot, energy, 0, busy, DEFS, nil, nil, safeZone))
+			end
+			expect.equal(use(1, 50, false, true), "SafeZone")
+			expect.equal(use(1, 0, true, true), "SafeZone")
+			expect.equal(use(2, 50, false, true), "SafeZone")
+			expect.equal(use(1, 50, false, false), "Ok")
+			expect.equal(use(1, 50, false, nil), "Ok")
+		end)
+
 		-- Recarga bloqueia; exatamente no fim, libera.
 		t.test("cooldown blocks until exactly its end", function()
 			local cooldowns = TechniqueRules.newCooldowns()
