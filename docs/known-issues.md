@@ -20,3 +20,15 @@ Confirmados lendo o código (não reproduzidos no Play) e deixados para depois d
 - **Exemplo:** com 10 de vida por segundo, 5 s valem 50% de um máximo de 100, mas só 33% de um máximo de 150.
 - **Causa:** `ProgressionRules.keepFraction` guarda a fração, e `SustainRules.regen` soma um valor fixo.
 - **Correção provável, se virar abuso:** impedir a troca de equipamento em combate.
+
+## Mira por toque pode ficar presa ao trocar de app (não confirmado)
+
+- **O que pode acontecer:** no celular, trocar de app com o dedo num botão de técnica pode deixar a mira ligada na volta.
+- **Causa provável:** `TouchAimController` não trata a perda de foco da janela (`WindowFocusReleased`).
+- **Falta:** testar num celular de verdade; o Studio não simula a troca de app.
+
+## Monstro que perde o alvo perto de casa não volta ao lugar
+
+- **O que acontece:** visto no Play. Um monstro que perde o alvo a menos de 70 studs de casa para onde está, e o grupo fica espalhado.
+- **Causa:** `MonsterAI.step` só volta para casa além de `MonsterConfig.LEASH_RADIUS`; dentro dele o monstro fica `Idle`.
+- **Correção provável:** voltar para casa depois de alguns segundos sem alvo.
