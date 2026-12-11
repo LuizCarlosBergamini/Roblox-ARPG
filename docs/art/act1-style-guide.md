@@ -73,6 +73,7 @@ Area 2 is green and so is the Spitter (`#569646`), so keep forest ground **light
 - **Path line:** wide stone steps and rope posts with white cloth.
 - **Height:** each turn rises a little, with ramps or shallow steps. Monsters must be able to walk them.
 - **Arena:** 100 studs across and flat. No props inside: the boss needs the space and so do the attack warnings. Floor markings stay low-contrast.
+- **Boss gate:** it stands on the camera side of the arena, so it must stay low. The barrier that closes it during the fight is see-through.
 
 ## 5. Modular kit
 
@@ -96,8 +97,8 @@ Area 2 is green and so is the Spitter (`#569646`), so keep forest ground **light
 | 1 | `Ground_Courtyard` pieces | 64 × 64 | 600 | 1 |
 | 1 | `Edge_Cliff` straight, inner and outer corner (drops **down**) | 16 × 12 × 4 | 250 | all |
 | 1 | `Arena_Shrine` floor | 100 across | 1500 | 3 |
-| 1 | `Gate_Boss` frame | 30 wide opening, 18 high | 1200 | 3 |
-| 2 | `Landmark_GreatGate` (broken) | 36 × 28 × 5 | 2500 | 1 |
+| 1 | `Gate_Boss`: two low posts, **no crossbeam** | 30 wide opening, posts under 4 high | 800 | 3 |
+| 2 | `Landmark_GreatGate` (broken, crossbeam fallen beside the path) | 36 × 28 × 3 | 2500 | 1 |
 | 2 | `Landmark_HollowStump` | 18 × 14 × 18 | 2000 | 2 |
 | 2 | `Landmark_Bell` (cracked) | 20 × 26 × 20 | 2500 | 3 |
 | 2 | `Bamboo_Clump` tall (3 variants) | 8 × 18 × 8 | 500 | 2 |
