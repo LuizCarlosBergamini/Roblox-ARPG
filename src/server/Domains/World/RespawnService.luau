@@ -58,9 +58,29 @@ local function onCharacterAdded(player: Player, character: Model)
 	end
 end
 
+-- Cria o personagem, tentando de novo se o Roblox falhar (RespawnRules.retryDelay). false = o
+-- jogador saiu antes.
+local function loadCharacter(player: Player): boolean
+	local failures = 0
+	while player.Parent do
+		local ok, problem = pcall(function()
+			player:LoadCharacterAsync()
+		end)
+		if ok then
+			return true
+		end
+		failures += 1
+		warn(`[RespawnService] falha {failures} ao carregar o personagem de {player.Name}: {problem}`)
+		task.wait(RespawnRules.retryDelay(failures))
+	end
+	return false
+end
+
 -- Recria o personagem e o põe com os pés em `point`.
 local function respawnAt(player: Player, point: CFrame?)
-	player:LoadCharacterAsync()
+	if not loadCharacter(player) then
+		return
+	end
 	local character = player.Character
 	if not point or not character then
 		return
@@ -95,7 +115,7 @@ local function onPlayerAdded(player: Player)
 		task.spawn(onCharacterAdded, player, player.Character)
 	else
 		-- Primeiro personagem: nasce na entrada (RespawnLocation, definido pelo AreaService).
-		task.spawn(player.LoadCharacterAsync, player)
+		task.spawn(loadCharacter, player)
 	end
 end
 

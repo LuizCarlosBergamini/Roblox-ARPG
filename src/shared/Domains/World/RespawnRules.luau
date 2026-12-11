@@ -11,6 +11,10 @@ export type RespawnOption = "Checkpoint" | "ArenaEntrance"
 
 RespawnRules.OPTIONS = table.freeze({ "Checkpoint", "ArenaEntrance" } :: { RespawnOption })
 
+-- Espera entre tentativas de carregar o personagem: dobra a cada falha, até o teto.
+RespawnRules.RETRY_BASE = 1
+RespawnRules.RETRY_MAX = 8
+
 export type Checkpoint = {
 	id: string,
 	position: Vector3,
@@ -38,6 +42,13 @@ function RespawnRules.accept(offered: { RespawnOption }?, choice: string): Respa
 		end
 	end
 	return nil
+end
+
+-- Segundos até tentar carregar o personagem de novo depois da falha número `failures` (1, 2...).
+-- Não desiste: a tela de morte já fechou, e sem personagem o jogador ficaria preso.
+function RespawnRules.retryDelay(failures: number): number
+	local doublings = math.max(0, failures - 1)
+	return math.min(RespawnRules.RETRY_MAX, RespawnRules.RETRY_BASE * 2 ^ doublings)
 end
 
 -- Checkpoint ativado por estar a até `radius` dele (plano XZ, borda incluída). Com vários no
