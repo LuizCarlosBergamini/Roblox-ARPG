@@ -6,6 +6,7 @@
 --     é de mão única (o cliente o deixa sólido só para os participantes; aqui, participante fora
 --     da arena volta para dentro); sem participante vivo, o chefe reinicia (despawn + spawn novo,
 --     o que zera vida e rotação);
+--   • portal da arena (BossPortal, opcional): só existe entre a vitória e o reinício da área;
 --   • o jogador nasce na entrada (AreaEntrance, uma SpawnLocation) da área padrão;
 --   • checkpoints (Checkpoints/<Part>): passar perto ativa para o jogador; a área reiniciar zera;
 --   • pontos de renascimento para o RespawnService: último checkpoint (ou a entrada) e, para quem
@@ -41,6 +42,7 @@ local AreaService = {
 		Packs = "Packs", -- pasta com um marcador (Part) por pacote
 		ArenaEntrance = "ArenaEntrance", -- Part: renascer do lado de fora do portão
 		Checkpoints = "Checkpoints", -- pasta com um marcador (Part) por checkpoint (id = nome)
+		BossPortal = "BossPortal", -- Model do portal de volta (opcional; TravelService)
 	}),
 	-- Attributes de cada marcador de pacote: qual pacote (Data/Areas) e o raio da formação.
 	PACK_SPEC = table.freeze({
@@ -57,6 +59,7 @@ type Area = {
 	arena: BasePart,
 	bossSpawn: BasePart?,
 	arenaEntrance: BasePart?,
+	bossPortal: Instance?,
 	checkpoints: { RespawnRules.Checkpoint },
 	checkpointParts: { [string]: BasePart },
 	state: AreaRules.AreaState,
@@ -224,6 +227,14 @@ local function insidePlayers(area: Area): ({ number }, { [number]: Player })
 	return inside, byUserId
 end
 
+-- Fechado, o portal sai do mapa (fora do Workspace não há prompt nem visual para ninguém).
+local function applyBossPortal(area: Area)
+	local portal = area.bossPortal
+	if portal then
+		portal.Parent = if AreaRules.bossPortalOpen(area.state.phase) then area.folder else nil
+	end
+end
+
 local function stepArea(area: Area, now: number)
 	local inside, byUserId = insidePlayers(area)
 	local bossId = area.bossId
@@ -244,6 +255,7 @@ local function stepArea(area: Area, now: number)
 		sendToEntrance(area)
 	end
 	if event then
+		applyBossPortal(area)
 		net.fireAllClients(Remotes.events.BossFight, payloadOf(area))
 	end
 
@@ -313,6 +325,7 @@ local function setupArea(def: WorldTypes.AreaDef): Area?
 		arena = arena,
 		bossSpawn = partOf(folder, AreaService.PARTS.BossSpawn),
 		arenaEntrance = partOf(folder, AreaService.PARTS.ArenaEntrance),
+		bossPortal = folder:FindFirstChild(AreaService.PARTS.BossPortal),
 		checkpoints = checkpoints,
 		checkpointParts = checkpointParts,
 		state = AreaRules.newState(os.clock()),
@@ -320,6 +333,7 @@ local function setupArea(def: WorldTypes.AreaDef): Area?
 		bossId = nil,
 		bossDead = false,
 	}
+	applyBossPortal(area)
 	spawnPacks(area)
 	spawnBoss(area)
 	return area

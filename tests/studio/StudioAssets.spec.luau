@@ -16,6 +16,7 @@ local Areas = require(ReplicatedStorage.Shared.Domains.World.Data.Areas)
 local InteractionRules = require(ReplicatedStorage.Shared.Domains.World.InteractionRules)
 local RespawnRules = require(ReplicatedStorage.Shared.Domains.World.RespawnRules)
 local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
+local Places = require(ReplicatedStorage.Shared.Domains.World.Data.Places)
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
 local EquipmentSlots = require(ReplicatedStorage.Shared.Domains.Items.Data.EquipmentSlots)
 local Rarities = require(ReplicatedStorage.Shared.Domains.Items.Data.Rarities)
@@ -528,8 +529,33 @@ return function(t: any)
 			expect.equal(prompt.KeyboardKeyCode, Enum.KeyCode.E)
 			if interaction == "Travel" then
 				local destination = owner:GetAttribute("Destination")
-				expect.truthy(type(destination) == "string" and destination ~= "")
+				local place = if type(destination) == "string" then Places.defs[destination] else nil
+				if not place then
+					error(`{owner:GetFullName()}: Destination não está em Data/Places`)
+				end
+				expect.truthy((place :: any).placeId ~= game.PlaceId)
+				expect.truthy(prompt.Enabled)
 			end
+		end
+	end)
+
+	local function expectPortal(folderName: string, name: string, destination: string)
+		local portal = find(workspace, { folderName, name })
+		if not portal then
+			error(`falta Workspace.{folderName}.{name}`)
+		end
+		expect.truthy(CollectionService:HasTag(portal :: Instance, InteractionRules.TAG))
+		expect.equal((portal :: Instance):GetAttribute("Interaction"), "Travel")
+		expect.equal((portal :: Instance):GetAttribute("Destination"), destination)
+	end
+
+	-- Ninguém fica preso: o hub leva ao ato 1, e o ato volta ao hub pela entrada e pela arena.
+	t.test("the hub and the act are connected by portals", function()
+		if game.PlaceId == Places.defs.Hub.placeId then
+			expectPortal("Hub", "PortalAct1", "Act1")
+		elseif game.PlaceId == Places.defs.Act1.placeId then
+			expectPortal(Areas.DEFAULT_AREA, "PortalHub", "Hub")
+			expectPortal(Areas.DEFAULT_AREA, AreaService.PARTS.BossPortal, "Hub")
 		end
 	end)
 

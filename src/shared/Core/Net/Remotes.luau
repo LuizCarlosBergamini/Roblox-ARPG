@@ -205,6 +205,9 @@ export type PlayerDiedPayload = { options: { string } }
 export type RespawnRequestPayload = { option: string }
 -- Último checkpoint ativado pelo jogador ("" = nenhum: renasce na entrada da área).
 export type CheckpointReachedPayload = { areaId: string, checkpointId: string }
+-- Viagem por um portal. `destination`: chave de World/Data/Places; `status`: "Started" (o
+-- teleporte foi pedido) | "Failed" (desistiu; o jogador continua aqui e pode tentar de novo).
+export type TravelStatusPayload = { destination: string, status: string }
 
 -- Progresso do jogador (Progression): nível, XP dentro do nível, XP para o próximo (0 no
 -- nível máximo) e pontos de desbloqueio livres (derivados; podem ser negativos).
@@ -505,6 +508,12 @@ local events = {
 		direction = "ToClient",
 		reliable = true,
 	}) :: Event<BossFightPayload>,
+
+	-- Aviso da viagem entre places (TravelService): começou ou falhou.
+	TravelStatus = define("TravelStatus", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<TravelStatusPayload>,
 
 	-- O jogador morreu: abre a tela de morte com as opções de renascimento.
 	PlayerDied = define("PlayerDied", {

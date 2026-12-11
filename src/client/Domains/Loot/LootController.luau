@@ -82,7 +82,9 @@ local function rootPosition(): Vector3?
 	return if root and root:IsA("BasePart") then root.Position else nil
 end
 
-local function showMessage(text: string)
+-- API pública: aviso central (LootMessage.Message) por MessageDuration s. Também usado por quem
+-- não tem tela própria (viagem entre places).
+function LootController.showMessage(text: string)
 	local label = messageLabel
 	if not label then
 		return
@@ -333,7 +335,7 @@ function LootController:init(context: Lifecycle.Context)
 		if entry and entry.shard and payload.code ~= "Unknown" then
 			return
 		end
-		showMessage(Strings.get("loot.error." .. payload.code))
+		LootController.showMessage(Strings.get("loot.error." .. payload.code))
 		if payload.code == "Unknown" then
 			remove(payload.dropId)
 		end

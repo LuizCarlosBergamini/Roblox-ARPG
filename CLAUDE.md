@@ -143,6 +143,7 @@ src/
         Remotes.luau               # ÚNICA lista de eventos e seus payloads
       Strings/Strings.luau, Strings/pt-BR.luau
       Attributes.luau              # leitura segura de Attributes do Studio (seção 16)
+      Tagged.luau                  # ancestral com uma tag do CollectionService
       PlaceConfig.luau             # o que cada place declara no Workspace: HasMonsters, AllowsTechniques (seção 17)
     Domains/
       Combat/        DamageCalculator.luau, ModifierStack.luau, TagMatcher.luau, HitShapes.luau, ProjectileRules.luau, CombatRules.luau, TeamIndex.luau (hostis por time em cache), DefenseRules.luau (armadura, resistências), SustainRules.luau (regeneração, roubo de vida), Ailments.luau, PositionHistory.luau + RewindRules.luau + Data/RewindConfig.luau (rewind), StrikeJudgeRules.luau (golpe de monstro julgado pela pose do jogador), FlashDedupe.luau
@@ -151,7 +152,7 @@ src/
       Items/         Data/ItemBases.luau, Data/Affixes.luau, Data/Rarities.luau, Data/EquipmentSlots.luau, ItemTypes.luau, ItemFactory.luau, InventoryRules.luau (grade + equipamento, mesma regra no servidor e no arrastar), ItemText.luau (texto do tooltip), Materials.luau (shards do realm, fora do inventário)
       Forge/         Data/ForgeConfig.luau, ForgeTypes.luau, ForgeRules.luau (validar, prévia de custo, aplicar), ForgeOps/init.luau (registro) + ForgeOps/<Op>.luau (AddAffix, UpgradeAffix, Salvage)
       Loot/          Data/LootTables.luau (itens + shards por fonte), LootRoller.luau (itens; `rollShards`), LootScatter.luau, GroundLootRules.luau (validade do item no chão), PickupRules.luau (inclui a coleta automática de shards)
-      World/         Data/Areas.luau, Data/Monsters.luau, Data/MonsterConfig.luau, WorldTypes.luau, MonsterAI.luau (IA pura), MonsterLocomotion.luau (animação), MonsterSteering.luau (movimento sem Humanoid), MonsterScheduler.luau (fatias de IA, sono, coleira), PathFollow.luau, SpatialHash.luau, MonsterSnapshot.luau (formato binário da réplica), MonsterInterpolation.luau, TelegraphTiming.luau (aviso no relógio dos monstros), InteractionRules.luau (objetos interativos; o prompt visível vence a técnica na mesma tecla)
+      World/         Data/Areas.luau, Data/Monsters.luau, Data/MonsterConfig.luau, WorldTypes.luau, MonsterAI.luau (IA pura), MonsterLocomotion.luau (animação), MonsterSteering.luau (movimento sem Humanoid), MonsterScheduler.luau (fatias de IA, sono, coleira), PathFollow.luau, SpatialHash.luau, MonsterSnapshot.luau (formato binário da réplica), MonsterInterpolation.luau, TelegraphTiming.luau (aviso no relógio dos monstros), InteractionRules.luau (objetos interativos; o prompt visível vence a técnica na mesma tecla), Data/Places.luau + TravelRules.luau (places da experiência e viagem entre eles)
       Movement/      Data/MovementConfig.luau, DodgeRules.luau (rolamento, esquiva perfeita), PoseRules.luau (pose do jogador, mira dos monstros), MovementCheck.luau (checagem anti speed hack)
   server/                          -> ServerScriptService.Server
     Bootstrap.server.luau          # único Script do servidor
@@ -166,7 +167,7 @@ src/
       Items/         InventoryService.luau
       Forge/         ForgeService.luau
       Loot/          LootService.luau
-      World/         AreaService.luau, MonsterService.luau (monstros só como dados), MonsterRecord.luau, MonsterNavigator.luau (PathfindingService), MonsterReplicator.luau (interesse + snapshots), Spawner.luau, MonsterStressTest.luau (só Studio), (futuro) InstanceService.luau
+      World/         AreaService.luau, MonsterService.luau (monstros só como dados), MonsterRecord.luau, MonsterNavigator.luau (PathfindingService), MonsterReplicator.luau (interesse + snapshots), Spawner.luau, MonsterStressTest.luau (só Studio), TravelService.luau (portais: teleporte entre places; embrião do InstanceService), (futuro) InstanceService.luau
       Party/         PartyService.luau (P1)
       Movement/      MovementService.luau (autoridade do rolamento, poses do jogador e checagem de deslocamento; resolveIncomingHit, poseCoverage, positionAt, aimPosition, isRolling, teleported)
   client/                          -> StarterPlayer.StarterPlayerScripts.Client
@@ -387,6 +388,8 @@ O jogo é **uma experiencia com vários places**: o hub e cada ato ficam num pla
 - `AllowsTechniques` (boolean): `false` = zona segura (hub): o servidor recusa técnicas (`"SafeZone"`) e o cliente esconde a barra e os botões delas; o rolamento continua. Faltando, vale `true` com aviso; `StudioAssets.spec` exige que todo place declare.
 
 **Objetos interativos** (NPC, portais): Model ou Part com a tag `Interactable`, o Attribute `Interaction` (`InteractionRules.INTERACTIONS`: `Forge`, `Travel` + `Destination`) e um `ProximityPrompt` chamado `Prompt` (tecla E) com os Attributes `ActionKey`/`ObjectKey` (tabela de strings). Enquanto um prompt está visível, a tecla dele não lança técnica. No hub ficam em `Workspace.Hub`.
+
+**Portais:** `Interaction = "Travel"` e `Destination` = chave de `World/Data/Places.luau` (onde fica o placeId de cada place; ato novo = uma linha lá + o portal no Studio). O `TravelService` teleporta no servidor (`TeleportAsync`, com novas tentativas). Hub: `Workspace.Hub.PortalAct1`. Ato 1: `Workspace.Area1.PortalHub` (entrada) e `Workspace.Area1.BossPortal` (arena; só existe entre a vitória e o reinício da área).
 
 **Assets compartilhados são Roblox Packages** (AutoUpdate ligado): `ReplicatedStorage.Config`, `ReplicatedStorage.Assets` e as telas do `StarterGui` (`StudioAssets.spec` exige o `PackageLink`). O grupo de colisão `Spectre` não entra em Package: crie-o em cada place.
 - Mudar um asset compartilhado = editar num place e **botão direito → Publish to Package**; os outros places recebem ao abrir (AutoUpdate). Depois de editar pelo MCP, lembre o usuário de publicar.
