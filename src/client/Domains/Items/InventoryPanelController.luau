@@ -11,7 +11,8 @@
 --     Clique direito equipa/desequipa. Clicar num item também avisa `itemActivated` (a forja usa
 --     para pôr o item nela).
 --   • Encaixado (`setDocked`): com a forja aberta, a janela vai para a metade direita (Attributes
---     Docked*); fora disso, volta ao lugar do Studio.
+--     Docked*); fora disso, volta ao lugar do Studio. Encaixada e estreita (celular) fica compacta:
+--     sem a coluna de atributos e sem tooltip (TooltipLayout.isCompact).
 --   • Arrastar (mouse e toque, um só tratador de ponteiro): fantasma segue o dedo; ao soltar,
 --     DropTarget decide célula, slot ou fora da janela (= chão, Q16) e valida com as mesmas
 --     InventoryRules do servidor antes de pedir.
@@ -55,6 +56,8 @@ local InventoryPanelController = {
 		Equipment = "GuiObject",
 		Grid = "GuiObject",
 		Stats = "GuiObject",
+		StatsHeader = "GuiObject",
+		Hint = "GuiObject",
 		ActionBar = "GuiObject",
 		EquipButton = "GuiButton",
 		UnequipButton = "GuiButton",
@@ -99,7 +102,9 @@ local InventoryPanelController = {
 		-- Janela encaixada ao lado da forja (metade direita).
 		DockedPosition = { default = UDim2.new(0.5, 6, 0.5, 0) },
 		DockedAnchorPoint = { default = Vector2.new(0, 0.5) },
-		DockedSize = { default = UDim2.new(0.5, -18, 0.92, 0) },
+		DockedSize = { default = UDim2.new(0.5, -18, 1, -12) },
+		CompactWidth = { default = 440, min = 0 }, -- encaixada mais estreita que isto (pixels) = compacta
+		CompactGridSize = { default = UDim2.new(0.76, -16, 1, -76) }, -- mochila sem a coluna de atributos
 	} :: Attributes.Spec),
 	ICON_SPEC = ICON_SPEC,
 	-- ReplicatedStorage.Config.<nome>
@@ -150,6 +155,8 @@ local docked = false
 type WindowLayout = { position: UDim2, anchor: Vector2, size: UDim2 }
 -- Lugar da janela feito no Studio (volta para ele ao desencaixar).
 local homeLayout: WindowLayout? = nil
+local homeGridSize: UDim2? = nil
+local compact = false
 
 local function find(parent: Instance, name: string, className: string): any
 	local child = parent:FindFirstChild(name, true)
@@ -437,7 +444,7 @@ local function placeFocusedTooltips()
 end
 
 local function drawTooltips()
-	local current = focus()
+	local current = if compact then nil else focus()
 	local item = current and itemAt(current.place)
 	local main, compare = tooltips[1], tooltips[2]
 	local equipped: Item? = nil
@@ -753,6 +760,28 @@ function InventoryPanelController.isOpen(): boolean
 	return gui ~= nil and (gui :: ScreenGui).Enabled
 end
 
+local function applyCompact()
+	local panel = gui
+	local window: GuiObject? = panel and find(panel, "Window", "GuiObject")
+	local grid: GuiObject? = window and find(window, "Grid", "GuiObject")
+	if not window or not grid then
+		return
+	end
+	local home: UDim2 = homeGridSize or grid.Size
+	homeGridSize = home
+	compact = TooltipLayout.isCompact(docked, window.AbsoluteSize.X, settings.CompactWidth)
+	grid.Size = if compact then settings.CompactGridSize else home
+	for _, name in { "Stats", "StatsHeader", "Hint" } do
+		local object = find(window, name, "GuiObject")
+		if object then
+			object.Visible = not compact
+		end
+	end
+	if InventoryPanelController.isOpen() then
+		drawTooltips()
+	end
+end
+
 local function applyDock()
 	local panel = gui
 	local window: GuiObject? = panel and find(panel, "Window", "GuiObject")
@@ -765,6 +794,7 @@ local function applyDock()
 	window.Position = if docked then settings.DockedPosition else home.position
 	window.AnchorPoint = if docked then settings.DockedAnchorPoint else home.anchor
 	window.Size = if docked then settings.DockedSize else home.size
+	applyCompact()
 end
 
 -- Encaixa a janela ao lado da forja (true) ou devolve ao lugar do Studio (false).
@@ -850,6 +880,11 @@ function InventoryPanelController:start()
 		applyStringKeys(found)
 		build(found)
 		bindButtons(found)
+		-- O tamanho real só sai no próximo layout, e muda ao girar o aparelho.
+		local window = find(found, "Window", "GuiObject")
+		if window then
+			window:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyCompact)
+		end
 	end)
 
 	UserInputService.InputChanged:Connect(onPointerMoved)

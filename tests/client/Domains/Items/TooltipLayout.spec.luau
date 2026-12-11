@@ -13,6 +13,15 @@ end
 return function(t: any)
 	local expect = t.expect
 
+	-- Compacto só encaixado ao lado da forja e numa janela estreita (a borda exata não é estreita).
+	-- Bug: no celular o tooltip do item tocado cobria os botões da forja.
+	t.test("the inventory is compact only when docked in a narrow window", function()
+		expect.truthy(TooltipLayout.isCompact(true, 357, 440))
+		expect.falsy(TooltipLayout.isCompact(true, 440, 440))
+		expect.falsy(TooltipLayout.isCompact(true, 665, 440))
+		expect.falsy(TooltipLayout.isCompact(false, 357, 440))
+	end)
+
 	-- Cabe à direita: começa depois da célula + gap, painéis em fila.
 	t.test("places panels in a row to the right when they fit", function()
 		local positions = TooltipLayout.place(anchor(100, 100), { TIP, TIP }, SCREEN, 8)

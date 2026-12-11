@@ -5,6 +5,12 @@
 -- da célula e presos dentro da tela.
 local TooltipLayout = {}
 
+-- Inventário encaixado ao lado da forja numa tela estreita (celular): some a coluna de atributos,
+-- a mochila ocupa o espaço e não há tooltip (ele cobriria os botões da forja, que já mostra o item).
+function TooltipLayout.isCompact(docked: boolean, windowWidth: number, compactWidth: number): boolean
+	return docked and windowWidth < compactWidth
+end
+
 export type Rect = { position: Vector2, size: Vector2 }
 
 -- `sizes`: tamanho de cada painel, na ordem em que aparecem (selecionado, depois equipado).
