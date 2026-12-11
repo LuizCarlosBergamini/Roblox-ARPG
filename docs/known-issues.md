@@ -1,6 +1,50 @@
 # Problemas conhecidos
 
-Confirmados lendo o código (não reproduzidos no Play) e deixados para depois do MVP.
+O que ainda falta corrigir e testar. O que já foi feito e as próximas fases estão em [`mvp-progress.md`](mvp-progress.md).
+
+| Problema | Como sabemos | Quando |
+| --- | --- | --- |
+| Dá para passar correndo pelos monstros | Visto no Play | Fase 7 (balanceamento) |
+| Portão do chefe quase não aparece | Visto no Play | Antes do teste com jogadores (sugestão) |
+| Tiro no chefe de fora da arena não avisa nada | Visto no Play | Antes do teste com jogadores (sugestão) |
+| Nome da área nunca aparece | Lido no código | Antes do teste com jogadores (sugestão) |
+| Monstro que perde o alvo não volta ao lugar | Visto no Play | Antes do teste com jogadores (sugestão) |
+| Mira por toque presa ao trocar de app | Não confirmado | Depois de testar num celular |
+| Corpo de jogador morto bloqueia tiros | Lido no código | Depois do MVP |
+| Mensagem de expulsão errada | Lido no código | Depois do MVP |
+| Trocar de item rende um pouco de regeneração | Lido no código | Só se virar abuso |
+
+## Falta testar
+
+- [ ] **Celular de verdade:** segundo dedo na tela durante o arrastar de um item.
+- [ ] **Celular de verdade:** trocar de app com o dedo num botão de técnica (ver a mira por toque, abaixo).
+- [ ] **Layout de celular:** arrastar um item para a forja e de volta.
+- [ ] **Celular:** andar e lutar no mapa novo.
+- [ ] **Place do hub:** rodar os specs com o código novo.
+- [ ] **Dois jogadores juntos:** luta do chefe e reinício da área 3 com um dentro e outro fora.
+- [ ] **Partida inteira lutando**, do início ao chefe, sem ajuda de teste.
+
+## Dá para passar correndo pelos monstros
+
+- **O que acontece:** no nível 1 e sem atacar, só o último pacote antes do chefe matou o personagem.
+- **Causa:** o jogador anda a 16 studs/s, e Grunt (12) e Spitter (10) são mais lentos. Só o Skitter (18) alcança.
+- **Decidir no balanceamento:** monstros mais rápidos, pacotes que fecham o caminho, ou aceitar, já que quem pula os monstros chega fraco ao chefe.
+
+## Portão do chefe quase não aparece
+
+- **O que acontece:** na câmera do jogo, o portão da arena mal se vê, aberto ou fechado. O jogador bate numa parede que não percebe.
+- **Causa provável:** o material `ForceField` com transparência alta (0,8 aberto; 0,2 fechado) sobre o chão claro da área 3.
+- **Correção provável:** mudar o material ou as cores de `Workspace.Area3.BossGate` e os Attributes `LockedTransparency` e `OpenTransparency`. Não precisa de código.
+
+## Tiro no chefe de fora da arena não avisa nada
+
+- **O que acontece:** o tiro para no chefe sem número nem flash. A regra está certa (de fora ele não leva dano), mas parece defeito.
+- **Correção provável:** mostrar "Imune".
+
+## Nome da área nunca aparece
+
+- **O que acontece:** as três áreas têm nome em `pt-BR.luau`, mas nenhuma tela o mostra. O jogador não sabe que mudou de área.
+- **Correção provável:** uma faixa curta com o nome ao ativar o checkpoint de entrada da área.
 
 ## Corpo de jogador morto bloqueia os tiros dos aliados
 
