@@ -3,6 +3,8 @@
 -- No Roblox o personagem é movido pelo cliente; o servidor compara, a cada `interval`,
 -- quanto o personagem andou no plano XZ com o máximo possível: andar (com tolerância) +
 -- um rolamento inteiro, se houve rolamento nesse intervalo. Altura não conta (quedas).
+-- O que deixou de ser andado vira crédito (bankCredit): depois de uma travada da rede, a distância
+-- atrasada chega de uma vez e não é trapaça.
 local MovementConfig = require(script.Parent.Data.MovementConfig)
 local DodgeRules = require(script.Parent.DodgeRules)
 
@@ -17,10 +19,26 @@ function MovementCheck.allowedDistance(
 	walkSpeed: number,
 	rolled: boolean,
 	cfg: ValidationConfig,
-	dodge: DodgeConfig
+	dodge: DodgeConfig,
+	credit: number?
 ): number
 	local walking = math.max(0, walkSpeed) * math.max(0, dt) * cfg.speedTolerance
-	return walking + cfg.slack + (if rolled then dodge.distance else 0)
+	return walking + cfg.slack + (if rolled then dodge.distance else 0) + math.max(0, credit or 0)
+end
+
+-- Crédito (studs) depois de um intervalo aceito: sobe com o que não foi andado na velocidade
+-- normal (sem a tolerância), desce com o excesso, entre 0 e `catchUp` segundos de caminhada.
+function MovementCheck.bankCredit(
+	credit: number,
+	from: Vector3,
+	to: Vector3,
+	dt: number,
+	walkSpeed: number,
+	cfg: ValidationConfig
+): number
+	local speed = math.max(0, walkSpeed)
+	local walked = Vector3.new(to.X - from.X, 0, to.Z - from.Z).Magnitude
+	return math.clamp(credit + speed * math.max(0, dt) - walked, 0, speed * cfg.catchUp)
 end
 
 -- Houve (parte de) um rolamento entre `fromTime` e `toTime`? A folga de latência cobre o
@@ -64,10 +82,11 @@ function MovementCheck.isValid(
 	walkSpeed: number,
 	rolled: boolean,
 	cfg: ValidationConfig,
-	dodge: DodgeConfig
+	dodge: DodgeConfig,
+	credit: number?
 ): boolean
 	local flat = Vector3.new(to.X - from.X, 0, to.Z - from.Z).Magnitude
-	return flat <= MovementCheck.allowedDistance(dt, walkSpeed, rolled, cfg, dodge)
+	return flat <= MovementCheck.allowedDistance(dt, walkSpeed, rolled, cfg, dodge, credit)
 end
 
 -- Aceito a partir de qualquer uma das origens (ver `origins`)?
@@ -78,10 +97,11 @@ function MovementCheck.isValidFromAny(
 	walkSpeed: number,
 	rolled: boolean,
 	cfg: ValidationConfig,
-	dodge: DodgeConfig
+	dodge: DodgeConfig,
+	credit: number?
 ): boolean
 	for _, from in origins do
-		if MovementCheck.isValid(from, to, dt, walkSpeed, rolled, cfg, dodge) then
+		if MovementCheck.isValid(from, to, dt, walkSpeed, rolled, cfg, dodge, credit) then
 			return true
 		end
 	end
