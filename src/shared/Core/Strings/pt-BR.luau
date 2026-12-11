@@ -254,6 +254,13 @@ local strings: { [string]: string } = {
 	["interaction.forge.object"] = "Mestre da Forja",
 	["interaction.travel.action"] = "Viajar",
 	["interaction.travel.Act1"] = "Portal do Ato 1",
+	["interaction.travel.Hub"] = "Portal da Cidade",
+
+	-- Viagem entre places (TravelService; World/Data/Places).
+	["place.Hub.name"] = "Cidade",
+	["place.Act1.name"] = "Ato 1",
+	["travel.Started"] = "Viajando para {place}...",
+	["travel.Failed"] = "Não foi possível viajar para {place}. Tente de novo.",
 
 	["loot.error.InventoryFull"] = "Inventário cheio!",
 	["loot.error.TooFar"] = "Muito longe do item.",

@@ -4,18 +4,22 @@
 --   • preenche os textos do prompt (Attributes ActionKey/ObjectKey → Strings);
 --   • enquanto um prompt está visível, a tecla dele não lança técnica (InputController);
 --   • `Forge` abre/fecha a forja: é só uma tela, o servidor valida cada craft (ForgeService);
---   • `Travel` é do servidor (ele ouve o prompt e confere a distância); aqui não faz nada.
+--   • `Travel` é do servidor (TravelService ouve o prompt e teleporta); aqui só o aviso dele.
 local CollectionService = game:GetService("CollectionService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
+local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
+local Tagged = require(ReplicatedStorage.Shared.Core.Tagged)
+local Places = require(ReplicatedStorage.Shared.Domains.World.Data.Places)
 local InteractionRules = require(ReplicatedStorage.Shared.Domains.World.InteractionRules)
 
 type InputController = typeof(require(script.Parent.Parent.Input.InputController))
 type ForgePanelController = typeof(require(script.Parent.Parent.Forge.ForgePanelController))
+type LootController = typeof(require(script.Parent.Parent.Loot.LootController))
 
 local InteractionController = {
 	name = "InteractionController",
@@ -28,19 +32,8 @@ local InteractionController = {
 
 local ctx: Lifecycle.Context
 local forgePanel: ForgePanelController
+local loot: LootController
 local shown: { [ProximityPrompt]: boolean } = {}
-
--- Objeto interativo dono do prompt (o ancestral com a tag).
-local function ownerOf(prompt: ProximityPrompt): Instance?
-	local current: Instance? = prompt.Parent
-	while current and current ~= workspace do
-		if CollectionService:HasTag(current, InteractionRules.TAG) then
-			return current
-		end
-		current = current.Parent
-	end
-	return nil
-end
 
 local function localize(prompt: ProximityPrompt)
 	local values = Attributes.read(prompt, InteractionController.PROMPT_SPEC)
@@ -72,7 +65,7 @@ local function isKeyClaimed(keyCode: Enum.KeyCode): boolean
 end
 
 local function onTriggered(prompt: ProximityPrompt)
-	local owner = ownerOf(prompt)
+	local owner = Tagged.ancestor(prompt, InteractionRules.TAG)
 	if not owner then
 		return
 	end
@@ -84,6 +77,12 @@ local function onTriggered(prompt: ProximityPrompt)
 	end
 end
 
+local function onTravelStatus(payload: Remotes.TravelStatusPayload)
+	local place = Places.defs[payload.destination]
+	local name = if place then Strings.get(place.displayNameKey) else payload.destination
+	loot.showMessage(Strings.format(`travel.{payload.status}`, { place = name }))
+end
+
 function InteractionController:init(context)
 	ctx = context
 end
@@ -91,6 +90,8 @@ end
 function InteractionController:start()
 	local input: InputController = ctx.get("InputController")
 	forgePanel = ctx.get("ForgePanelController")
+	loot = ctx.get("LootController")
+	ctx.net.onClient(Remotes.events.TravelStatus, onTravelStatus)
 
 	input.setKeyClaim(isKeyClaimed)
 	ProximityPromptService.PromptShown:Connect(function(prompt)

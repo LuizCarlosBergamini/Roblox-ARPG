@@ -36,6 +36,7 @@ Lifecycle.run({
 	Domains.Loot.LootService,
 	Domains.World.AreaService,
 	Domains.World.RespawnService,
+	Domains.World.TravelService,
 	Domains.World.MonsterStressTest,
 }, { net = Net })
 

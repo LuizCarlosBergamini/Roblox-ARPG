@@ -15,6 +15,15 @@ function CameraMath.applyZoom(distance: number, wheelDelta: number, cfg: CameraC
 	return CameraMath.clampDistance(distance - wheelDelta * cfg.zoomStep, cfg)
 end
 
+-- Pinça: `scale` = distância nova ÷ anterior entre os dedos. Afastar os dedos (> 1) aproxima na
+-- mesma proporção, então o chão acompanha os dedos. Valor inválido não mexe no zoom.
+function CameraMath.pinchZoom(distance: number, scale: number, cfg: CameraConfig): number
+	if not (scale > 0 and scale < math.huge) then
+		return CameraMath.clampDistance(distance, cfg)
+	end
+	return CameraMath.clampDistance(distance / scale, cfg)
+end
+
 -- Vetor do alvo até a câmera: sobe `pitch` graus e gira `yaw` graus ao redor de Y.
 function CameraMath.offset(pitchDegrees: number, yawDegrees: number, distance: number): Vector3
 	local pitch = math.rad(pitchDegrees)

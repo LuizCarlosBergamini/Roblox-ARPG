@@ -16,6 +16,7 @@ local Areas = require(ReplicatedStorage.Shared.Domains.World.Data.Areas)
 local InteractionRules = require(ReplicatedStorage.Shared.Domains.World.InteractionRules)
 local RespawnRules = require(ReplicatedStorage.Shared.Domains.World.RespawnRules)
 local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
+local Places = require(ReplicatedStorage.Shared.Domains.World.Data.Places)
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
 local EquipmentSlots = require(ReplicatedStorage.Shared.Domains.Items.Data.EquipmentSlots)
 local Rarities = require(ReplicatedStorage.Shared.Domains.Items.Data.Rarities)
@@ -451,6 +452,56 @@ return function(t: any)
 		expectNoProblems(stick, TouchAimController.STICK_SPEC)
 	end)
 
+	-- No menor celular (área segura de um Galaxy A06 deitado), nenhum botão de toque cobre outro nem
+	-- as barras da HUD, e nenhum sai da tela.
+	-- Bug: com 5 técnicas, o arco delas ficava embaixo dos botões Itens/Forja/Suportes/Desbloqueios.
+	t.test("touch buttons fit the smallest phone without overlapping", function()
+		local screen = Vector2.new(705, 280)
+		local rects: { { name: string, min: Vector2, max: Vector2 } } = {}
+		local function add(object: GuiObject, position: UDim2)
+			local size = Vector2.new(
+				object.Size.X.Scale * screen.X + object.Size.X.Offset,
+				object.Size.Y.Scale * screen.Y + object.Size.Y.Offset
+			)
+			local corner = Vector2.new(
+				position.X.Scale * screen.X + position.X.Offset,
+				position.Y.Scale * screen.Y + position.Y.Offset
+			) - size * object.AnchorPoint
+			table.insert(rects, { name = object.Name, min = corner, max = corner + size })
+		end
+		local mobile = StarterGui:FindFirstChild("MobileControls") :: Instance
+		for _, names in { InputController.TOUCH_BUTTONS :: any, TouchAimController.TECH_BUTTONS :: any } do
+			for name in names do
+				local button = mobile:FindFirstChild(name, true) :: GuiObject
+				add(button, button.Position)
+			end
+		end
+		local hud = StarterGui:FindFirstChild("HUD") :: Instance
+		for _, name in { "HealthBar", "EnergyBar", "XpBar" } do
+			local bar = hud:FindFirstChild(name, true) :: GuiObject
+			add(bar, bar:GetAttribute("TouchPosition") :: any)
+		end
+		for index, a in rects do
+			if a.min.X < 0 or a.min.Y < 0 or a.max.X > screen.X or a.max.Y > screen.Y then
+				error(`{a.name} sai da tela ({a.min} a {a.max})`)
+			end
+			for other = index + 1, #rects do
+				local b = rects[other]
+				-- Botões redondos vizinhos podem ter os cantos dos retângulos sobrepostos.
+				local overlap = a.max:Min(b.max) - a.min:Max(b.min)
+				if overlap.X > 0 and overlap.Y > 0 then
+					local distance = ((a.min + a.max) / 2 - (b.min + b.max) / 2).Magnitude
+					local round = string.match(a.name, "^Tech") or a.name == "DodgeButton"
+					local otherRound = string.match(b.name, "^Tech") or b.name == "DodgeButton"
+					local radii = ((a.max.X - a.min.X) + (b.max.X - b.min.X)) / 2
+					if not (round and otherRound and distance >= radii) then
+						error(`{a.name} e {b.name} se sobrepõem`)
+					end
+				end
+			end
+		end
+	end)
+
 	-- Todo slot do PC e todo botão de técnica do toque tem custo, véu de desabilitado, brilho
 	-- de clique e véu/número de recarga (com FillMode válido); o aviso fica em cada slot do PC
 	-- e, no toque, num só label acima dos botões; a config dos tempos existe e é válida.
@@ -528,8 +579,33 @@ return function(t: any)
 			expect.equal(prompt.KeyboardKeyCode, Enum.KeyCode.E)
 			if interaction == "Travel" then
 				local destination = owner:GetAttribute("Destination")
-				expect.truthy(type(destination) == "string" and destination ~= "")
+				local place = if type(destination) == "string" then Places.defs[destination] else nil
+				if not place then
+					error(`{owner:GetFullName()}: Destination não está em Data/Places`)
+				end
+				expect.truthy((place :: any).placeId ~= game.PlaceId)
+				expect.truthy(prompt.Enabled)
 			end
+		end
+	end)
+
+	local function expectPortal(folderName: string, name: string, destination: string)
+		local portal = find(workspace, { folderName, name })
+		if not portal then
+			error(`falta Workspace.{folderName}.{name}`)
+		end
+		expect.truthy(CollectionService:HasTag(portal :: Instance, InteractionRules.TAG))
+		expect.equal((portal :: Instance):GetAttribute("Interaction"), "Travel")
+		expect.equal((portal :: Instance):GetAttribute("Destination"), destination)
+	end
+
+	-- Ninguém fica preso: o hub leva ao ato 1, e o ato volta ao hub pela entrada e pela arena.
+	t.test("the hub and the act are connected by portals", function()
+		if game.PlaceId == Places.defs.Hub.placeId then
+			expectPortal("Hub", "PortalAct1", "Act1")
+		elseif game.PlaceId == Places.defs.Act1.placeId then
+			expectPortal(Areas.DEFAULT_AREA, "PortalHub", "Hub")
+			expectPortal(Areas.DEFAULT_AREA, AreaService.PARTS.BossPortal, "Hub")
 		end
 	end)
 
@@ -745,6 +821,12 @@ return function(t: any)
 				error(`{(instance :: Instance):GetFullName()} não é Package (Convert to Package)`)
 			end
 		end
+	end)
+
+	-- Celular: analógico que aparece onde o polegar toca, e só deitado (as telas são feitas para isso).
+	t.test("touch uses the dynamic thumbstick and the game is landscape only", function()
+		expect.equal(StarterPlayer.DevTouchMovementMode, Enum.DevTouchMovementMode.DynamicThumbstick)
+		expect.equal(StarterGui.ScreenOrientation, Enum.ScreenOrientation.LandscapeSensor)
 	end)
 
 	-- Renascer é escolha do jogador (RespawnService): o Roblox não recria o personagem sozinho.

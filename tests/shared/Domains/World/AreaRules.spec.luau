@@ -143,6 +143,13 @@ return function(t: any)
 		end)
 	end)
 
+	-- Portal de volta ao hub: aparece na vitória e some quando a área reinicia.
+	t.test("the boss portal is open only after the victory", function()
+		expect.falsy(AreaRules.bossPortalOpen("Idle"))
+		expect.falsy(AreaRules.bossPortalOpen("BossEngaged"))
+		expect.truthy(AreaRules.bossPortalOpen("BossDefeated"))
+	end)
+
 	t.describe("region", function()
 		local REGION = CFrame.new(100, 5, -50)
 		local SIZE = Vector3.new(20, 10, 40)

@@ -63,6 +63,8 @@ function CameraController:start()
 	input.action:connect(function(action: string, value: number)
 		if action == "Zoom" then
 			distance = CameraMath.applyZoom(distance, value, cfg)
+		elseif action == "Pinch" then
+			distance = CameraMath.pinchZoom(distance, value, cfg)
 		end
 	end)
 

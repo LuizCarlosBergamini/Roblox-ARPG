@@ -135,6 +135,11 @@ function AreaRules.gateFor(phase: string, participants: { number }, userId: numb
 	return locked, locked and table.find(participants, userId) ~= nil
 end
 
+-- O portal da arena (volta ao hub) só existe entre a vitória e o reinício da área.
+function AreaRules.bossPortalOpen(phase: AreaPhase): boolean
+	return phase == "BossDefeated"
+end
+
 -- O ponto está dentro da caixa (CFrame + Size) no plano XZ? Bordas contam como dentro; a altura
 -- é ignorada (pular não tira ninguém da arena).
 function AreaRules.isInsideRegion(regionCFrame: CFrame, regionSize: Vector3, point: Vector3): boolean
