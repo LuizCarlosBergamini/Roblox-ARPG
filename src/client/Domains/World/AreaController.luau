@@ -4,6 +4,7 @@
 --     jogador local é participante (a física do personagem é do cliente); durante a luta o portão
 --     muda de transparência para todos (Attributes LockedTransparency/OpenTransparency, §16);
 --   • faixa de vitória: StarterGui.Banner (Label com Attribute StringKey) por `Duration` s;
+--   • previsão de acerto: de fora da arena o chefe não leva dano (canHitMonster);
 --   • checkpoints (Workspace.<AreaId>.Checkpoints/<Part>): o ativo do jogador local fica com a
 --     cor ActiveColor, os outros com InactiveColor (Attributes de cada marcador), só neste cliente.
 -- O servidor garante a regra de qualquer jeito (participante fora da arena volta para dentro).
@@ -16,10 +17,13 @@ local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
 local AreaRules = require(ReplicatedStorage.Shared.Domains.World.AreaRules)
+local Areas = require(ReplicatedStorage.Shared.Domains.World.Data.Areas)
+local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
 
 local AreaController = {
 	name = "AreaController",
 	GATE_NAME = "BossGate",
+	ARENA_NAME = "BossArena",
 	CHECKPOINTS_NAME = "Checkpoints",
 	BANNER_NAME = "Banner",
 	BANNER_LABEL = "Label",
@@ -137,6 +141,28 @@ local function onBossFight(payload: Remotes.BossFightPayload)
 	if payload.phase == "BossDefeated" and (not previous or previous.phase ~= "BossDefeated") then
 		showBanner()
 	end
+end
+
+-- Meu golpe fere este monstro? Só o chefe, visto de fora da arena, não (a mesma regra do servidor).
+-- Sem a arena carregada neste cliente, quem diz é o servidor.
+function AreaController.canHitMonster(monsterId: number): boolean
+	local entry = MonsterRegistry.get(monsterId)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not entry or not root or not root:IsA("BasePart") then
+		return true
+	end
+	for areaId, payload in latest do
+		local def = Areas.defs[areaId]
+		local boss = def and def.boss
+		local folder = workspace:FindFirstChild(areaId)
+		local arena = folder and folder:FindFirstChild(AreaController.ARENA_NAME)
+		if boss and boss.monsterId == entry.defId and arena and arena:IsA("BasePart") then
+			local isParticipant = table.find(payload.participants, player.UserId) ~= nil
+			return AreaRules.canDamageBoss(isParticipant, arena.CFrame, arena.Size, root.Position)
+		end
+	end
+	return true
 end
 
 local function onCheckpointReached(payload: Remotes.CheckpointReachedPayload)

@@ -19,6 +19,9 @@ local MonsterConfig = table.freeze({
 	ACTIVATION_RADIUS = 120,
 	-- Longe demais do ponto de origem: desiste do alvo e volta para casa.
 	LEASH_RADIUS = 70,
+	-- Quem acertou o monstro há até isto (s) é um alvo válido a qualquer distância: as técnicas alcançam
+	-- mais longe que o `aggroRange`, e ele não pode ficar parado apanhando. A coleira continua valendo.
+	AGGRO_MEMORY = 5,
 	-- Considera que chegou em casa a esta distância.
 	HOME_ARRIVE_RADIUS = 2,
 	-- Para de andar a esta fração do alcance do ataque (fica dentro do alcance).

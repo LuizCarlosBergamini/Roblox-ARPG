@@ -98,19 +98,33 @@ local bodyBuffer: { MonsterSteering.Body } = {}
 -- RNG só no servidor (CLAUDE.md §9.2): raridade e mods dos monstros novos.
 local rng = Random.new()
 
--- Jogador mais perto (como a IA o enxerga) e onde ele está.
-local function nearestPlayer(position: Vector3, range: number): (CombatServiceModule.Combatant?, Vector3?)
-	local best, bestPosition, bestDistance = nil, nil, range
+-- Alvo do monstro: o jogador mais perto (como a IA o enxerga) entre os válidos (MonsterAI.canTarget),
+-- onde ele está e quando acertou o monstro pela última vez. Quem não pode ferir o monstro (o chefe,
+-- visto de fora da arena) também não é alvo.
+local function chooseTarget(record: Record, now: number): (CombatServiceModule.Combatant?, Vector3?, number?)
+	local best: CombatServiceModule.Combatant? = nil
+	local bestPosition: Vector3? = nil
+	local bestLastHitAt: number? = nil
+	local bestDistance = math.huge
+	local position = HitShapes.flat(record.position)
+	local contributors = combat.contributorsOf(record.combatant)
 	for _, target in combat.hostilesOf("Monsters") do
-		if target.player then
-			local targetPosition = perceived[target] or target.getPosition()
-			local distance = (HitShapes.flat(targetPosition) - HitShapes.flat(position)).Magnitude
-			if distance <= bestDistance then
-				best, bestPosition, bestDistance = target, targetPosition, distance
-			end
+		local player = target.player
+		if not player then
+			continue
+		end
+		local targetPosition = perceived[target] or target.getPosition()
+		local distance = (HitShapes.flat(targetPosition) - position).Magnitude
+		local lastHitAt = contributors[player.UserId]
+		if
+			distance < bestDistance
+			and MonsterAI.canTarget(distance, record.def.aggroRange, lastHitAt, now)
+			and combat.canDamage(target, record.combatant)
+		then
+			best, bestPosition, bestLastHitAt, bestDistance = target, targetPosition, lastHitAt, distance
 		end
 	end
-	return best, bestPosition
+	return best, bestPosition, bestLastHitAt
 end
 
 local function rootHeightOf(def: Monsters.MonsterDef): number
@@ -274,7 +288,7 @@ local function think(record: Record, now: number, serverNow: number)
 	end
 
 	local def = record.def
-	local target, targetPosition = nearestPlayer(record.position, def.aggroRange)
+	local target, targetPosition, targetLastHitAt = chooseTarget(record, now)
 	local hasLineOfSight = nil
 	if targetPosition then
 		hasLineOfSight = CombatQuery.bodyWallHit(record.position, targetPosition - record.position) == nil
@@ -288,6 +302,7 @@ local function think(record: Record, now: number, serverNow: number)
 		selfPosition = record.position,
 		targetId = target and target.id,
 		targetPosition = targetPosition,
+		targetLastHitAt = targetLastHitAt,
 		hasLineOfSight = hasLineOfSight,
 		homePosition = record.home,
 		healthFraction = if combatant.maxHealth > 0 then combatant.health / combatant.maxHealth else 0,

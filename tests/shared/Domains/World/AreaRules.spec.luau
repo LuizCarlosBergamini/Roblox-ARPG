@@ -171,6 +171,16 @@ return function(t: any)
 			expect.falsy(AreaRules.isInsideRegion(rotated, size, Vector3.new(19, 0, 0)))
 		end)
 
+		-- Bug: dava para matar o chefe de fora da arena, de onde ele não reagia.
+		t.test("only participants and players inside the arena can damage the boss", function()
+			local inside, outside = Vector3.new(100, 5, -50), Vector3.new(100, 5, -20)
+			expect.truthy(AreaRules.canDamageBoss(false, REGION, SIZE, inside))
+			expect.falsy(AreaRules.canDamageBoss(false, REGION, SIZE, outside))
+			-- Participante fora da arena por um instante continua na luta.
+			expect.truthy(AreaRules.canDamageBoss(true, REGION, SIZE, outside))
+			expect.truthy(AreaRules.canDamageBoss(true, REGION, SIZE, inside))
+		end)
+
 		-- clampInside traz o ponto para dentro com margem e mantém a altura.
 		t.test("clampInside pulls the point inside with a margin", function()
 			local point = AreaRules.clampInside(REGION, SIZE, Vector3.new(130, 7, -50), 4)
