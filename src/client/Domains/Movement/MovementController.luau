@@ -66,15 +66,28 @@ local function refreshPassThrough()
 	end
 end
 
--- Normal do obstáculo à frente: varre a caixa do root (o que colide no personagem; as pernas não
--- colidem, o Humanoid sobe degraus) até onde ele chegaria em `dt`, mais a margem. Começa um pouco
--- atrás porque Blockcast ignora o que já encosta na caixa no início.
-local function sweepNormal(root: BasePart, params: RaycastParams, velocity: Vector3, dt: number): Vector3?
+type Body = { center: Vector3, size: Vector3 }
+
+-- Corpo que colide, medido no começo do rolamento (as pernas não colidem: o Humanoid sobe degraus).
+local function measureBody(character: Instance, root: BasePart): Body
+	local parts = {}
+	for _, part in character:GetDescendants() do
+		if part:IsA("BasePart") and part.CanCollide then
+			table.insert(parts, { cframe = root.CFrame:ToObjectSpace(part.CFrame), size = part.Size })
+		end
+	end
+	local center, size = DodgeRules.bodyBox(parts, root.Size)
+	return { center = center, size = size }
+end
+
+-- Normal do obstáculo à frente: varre o corpo até onde ele chegaria em `dt`, mais a margem. Começa
+-- um pouco atrás porque Blockcast ignora o que já encosta na caixa no início.
+local function sweepNormal(root: BasePart, body: Body, params: RaycastParams, velocity: Vector3, dt: number): Vector3?
 	local direction = velocity.Unit
-	local back = root.Size.Z / 2
-	local origin = root.Position - direction * back
+	local back = body.size.Z / 2
+	local origin = root.Position + body.center - direction * back
 	local reach = back + velocity.Magnitude * dt + MovementConfig.RollCollision.margin
-	local hit = workspace:Blockcast(CFrame.lookAt(origin, origin + direction), root.Size, direction * reach, params)
+	local hit = workspace:Blockcast(CFrame.lookAt(origin, origin + direction), body.size, direction * reach, params)
 	return if hit then hit.Normal else nil
 end
 
@@ -101,15 +114,17 @@ local function performRoll(humanoid: Humanoid, root: BasePart, direction: Vector
 	humanoid.AutoRotate = false
 	root.CFrame = CFrame.lookAt(root.Position, root.Position + direction)
 
+	local character = humanoid.Parent :: Instance
+	local body = measureBody(character, root)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { humanoid.Parent :: Instance }
+	params.FilterDescendantsInstances = { character }
 	params.RespectCanCollide = true
 	params.CollisionGroup = root.CollisionGroup
 
 	local function steer(dt: number)
 		local safe = DodgeRules.rollVelocity(desired, function(candidate: Vector3): Vector3?
-			return sweepNormal(root, params, candidate, dt)
+			return sweepNormal(root, body, params, candidate, dt)
 		end, collision.walkableNormalY)
 		velocity.PlaneVelocity = Vector2.new(safe.X, safe.Z)
 	end

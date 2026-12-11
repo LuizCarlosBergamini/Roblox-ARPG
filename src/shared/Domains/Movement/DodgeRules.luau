@@ -116,6 +116,27 @@ function DodgeRules.recordStart(starts: { number }, dodgeT: number, keepFrom: nu
 	end
 end
 
+-- Caixa (centro e tamanho, no espaço do root) que contém as peças do personagem que colidem. Não dá
+-- para usar o tamanho do root: num personagem próprio ele pode ser bem menor que o tronco. O centro
+-- fica no eixo do root (X e Z zero), então a caixa vale para qualquer direção de rolamento.
+function DodgeRules.bodyBox(parts: { { cframe: CFrame, size: Vector3 } }, fallback: Vector3): (Vector3, Vector3)
+	if #parts == 0 then
+		return Vector3.zero, fallback
+	end
+	local halfX, halfZ, bottom, top = 0, 0, math.huge, -math.huge
+	for _, part in parts do
+		local position, half = part.cframe.Position, part.size / 2
+		local right, up, look = part.cframe.XVector, part.cframe.YVector, part.cframe.ZVector
+		-- Meia extensão da peça girada, em cada eixo do root.
+		local extent = right:Abs() * half.X + up:Abs() * half.Y + look:Abs() * half.Z
+		halfX = math.max(halfX, math.abs(position.X) + extent.X)
+		halfZ = math.max(halfZ, math.abs(position.Z) + extent.Z)
+		bottom = math.min(bottom, position.Y - extent.Y)
+		top = math.max(top, position.Y + extent.Y)
+	end
+	return Vector3.new(0, (bottom + top) / 2, 0), Vector3.new(halfX * 2, top - bottom, halfZ * 2)
+end
+
 -- Tira da velocidade (plano XZ) a parte que entra numa superfície de normal `normal`; o resto
 -- desliza ao longo dela. Chão e rampa (normal para cima) não freiam o rolamento.
 function DodgeRules.slide(velocity: Vector3, normal: Vector3, walkableNormalY: number): Vector3

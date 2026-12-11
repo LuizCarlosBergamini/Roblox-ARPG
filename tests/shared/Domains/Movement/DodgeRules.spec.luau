@@ -249,6 +249,27 @@ return function(t: any)
 		end
 	end
 
+	-- Bug: a varredura usava o tamanho do root, que no personagem do hub é bem menor que o tronco; o
+	-- corpo batia na parede antes de o rolamento parar.
+	t.test("bodyBox covers every colliding part, not just the root", function()
+		local center, size = DodgeRules.bodyBox({
+			{ cframe = CFrame.new(), size = Vector3.new(0.4, 0.4, 0.2) },
+			{ cframe = CFrame.new(0, 1, -0.5), size = Vector3.new(2, 2, 1) },
+		}, Vector3.one)
+		near(center, Vector3.new(0, 0.9, 0)) -- de −0,2 a 2
+		near(size, Vector3.new(2, 2.2, 2))
+	end)
+
+	t.test("bodyBox accounts for rotated parts and falls back without parts", function()
+		local _, size = DodgeRules.bodyBox({
+			{ cframe = CFrame.Angles(0, math.rad(90), 0), size = Vector3.new(4, 1, 2) },
+		}, Vector3.one)
+		near(size, Vector3.new(2, 1, 4))
+		local center, fallback = DodgeRules.bodyBox({}, Vector3.new(2, 2, 1))
+		near(center, Vector3.zero)
+		near(fallback, Vector3.new(2, 2, 1))
+	end)
+
 	t.test("a free roll keeps the full velocity", function()
 		near(
 			DodgeRules.rollVelocity(FORWARD, function()
