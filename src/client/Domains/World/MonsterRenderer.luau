@@ -10,9 +10,11 @@
 --   • HealthBar (BillboardGui) > Fill;
 --   • Collider: parte invisível que bloqueia só o personagem deste cliente (o servidor não a
 --     conhece; a IA do servidor já desvia dos jogadores para o colisor não empurrar ninguém).
---     Desligado enquanto o jogador rola (setCollidersEnabled) e em monstros morrendo.
+--     Desligado enquanto o jogador rola (setCollidersEnabled), em monstros morrendo e enquanto o
+--     personagem está dentro dele (MonsterCollision).
 -- Monstro raro ganha um clone de Assets.VFX.RareHighlight (cor no Attribute Color).
 -- O pool e as faixas de animação vivem com o modelo; nada é montado em código.
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -27,7 +29,9 @@ local MonsterInterpolation = require(ReplicatedStorage.Shared.Domains.World.Mons
 local MonsterLocomotion = require(ReplicatedStorage.Shared.Domains.World.MonsterLocomotion)
 local MonsterSnapshot = require(ReplicatedStorage.Shared.Domains.World.MonsterSnapshot)
 local SnapshotClock = require(ReplicatedStorage.Shared.Domains.World.SnapshotClock)
+local CharacterBody = require(script.Parent.Parent.Parent.Core.CharacterBody)
 local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
+local MonsterCollision = require(script.Parent.MonsterCollision)
 local MonsterFade = require(script.Parent.MonsterFade)
 local VfxTemplates = require(script.Parent.Parent.Parent.Core.VfxTemplates)
 
@@ -39,6 +43,7 @@ type Body = {
 	tracks: { [string]: AnimationTrack },
 	fill: GuiObject?,
 	collider: BasePart?,
+	colliderOffset: CFrame, -- do root até o colisor
 	transparency: { [BasePart]: number },
 	fades: { Tween }, -- sumiço da morte em andamento (cancelado ao voltar ao pool)
 	highlight: Highlight?, -- só enquanto desenha um monstro raro
@@ -84,6 +89,11 @@ local folder: Folder
 local settings: { [string]: any } = { CorpseTime = 1, AnimationFade = 0.2 }
 local warned: { [string]: boolean } = {}
 local collidersEnabled = true
+-- Corpo do personagem local, medido de novo a cada BODY_INTERVAL (a aparência carrega aos poucos).
+local BODY_INTERVAL = 1
+local playerBody: CharacterBody.Body? = nil
+local playerBodyRoot: BasePart? = nil
+local playerBodyAge = 0
 -- Buffers reaproveitados para mover todos os modelos numa chamada só (BulkMoveTo).
 local moveParts: { BasePart } = {}
 local moveFrames: { CFrame } = {}
@@ -174,6 +184,9 @@ local function createBody(templateName: string): Body?
 		tracks = loadTracks(model),
 		fill = if fill and fill:IsA("GuiObject") then fill else nil,
 		collider = if collider and collider:IsA("BasePart") then collider else nil,
+		colliderOffset = if collider and collider:IsA("BasePart")
+			then root.CFrame:ToObjectSpace(collider.CFrame)
+			else CFrame.identity,
 		transparency = transparency,
 		fades = {},
 		highlight = nil,
@@ -246,12 +259,45 @@ local function playTrack(monster: Monster, wanted: MonsterLocomotion.Locomotion)
 	monster.track = wanted
 end
 
--- Colisor bloqueia só com o jogador fora do rolamento e o monstro vivo (corpo não prende).
-local function applyCollision(monster: Monster)
+local function setSolid(monster: Monster, solid: boolean)
 	local collider = monster.body and monster.body.collider
-	if collider then
-		collider.CanCollide = collidersEnabled and not monster.dying
+	if collider and collider.CanCollide ~= solid then
+		collider.CanCollide = solid
 	end
+end
+
+-- Onde está o corpo do personagem local e o tamanho dele (nil sem personagem).
+local function playerBox(dt: number): (CFrame?, Vector3)
+	local character = Players.LocalPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not character or not root or not root:IsA("BasePart") then
+		return nil, Vector3.zero
+	end
+	playerBodyAge += dt
+	local body = playerBody
+	if not body or playerBodyRoot ~= root or playerBodyAge >= BODY_INTERVAL then
+		body = CharacterBody.measure(character, root)
+		playerBody, playerBodyRoot, playerBodyAge = body, root, 0
+	end
+	local measured = body :: CharacterBody.Body
+	return root.CFrame * CFrame.new(measured.center), measured.size
+end
+
+-- Bloqueia só com o jogador fora do rolamento, o monstro vivo (corpo não prende) e o personagem fora
+-- do colisor. `frame` = onde o root do monstro vai ficar neste quadro.
+local function updateCollision(monster: Monster, frame: CFrame, playerFrame: CFrame?, playerSize: Vector3)
+	local body = monster.body
+	local collider = body and body.collider
+	if not body or not collider then
+		return
+	end
+	local solid = collidersEnabled and not monster.dying
+	if solid and playerFrame then
+		local penetration =
+			MonsterCollision.penetration(playerFrame, playerSize, frame * body.colliderOffset, collider.Size)
+		solid = MonsterCollision.nextSolid(collider.CanCollide, penetration, MonsterConfig.COLLIDER_RELEASE)
+	end
+	setSolid(monster, solid)
 end
 
 local function remove(monster: Monster)
@@ -311,7 +357,7 @@ local function add(info: Remotes.MonsterSpawnInfo)
 		body.model.Parent = folder
 	end
 	setHealth(monster, info.hp)
-	applyCollision(monster)
+	setSolid(monster, false) -- pode nascer em cima do jogador: o próximo quadro liga se estiver livre
 	playTrack(monster, "Idle")
 end
 
@@ -354,7 +400,7 @@ local function onDied(payload: Remotes.MonsterDiedPayload)
 	monster.dying = true
 	monster.entry.alive = false
 	setHealth(monster, 0)
-	applyCollision(monster)
+	setSolid(monster, false)
 	local body = monster.body
 	if not body then
 		remove(monster)
@@ -403,6 +449,7 @@ local function render(dt: number)
 	local starved = false
 	table.clear(moveParts)
 	table.clear(moveFrames)
+	local playerFrame, playerSize = playerBox(dt)
 	for _, monster in monsters do
 		local animIndex = MonsterInterpolation.indexAt(monster.anims, renderTime)
 		if animIndex then
@@ -418,7 +465,9 @@ local function render(dt: number)
 			local body = monster.body
 			if body and not monster.dying then
 				table.insert(moveParts, body.root)
-				table.insert(moveFrames, CFrame.new(position) * CFrame.Angles(0, yaw, 0))
+				local frame = CFrame.new(position) * CFrame.Angles(0, yaw, 0)
+				table.insert(moveFrames, frame)
+				updateCollision(monster, frame, playerFrame, playerSize)
 				local last = monster.lastPosition
 				local flatSpeed = if last and dt > 0 then HitShapes.flat(position - last).Magnitude / dt else 0
 				local hasAttack = if body.tracks.Attack then true else false
@@ -450,13 +499,16 @@ end
 
 -- O MovementController desliga durante o rolamento (+ collisionGrace) para o jogador sair
 -- de um cerco. Só afeta o personagem deste cliente: os colisores só existem aqui.
+-- Desligar vale na hora; religar é por monstro, no próximo quadro em que o personagem estiver fora dele.
 function MonsterRenderer.setCollidersEnabled(enabled: boolean)
 	if enabled == collidersEnabled then
 		return
 	end
 	collidersEnabled = enabled
-	for _, monster in monsters do
-		applyCollision(monster)
+	if not enabled then
+		for _, monster in monsters do
+			setSolid(monster, false)
+		end
 	end
 end
 

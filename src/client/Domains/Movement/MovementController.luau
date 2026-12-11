@@ -9,7 +9,7 @@
 -- O feedback visual é um asset do Studio: ReplicatedStorage.Assets.VFX.PerfectDodge
 -- (Highlight "Flash" + BillboardGui "Text"); aqui só clonamos e posicionamos.
 -- Rolando (e por mais Dodge.collisionGrace), o personagem atravessa os monstros: os colisores
--- locais do MonsterRenderer são desligados. O dano não muda (decidido no servidor).
+-- locais do MonsterRenderer são desligados (e só voltam com ele fora do monstro). O dano não muda (decidido no servidor).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -23,6 +23,7 @@ local RewindConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.Rewind
 local MovementConfig = require(ReplicatedStorage.Shared.Domains.Movement.Data.MovementConfig)
 local DodgeRules = require(ReplicatedStorage.Shared.Domains.Movement.DodgeRules)
 local MonsterScheduler = require(ReplicatedStorage.Shared.Domains.World.MonsterScheduler)
+local CharacterBody = require(script.Parent.Parent.Parent.Core.CharacterBody)
 local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
 
 local MovementController = {
@@ -66,23 +67,15 @@ local function refreshPassThrough()
 	end
 end
 
-type Body = { center: Vector3, size: Vector3 }
-
--- Corpo que colide, medido no começo do rolamento (as pernas não colidem: o Humanoid sobe degraus).
-local function measureBody(character: Instance, root: BasePart): Body
-	local parts = {}
-	for _, part in character:GetDescendants() do
-		if part:IsA("BasePart") and part.CanCollide then
-			table.insert(parts, { cframe = root.CFrame:ToObjectSpace(part.CFrame), size = part.Size })
-		end
-	end
-	local center, size = DodgeRules.bodyBox(parts, root.Size)
-	return { center = center, size = size }
-end
-
 -- Normal do obstáculo à frente: varre o corpo até onde ele chegaria em `dt`, mais a margem. Começa
 -- um pouco atrás porque Blockcast ignora o que já encosta na caixa no início.
-local function sweepNormal(root: BasePart, body: Body, params: RaycastParams, velocity: Vector3, dt: number): Vector3?
+local function sweepNormal(
+	root: BasePart,
+	body: CharacterBody.Body,
+	params: RaycastParams,
+	velocity: Vector3,
+	dt: number
+): Vector3?
 	local direction = velocity.Unit
 	local back = body.size.Z / 2
 	local origin = root.Position + body.center - direction * back
@@ -115,7 +108,7 @@ local function performRoll(humanoid: Humanoid, root: BasePart, direction: Vector
 	root.CFrame = CFrame.lookAt(root.Position, root.Position + direction)
 
 	local character = humanoid.Parent :: Instance
-	local body = measureBody(character, root)
+	local body = CharacterBody.measure(character, root) -- as pernas não colidem: o Humanoid sobe degraus
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { character }

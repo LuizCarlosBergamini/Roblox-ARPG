@@ -69,6 +69,13 @@ return function(t: any)
 		expect.truthy(C.INTEREST_RADIUS <= Constants.VFX_REPLICATION_RADIUS)
 	end)
 
+	-- Bug: com 0,4, um monstro (colisor 3 x 3) que girava parado ficava atravessável ao andar.
+	t.test("collider release tolerates a monster turning on the spot", function()
+		local cornerReach = 1.5 * (math.sqrt(2) - 1)
+		expect.truthy(C.COLLIDER_RELEASE > cornerReach)
+		expect.truthy(C.COLLIDER_RELEASE < 1.5) -- menos que meio colisor: ainda solta quem está dentro
+	end)
+
 	-- Subir e descer para achar o chão cobre o centro do corpo.
 	t.test("ground probe reaches below the root", function()
 		expect.truthy(C.GROUND_RISE + C.GROUND_DEPTH > C.ROOT_HEIGHT)
