@@ -25,4 +25,9 @@ function InputMode.showsTouchControls(mode: InputMode): boolean
 	return mode == "Touch"
 end
 
+-- A barra de técnicas do PC: some no toque (os botões fazem o papel dela) e na zona segura.
+function InputMode.showsTechniqueBar(mode: InputMode, allowsTechniques: boolean): boolean
+	return allowsTechniques and not InputMode.showsTouchControls(mode)
+end
+
 return InputMode

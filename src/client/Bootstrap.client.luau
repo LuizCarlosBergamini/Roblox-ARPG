@@ -28,6 +28,7 @@ Lifecycle.run({
 	Domains.World.MonsterVfxController,
 	Domains.World.AreaController,
 	Domains.World.RespawnController,
+	Domains.World.InteractionController,
 	Domains.Combat.CombatFeedbackController,
 	Domains.HUD.HUDController,
 }, { net = Net })

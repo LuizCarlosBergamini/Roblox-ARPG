@@ -38,4 +38,32 @@ return function(t: any)
 		expect.truthy(table.find(HudMath.COOLDOWN_FILLS, "Vertical"))
 		expect.truthy(table.find(HudMath.COOLDOWN_FILLS, "Shrink"))
 	end)
+
+	-- Sem barra de técnicas (zona segura), vida/energia/XP descem para o lugar dela.
+	t.test("bottomOffset accounts for the anchor point", function()
+		local position = UDim2.new(0.5, 0, 1, -100)
+		local size = UDim2.fromOffset(360, 20)
+		expect.near(HudMath.bottomOffset(position, size, 1), -100)
+		expect.near(HudMath.bottomOffset(position, size, 0.5), -90)
+		expect.near(HudMath.bottomOffset(position, size, 0), -80)
+	end)
+
+	t.test("the lowest bar drops exactly to the technique bar's bottom edge", function()
+		expect.near(HudMath.dropWithoutBar(-16, { -146, -122, -100 }), 84)
+		expect.near(HudMath.dropWithoutBar(-16, { -16 }), 0)
+	end)
+
+	t.test("bars never move up, and no bars means no drop", function()
+		expect.near(HudMath.dropWithoutBar(-16, { -100, -4 }), 0)
+		expect.near(HudMath.dropWithoutBar(-16, {}), 0)
+	end)
+
+	t.test("only the PC layout without the technique bar is dropped", function()
+		local pc = UDim2.new(0.5, 0, 1, -100)
+		local touch = UDim2.fromOffset(196, 66)
+		expect.equal(HudMath.layoutPosition(pc, touch, false, true, 84), pc)
+		expect.equal(HudMath.layoutPosition(pc, touch, false, false, 84), UDim2.new(0.5, 0, 1, -16))
+		-- No toque a barra também não aparece, mas a posição é a do toque.
+		expect.equal(HudMath.layoutPosition(pc, touch, true, false, 84), touch)
+	end)
 end

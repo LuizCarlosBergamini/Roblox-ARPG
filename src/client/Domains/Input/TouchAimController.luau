@@ -15,6 +15,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
+local PlaceConfig = require(ReplicatedStorage.Shared.Core.PlaceConfig)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
 local VfxTemplates = require(script.Parent.Parent.Parent.Core.VfxTemplates)
@@ -204,13 +205,15 @@ local function bindButton(button: GuiButton, slot: number)
 	end)
 end
 
+-- Nome da técnica em cada botão; slot vazio e zona segura (hub) escondem o botão.
 local function refreshLabels()
+	local allowsTechniques = PlaceConfig.current().allowsTechniques
 	for name, slot in TECH_BUTTONS do
 		local button = gui:FindFirstChild(name, true)
 		if button and button:IsA("TextButton") then
 			local def = techniques.getDef(slot)
 			button.Text = if def then Strings.get(def.displayNameKey) else Strings.get("input.technique")
-			button.Visible = def ~= nil
+			button.Visible = def ~= nil and allowsTechniques
 		end
 	end
 end
@@ -252,6 +255,7 @@ function TouchAimController:start()
 	end
 	refreshLabels()
 	techniques.changed:connect(refreshLabels)
+	PlaceConfig.onAllowsTechniquesChanged(refreshLabels)
 
 	UserInputService.InputChanged:Connect(function(inputObject: InputObject)
 		local aim = active

@@ -20,6 +20,7 @@ local Types = require(ReplicatedStorage.Shared.Core.Types)
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
+local PlaceConfig = require(ReplicatedStorage.Shared.Core.PlaceConfig)
 local RewindConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.RewindConfig)
 local RewindRules = require(ReplicatedStorage.Shared.Domains.Combat.RewindRules)
 local MovementConfig = require(ReplicatedStorage.Shared.Domains.Movement.Data.MovementConfig)
@@ -270,7 +271,8 @@ local function checkUse(
 		movement.isRolling(player),
 		Techniques,
 		Supports,
-		RewindConfig.ARRIVAL_GRACE
+		RewindConfig.ARRIVAL_GRACE,
+		not PlaceConfig.current().allowsTechniques
 	)
 end
 
