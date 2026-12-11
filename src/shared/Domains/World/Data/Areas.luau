@@ -35,7 +35,10 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 		boss = { monsterId = "Colossus", levelOffset = 2 },
 		modifiers = {},
 		rewards = {},
-		resetDelay = 10,
+		-- AJUSTÁVEL (provisório): segundos entre a morte do chefe e o reinício da área. É também
+		-- quanto tempo o portal da arena (BossPortal) fica aberto e o tempo para pegar o loot; no
+		-- fim, todos voltam para a entrada e os monstros renascem. Cada área tem o seu valor.
+		resetDelay = 30,
 	},
 }
 
