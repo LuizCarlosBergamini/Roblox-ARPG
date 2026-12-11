@@ -85,7 +85,9 @@ local strings: { [string]: string } = {
 	["monsterMod.Brutal.name"] = "Brutal",
 	["monsterMod.Vital.name"] = "Vigoroso",
 
-	["area.Area1.name"] = "Ravina das Cinzas",
+	["area.Area1.name"] = "Pátio do Dojo Partido",
+	["area.Area2.name"] = "Bambuzal dos Peregrinos",
+	["area.Area3.name"] = "Santuário do Sino Rachado",
 	["area.victory"] = "Chefe derrotado!",
 	["death.title"] = "Você morreu",
 	["death.respawn.Checkpoint"] = "Renascer no checkpoint",

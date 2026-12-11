@@ -20,6 +20,9 @@ export type Checkpoint = {
 	position: Vector3,
 }
 
+-- O checkpoint ativo do jogador: um só em todas as áreas.
+export type ActiveCheckpoint = { areaId: string, checkpointId: string }
+
 -- Opções da tela de morte, na ordem dos botões.
 function RespawnRules.options(diedInBossFight: boolean): { RespawnOption }
 	local options: { RespawnOption } = { "Checkpoint" }
@@ -49,6 +52,15 @@ end
 function RespawnRules.retryDelay(failures: number): number
 	local doublings = math.max(0, failures - 1)
 	return math.min(RespawnRules.RETRY_MAX, RespawnRules.RETRY_BASE * 2 ^ doublings)
+end
+
+-- Checkpoint ativo depois de um aviso do servidor. Ativar um apaga o anterior, mesmo de outra área;
+-- `checkpointId` vazio = a área reiniciou: só apaga se o ativo era dela.
+function RespawnRules.nextActive(current: ActiveCheckpoint?, update: ActiveCheckpoint): ActiveCheckpoint?
+	if update.checkpointId ~= "" then
+		return update
+	end
+	return if current and current.areaId ~= update.areaId then current else nil
 end
 
 -- Checkpoint ativado por estar a até `radius` dele (plano XZ, borda incluída). Com vários no

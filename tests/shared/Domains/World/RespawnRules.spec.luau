@@ -56,6 +56,25 @@ return function(t: any)
 		end)
 	end)
 
+	-- As áreas são seguidas no mesmo place: só um checkpoint fica aceso.
+	t.describe("nextActive", function()
+		local FIRST: RespawnRules.ActiveCheckpoint = { areaId = "Area1", checkpointId = "Start" }
+		local SECOND: RespawnRules.ActiveCheckpoint = { areaId = "Area2", checkpointId = "Start" }
+
+		t.test("a new checkpoint replaces the active one, even in another area", function()
+			expect.deepEqual(RespawnRules.nextActive(nil, FIRST), FIRST)
+			expect.deepEqual(RespawnRules.nextActive(FIRST, SECOND), SECOND)
+			expect.deepEqual(RespawnRules.nextActive(SECOND, FIRST), FIRST)
+		end)
+
+		t.test("an area reset turns off only its own checkpoint", function()
+			local reset: RespawnRules.ActiveCheckpoint = { areaId = "Area2", checkpointId = "" }
+			expect.equal(RespawnRules.nextActive(SECOND, reset), nil)
+			expect.deepEqual(RespawnRules.nextActive(FIRST, reset), FIRST)
+			expect.equal(RespawnRules.nextActive(nil, reset), nil)
+		end)
+	end)
+
 	t.describe("checkpointAt", function()
 		local CHECKPOINTS: { RespawnRules.Checkpoint } = {
 			{ id = "B", position = Vector3.new(0, 0, 0) },

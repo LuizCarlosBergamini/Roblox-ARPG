@@ -385,14 +385,14 @@ O jogo é **uma experiencia com vários places**: o hub e cada ato ficam num pla
 - O Rojo sincroniza só com o Studio conectado: código novo só chega aos outros places quando o usuário conectar o plugin do Rojo neles. Confira antes de testar (ex.: procure no `Source` do módulo alterado).
 
 **Cada place declara no Workspace** (Attributes, lidos por `shared/Core/PlaceConfig.luau`, no servidor e no cliente):
-- `HasMonsters` (boolean): o place tem monstros (áreas de combate de `Data/Areas` montadas a partir de `Workspace.<AreaId>`)? `false` no hub. Faltando, vale `true` com aviso; `StudioAssets.spec` exige que todo place declare. Com `false`, os testes do greybox da área padrão não se aplicam.
+- `HasMonsters` (boolean): o place tem monstros (áreas de combate de `Data/Areas` montadas a partir de `Workspace.<AreaId>`)? `false` no hub. Faltando, vale `true` com aviso; `StudioAssets.spec` exige que todo place declare. Com `false`, os testes do greybox das áreas não se aplicam.
 - `AllowsTechniques` (boolean): `false` = zona segura (hub): o servidor recusa técnicas (`"SafeZone"`) e o cliente esconde a barra e os botões delas; o rolamento continua. Faltando, vale `true` com aviso; `StudioAssets.spec` exige que todo place declare.
 
 **Celular (cada place, fora dos Packages):** `StarterPlayer.DevTouchMovementMode = DynamicThumbstick` e `StarterGui.ScreenOrientation = LandscapeSensor` (só deitado; as telas não têm layout em pé). O `StudioAssets.spec` exige os dois e confere que os botões de toque cabem no menor celular sem se sobrepor.
 
 **Objetos interativos** (NPC, portais): Model ou Part com a tag `Interactable`, o Attribute `Interaction` (`InteractionRules.INTERACTIONS`: `Forge`, `Travel` + `Destination`) e um `ProximityPrompt` chamado `Prompt` (tecla E) com os Attributes `ActionKey`/`ObjectKey` (tabela de strings). Enquanto um prompt está visível, a tecla dele não lança técnica. No hub ficam em `Workspace.Hub`.
 
-**Portais:** `Interaction = "Travel"` e `Destination` = chave de `World/Data/Places.luau` (onde fica o placeId de cada place; ato novo = uma linha lá + o portal no Studio). O `TravelService` teleporta no servidor (`TeleportAsync`, com novas tentativas). Hub: `Workspace.Hub.PortalAct1`. Ato 1: `Workspace.Area1.PortalHub` (entrada) e `Workspace.Area1.BossPortal` (arena; só existe entre a vitória e o reinício da área).
+**Portais:** `Interaction = "Travel"` e `Destination` = chave de `World/Data/Places.luau` (onde fica o placeId de cada place; ato novo = uma linha lá + o portal no Studio). O `TravelService` teleporta no servidor (`TeleportAsync`, com novas tentativas). Hub: `Workspace.Hub.PortalAct1`. Ato 1: `Workspace.Area1.PortalHub` (entrada) e `Workspace.Area3.BossPortal` (arena; só existe entre a vitória e o reinício da área).
 
 **Assets compartilhados são Roblox Packages** (AutoUpdate ligado): `ReplicatedStorage.Config`, `ReplicatedStorage.Assets` e as telas do `StarterGui` (`StudioAssets.spec` exige o `PackageLink`). O grupo de colisão `Spectre` não entra em Package: crie-o em cada place.
 - Mudar um asset compartilhado = editar num place e **botão direito → Publish to Package**; os outros places recebem ao abrir (AutoUpdate). Depois de editar pelo MCP, lembre o usuário de publicar.
@@ -402,5 +402,5 @@ O jogo é **uma experiencia com vários places**: o hub e cada ato ficam num pla
 **Places atuais** (ainda com os nomes antigos; renomear em Game Settings → Places):
 | Place | placeId | Conteúdo | `HasMonsters` |
 | --- | --- | --- | --- |
-| Act1 | 106869900862585 | place original, greybox `Workspace.Area1` | true |
+| Act1 | 106869900862585 | três áreas seguidas (layout C): `Workspace.Area1` a `Area3`, chefe na `Area3` | true |
 | Hub_Dojo | 87518660558431 | mapa do Blender `Map_Act1_ShatteredDojo` e personagem `StarterCharacter` (Swordsman, ×0,22) | false |

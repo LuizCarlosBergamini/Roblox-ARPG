@@ -214,7 +214,8 @@ export type BossFightPayload = { areaId: string, phase: string, participants: { 
 -- "ArenaEntrance"); o cliente devolve a escolhida. O servidor só aceita uma das oferecidas.
 export type PlayerDiedPayload = { options: { string } }
 export type RespawnRequestPayload = { option: string }
--- Último checkpoint ativado pelo jogador ("" = nenhum: renasce na entrada da área).
+-- Último checkpoint ativado pelo jogador: um só em todas as áreas ("" = esta área reiniciou; quem
+-- tinha um dela renasce na entrada dela).
 export type CheckpointReachedPayload = { areaId: string, checkpointId: string }
 -- Viagem por um portal. `destination`: chave de World/Data/Places; `status`: "Started" (o
 -- teleporte foi pedido) | "Failed" (desistiu; o jogador continua aqui e pode tentar de novo).
