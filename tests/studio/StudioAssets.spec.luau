@@ -13,6 +13,7 @@ local PlaceConfig = require(ReplicatedStorage.Shared.Core.PlaceConfig)
 local ptBR: { [string]: string } = require(ReplicatedStorage.Shared.Core.Strings["pt-BR"]) :: any
 local AreaRules = require(ReplicatedStorage.Shared.Domains.World.AreaRules)
 local Areas = require(ReplicatedStorage.Shared.Domains.World.Data.Areas)
+local WorldTypes = require(ReplicatedStorage.Shared.Domains.World.WorldTypes)
 local InteractionRules = require(ReplicatedStorage.Shared.Domains.World.InteractionRules)
 local RespawnRules = require(ReplicatedStorage.Shared.Domains.World.RespawnRules)
 local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
@@ -605,7 +606,11 @@ return function(t: any)
 			expectPortal("Hub", "PortalAct1", "Act1")
 		elseif game.PlaceId == Places.defs.Act1.placeId then
 			expectPortal(Areas.DEFAULT_AREA, "PortalHub", "Hub")
-			expectPortal(Areas.DEFAULT_AREA, AreaService.PARTS.BossPortal, "Hub")
+			for id, def in Areas.defs do
+				if def.boss then
+					expectPortal(id, AreaService.PARTS.BossPortal, "Hub")
+				end
+			end
 		end
 	end)
 
@@ -633,66 +638,96 @@ return function(t: any)
 		expectChild(model, "Collider", "BasePart")
 	end)
 
-	t.test("the default area has entrance, arena, gate and boss spawn", function()
+	-- Roda o teste em toda área dos dados, que precisa existir num place com monstros (o erro diz qual).
+	local function eachArea(check: (def: WorldTypes.AreaDef, folder: Instance) -> ())
 		if not placeHasMonsters() then
 			return
 		end
-		local def = Areas.defs[Areas.DEFAULT_AREA]
-		local folder = workspace:FindFirstChild(def.id)
-		if not folder then
-			error(`falta Workspace.{def.id}`)
-		end
-		local parts = AreaService.PARTS
-		local entrance = areaPart(folder, parts.Entrance, "SpawnLocation") :: SpawnLocation
-		expect.truthy(entrance.Enabled)
-		expect.truthy(entrance.Neutral)
-		local arena = areaPart(folder, parts.Arena, "BasePart")
-		expect.falsy(arena.CanCollide)
-		expect.falsy(arena.CanQuery)
-		local gate = areaPart(folder, parts.Gate, "BasePart")
-		-- Sólido só no cliente do participante; não bloqueia raycasts de golpes e monstros.
-		expect.falsy(gate.CanCollide)
-		expect.falsy(gate.CanQuery)
-		expectNoProblems(gate, AreaController.GATE_SPEC)
-		expect.falsy(AreaRules.isInsideRegion(arena.CFrame, arena.Size, entrance.Position))
-		if def.boss then
-			local bossSpawn = areaPart(folder, parts.BossSpawn, "BasePart")
-			expect.truthy(AreaRules.isInsideRegion(arena.CFrame, arena.Size, bossSpawn.Position))
-		end
-		-- Uma única SpawnLocation no Workspace: a entrada (o jogador nasce nela).
-		for _, instance in workspace:GetDescendants() do
-			if instance:IsA("SpawnLocation") then
-				expect.equal(instance, entrance)
+		for id, def in Areas.defs do
+			local folder = workspace:FindFirstChild(id)
+			if not folder then
+				error(`falta Workspace.{id}`)
+			end
+			local ok, err = pcall(check :: (WorldTypes.AreaDef, Instance) -> any, def, folder :: Instance)
+			if not ok then
+				error(`{id}: {err}`)
 			end
 		end
+	end
+
+	-- Uma única SpawnLocation no Workspace: a entrada da área padrão (o jogador nasce nela).
+	t.test("every area has an entrance and only the default one is the spawn", function()
+		eachArea(function(def, folder)
+			local entrance = areaPart(folder, AreaService.PARTS.Entrance, "BasePart")
+			expect.equal(entrance:IsA("SpawnLocation"), def.id == Areas.DEFAULT_AREA)
+			if entrance:IsA("SpawnLocation") then
+				expect.truthy(entrance.Enabled)
+				expect.truthy(entrance.Neutral)
+				for _, instance in workspace:GetDescendants() do
+					if instance:IsA("SpawnLocation") then
+						expect.equal(instance, entrance)
+					end
+				end
+			end
+		end)
+	end)
+
+	t.test("the boss area has bounds, arena, gate and boss spawn", function()
+		eachArea(function(def, folder)
+			if not def.boss then
+				return
+			end
+			local parts = AreaService.PARTS
+			local bounds = areaPart(folder, parts.Bounds, "BasePart")
+			local arena = areaPart(folder, parts.Arena, "BasePart")
+			local gate = areaPart(folder, parts.Gate, "BasePart")
+			-- O portão é sólido só no cliente do participante; nenhum bloqueia golpes e monstros.
+			for _, part in { bounds, arena, gate } do
+				expect.falsy(part.CanCollide)
+				expect.falsy(part.CanQuery)
+			end
+			expectNoProblems(gate, AreaController.GATE_SPEC)
+			local entrance = areaPart(folder, parts.Entrance, "BasePart")
+			local bossSpawn = areaPart(folder, parts.BossSpawn, "BasePart")
+			expect.falsy(AreaRules.isInsideRegion(arena.CFrame, arena.Size, entrance.Position))
+			expect.truthy(AreaRules.isInsideRegion(arena.CFrame, arena.Size, bossSpawn.Position))
+			-- O reinício leva à entrada quem está nesta área, e ninguém das outras.
+			for _, part in { entrance, arena, gate, bossSpawn } do
+				expect.truthy(AreaRules.isInsideRegion(bounds.CFrame, bounds.Size, part.Position))
+			end
+			for id in Areas.defs do
+				local packs = find(workspace, { id, parts.Packs }) :: Instance
+				for _, marker in packs:GetChildren() do
+					local position = (marker :: BasePart).Position
+					expect.equal(AreaRules.isInsideRegion(bounds.CFrame, bounds.Size, position), id == def.id)
+				end
+			end
+		end)
 	end)
 
 	-- Um marcador por pacote dos dados, sem colisão nem raycast (o chão é achado por raycast).
-	t.test("every pack of the default area has exactly one valid marker", function()
-		if not placeHasMonsters() then
-			return
-		end
-		local def = Areas.defs[Areas.DEFAULT_AREA]
-		local folder = workspace:FindFirstChild(def.id) :: Instance
-		local packs = expectChild(folder, AreaService.PARTS.Packs, "Folder")
-		local seen: { [string]: number } = {}
-		for _, marker in packs:GetChildren() do
-			expect.truthy(marker:IsA("BasePart"))
-			local part = marker :: BasePart
-			expectNoProblems(part, AreaService.PACK_SPEC)
-			local packId = part:GetAttribute("PackId") :: string
-			if not def.packs[packId] then
-				error(`{part:GetFullName()}: pacote desconhecido {packId}`)
+	t.test("every pack of every area has exactly one valid marker", function()
+		eachArea(function(def, folder)
+			local packs = expectChild(folder, AreaService.PARTS.Packs, "Folder")
+			local seen: { [string]: number } = {}
+			for _, marker in packs:GetChildren() do
+				expect.truthy(marker:IsA("BasePart"))
+				local part = marker :: BasePart
+				expectNoProblems(part, AreaService.PACK_SPEC)
+				local packId = part:GetAttribute("PackId") :: string
+				if not def.packs[packId] then
+					error(`{part:GetFullName()}: pacote desconhecido {packId}`)
+				end
+				seen[packId] = (seen[packId] or 0) + 1
+				expect.falsy(part.CanCollide)
+				expect.falsy(part.CanQuery)
 			end
-			seen[packId] = (seen[packId] or 0) + 1
-			expect.falsy(part.CanCollide)
-			expect.falsy(part.CanQuery)
-		end
-		for packId in def.packs do
-			if seen[packId] ~= 1 then
-				error(`pacote {packId}: {seen[packId] or 0} marcadores (esperado 1)`)
+			for packId in def.packs do
+				if seen[packId] ~= 1 then
+					error(`pacote {packId}: {seen[packId] or 0} marcadores (esperado 1)`)
+				end
 			end
-		end
+		end)
 	end)
 
 	-- Faixa de vitória: ScreenGui desligada com um Label que tem StringKey conhecida.
@@ -707,27 +742,27 @@ return function(t: any)
 		expectNoProblems(label, AreaController.LABEL_SPEC)
 		expect.truthy(ptBR[label:GetAttribute("StringKey") :: string])
 	end)
-	-- Renascer na entrada da arena: marcador fora da arena; checkpoints com cores válidas.
-	t.test("the default area has an arena entrance outside the arena and checkpoints", function()
-		if not placeHasMonsters() then
-			return
-		end
-		local def = Areas.defs[Areas.DEFAULT_AREA]
-		local folder = workspace:FindFirstChild(def.id) :: Instance
-		local parts = AreaService.PARTS
-		local arena = areaPart(folder, parts.Arena, "BasePart")
-		local arenaEntrance = areaPart(folder, parts.ArenaEntrance, "BasePart")
-		expect.falsy(AreaRules.isInsideRegion(arena.CFrame, arena.Size, arenaEntrance.Position))
-		expect.falsy(arenaEntrance.CanCollide)
-		expect.falsy(arenaEntrance.CanQuery)
-		local checkpoints = expectChild(folder, parts.Checkpoints, "Folder")
-		expect.truthy(#checkpoints:GetChildren() > 0)
-		for _, checkpoint in checkpoints:GetChildren() do
-			expect.truthy(checkpoint:IsA("BasePart"))
-			local part = checkpoint :: BasePart
-			expectNoProblems(part, AreaController.CHECKPOINT_SPEC)
-			expect.falsy(AreaRules.isInsideRegion(arena.CFrame, arena.Size, part.Position))
-		end
+
+	-- Toda área tem um checkpoint, nenhum dentro da arena. Renascer na entrada da arena: fora dela.
+	t.test("every area has checkpoints and the arena entrance is outside the arena", function()
+		eachArea(function(def, folder)
+			local parts = AreaService.PARTS
+			local arena = if def.boss then areaPart(folder, parts.Arena, "BasePart") else nil
+			local checkpoints = expectChild(folder, parts.Checkpoints, "Folder")
+			expect.truthy(#checkpoints:GetChildren() > 0)
+			for _, checkpoint in checkpoints:GetChildren() do
+				expect.truthy(checkpoint:IsA("BasePart"))
+				local part = checkpoint :: BasePart
+				expectNoProblems(part, AreaController.CHECKPOINT_SPEC)
+				expect.falsy(arena and AreaRules.isInsideRegion(arena.CFrame, arena.Size, part.Position))
+			end
+			if arena then
+				local arenaEntrance = areaPart(folder, parts.ArenaEntrance, "BasePart")
+				expect.falsy(AreaRules.isInsideRegion(arena.CFrame, arena.Size, arenaEntrance.Position))
+				expect.falsy(arenaEntrance.CanCollide)
+				expect.falsy(arenaEntrance.CanQuery)
+			end
+		end)
 	end)
 
 	-- Tela de morte: título e um botão por opção de renascimento, textos com StringKey conhecida.
