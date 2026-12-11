@@ -1,7 +1,8 @@
 --!strict
 -- Tela da forja (StarterGui.ForgePanel, feita no Studio), estilo Last Epoch: a forja à esquerda e
 -- o inventário encaixado à direita. Abre com G ou com MobileControls.ForgeButton (e, no hub, pelo
--- NPC). Clicar num item do inventário o põe na forja (item equipado: "desequipe para forjar").
+-- NPC). Clicar num item do inventário ou arrastá-lo até a forja o põe nela (item equipado:
+-- "desequipe para forjar"); enquanto isso o lugar dele na mochila aparece vago.
 --   • linhas de affix (clones de Templates.AffixRow) com `↑` (subir) ou `+` (adicionar); `+`
 --     abre a lista de shards daquele tipo (Templates.ShardEntry) com as quantidades;
 --   • prévia do custo, Forjar, Desmanchar (com confirmação) e a mensagem do resultado.
@@ -256,6 +257,7 @@ redraw = function()
 		selection = nil
 		model = nil
 	end
+	inventoryPanel.setAwayItem(forgeUid)
 	part("EmptyHint").Visible = item == nil
 	part("Details").Visible = item ~= nil
 	part("ConfirmSalvage").Visible = false
@@ -389,7 +391,7 @@ local function onRejected(uid: string, code: string)
 	redraw()
 end
 
--- Item clicado no inventário → vai para a forja (só da mochila).
+-- Item clicado no inventário ou solto na forja → vai para a forja (só da mochila).
 local function onItemActivated(uid: string)
 	if not ForgePanelController.isOpen() then
 		return
@@ -421,6 +423,7 @@ function ForgePanelController.setOpen(open: boolean)
 	forgeUid = nil
 	selection = nil
 	pending = nil
+	inventoryPanel.setAwayItem(nil)
 	inventoryPanel.setDocked(open)
 	inventoryPanel.setOpen(open)
 	if open then
@@ -478,9 +481,9 @@ function ForgePanelController:start()
 			ForgePanelController.setOpen(not ForgePanelController.isOpen())
 		end
 	end)
-	inventoryPanel.addSafeWindow(function(): GuiObject?
+	inventoryPanel.addReceiver("Forge", function(): GuiObject?
 		return if ForgePanelController.isOpen() then part("Window") else nil
-	end)
+	end, onItemActivated)
 	inventoryPanel.itemActivated:connect(onItemActivated)
 	-- Fechar o inventário (botão dele ou I) fecha a forja junto.
 	inventoryPanel.openChanged:connect(function(open: boolean)

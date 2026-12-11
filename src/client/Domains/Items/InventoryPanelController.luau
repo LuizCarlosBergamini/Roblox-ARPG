@@ -14,8 +14,9 @@
 --     Docked*); fora disso, volta ao lugar do Studio. Encaixada e estreita (celular) fica compacta:
 --     sem a coluna de atributos e sem tooltip (TooltipLayout.isCompact).
 --   • Arrastar (mouse e toque, um só tratador de ponteiro): fantasma segue o dedo; ao soltar,
---     DropTarget decide célula, slot ou fora das janelas (= chão, Q16) e valida com as mesmas
---     InventoryRules do servidor antes de pedir.
+--     DropTarget decide célula, slot, outra tela que recebe itens (`addReceiver`: a forja) ou fora
+--     das janelas (= chão, Q16) e valida com as mesmas InventoryRules do servidor antes de pedir.
+--   • `setAwayItem`: o item que está na forja aparece como um lugar vago na mochila.
 -- O servidor decide e devolve o snapshot `Inventory`; aqui só desenhamos.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -155,8 +156,11 @@ local ghost: GuiObject? = nil
 local messageToken = 0
 local emptyBorderColor = Color3.new(1, 1, 1)
 local docked = false
--- Janelas de outras telas em que soltar um item não o joga no chão (addSafeWindow).
-local safeWindows: { () -> GuiObject? } = {}
+-- Outras telas que recebem um item solto em cima delas (addReceiver).
+type Receiver = { openWindow: () -> GuiObject?, onItem: (uid: string) -> () }
+local receivers: { [string]: Receiver } = {}
+-- Item da mochila que está em outra tela (setAwayItem): continua na célula, desenhada como vaga.
+local awayUid: string? = nil
 type WindowLayout = { position: UDim2, anchor: Vector2, size: UDim2 }
 -- Lugar da janela feito no Studio (volta para ele ao desencaixar).
 local homeLayout: WindowLayout? = nil
@@ -286,6 +290,12 @@ local function perform(intent: DropTarget.Intent)
 		if selectedUid == intent.uid then
 			selectedUid = nil
 		end
+	elseif intent.action == "Give" then
+		selectedUid = nil -- o item foi para a outra tela: sem tooltip fixo por cima da mochila
+		local receiver = receivers[intent.receiver]
+		if receiver then
+			receiver.onItem(intent.uid)
+		end
 	elseif intent.action == "Reject" then
 		showMessage(Strings.get(`inventory.error.{intent.code}`))
 	end
@@ -323,10 +333,11 @@ local function drawCell(cell: Cell)
 	local border = find(button, "Border", "UIStroke") :: UIStroke
 	local selected = find(button, "Selected", "GuiObject") :: GuiObject
 	local slot = if cell.place.kind == "Slot" then cell.place.slot else nil
+	local away = item ~= nil and item.uid == awayUid
 
 	if icon then
 		icon.Image = iconFor(item, slot)
-		icon.ImageTransparency = if item then 0 else settings.EmptySlotIconTransparency
+		icon.ImageTransparency = if item and not away then 0 else settings.EmptySlotIconTransparency
 		icon.Visible = icon.Image ~= ""
 	end
 	if slotLabel then
@@ -346,10 +357,10 @@ local function drawCell(cell: Cell)
 		end
 	end
 	if border then
-		border.Color = if item then rarityColor(ItemText.describe(item).rarity) else emptyBorderColor
+		border.Color = if item and not away then rarityColor(ItemText.describe(item).rarity) else emptyBorderColor
 	end
 	if selected then
-		selected.Visible = item ~= nil and item.uid == selectedUid
+		selected.Visible = item ~= nil and not away and item.uid == selectedUid
 	end
 end
 
@@ -592,13 +603,14 @@ local function dropAt(panel: ScreenGui, position: Vector2): DropTarget.Drop
 		table.insert(targets, { place = cell.place, rect = rectOf(cell.button) })
 	end
 	local windows: { DropTarget.Rect } = { rectOf(find(panel, "Window", "GuiObject") :: GuiObject) }
-	for _, openWindow in safeWindows do
-		local window = openWindow()
+	local open: { DropTarget.Receiver } = {}
+	for id, receiver in receivers do
+		local window = receiver.openWindow()
 		if window then
-			table.insert(windows, rectOf(window))
+			table.insert(open, { id = id, rect = rectOf(window) })
 		end
 	end
-	return DropTarget.find(position, targets, windows)
+	return DropTarget.find(position, targets, windows, open)
 end
 
 -- Célula sob o mouse (mesma busca do arrastar). Só redesenha quando muda de célula.
@@ -789,10 +801,19 @@ local function applyDock()
 	applyCompact()
 end
 
--- Outra tela aberta junto com o inventário (a forja): soltar um item em cima dela não o joga no chão.
--- `openWindow` devolve a janela, ou nil com a tela fechada.
-function InventoryPanelController.addSafeWindow(openWindow: () -> GuiObject?)
-	table.insert(safeWindows, openWindow)
+-- Outra tela aberta junto com o inventário (a forja): soltar um item em cima dela o entrega a ela.
+-- `openWindow` devolve a janela, ou nil com a tela fechada; `onItem` recebe o uid do item.
+function InventoryPanelController.addReceiver(id: string, openWindow: () -> GuiObject?, onItem: (uid: string) -> ())
+	receivers[id] = { openWindow = openWindow, onItem = onItem }
+end
+
+-- O item que está em outra tela (a forja): a célula dele aparece vaga. nil = nenhum. Só visual: o
+-- item continua na mochila, então fechar a tela ou cair não perde nada.
+function InventoryPanelController.setAwayItem(uid: string?)
+	if uid ~= awayUid then
+		awayUid = uid
+		redraw()
+	end
 end
 
 -- Encaixa a janela ao lado da forja (true) ou devolve ao lugar do Studio (false).

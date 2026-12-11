@@ -87,6 +87,41 @@ return function(t: any)
 		end)
 	end)
 
+	-- Soltar um item na forja o abre nela, como clicar nele.
+	t.describe("receivers", function()
+		local FORGE: DropTarget.Receiver = { id = "Forge", rect = rect(600, 0, 300, 300) }
+
+		t.test("dropping on a receiver window finds it, edges included", function()
+			local onForge: DropTarget.Drop = { kind = "Receiver", id = "Forge" }
+			expect.deepEqual(DropTarget.find(Vector2.new(700, 100), TARGETS, { WINDOW }, { FORGE }), onForge)
+			expect.deepEqual(DropTarget.find(Vector2.new(600, 0), TARGETS, { WINDOW }, { FORGE }), onForge)
+		end)
+
+		t.test("outside the receiver the old rules still apply", function()
+			expect.equal(DropTarget.find(Vector2.new(950, 100), TARGETS, { WINDOW }, { FORGE }).kind, "Ground")
+			expect.equal(DropTarget.find(Vector2.new(400, 250), TARGETS, { WINDOW }, { FORGE }).kind, "None")
+			expect.equal(DropTarget.find(Vector2.new(700, 100), TARGETS, { WINDOW }, {}).kind, "Ground")
+		end)
+
+		t.test("a cell still wins over a receiver on top of it", function()
+			local cover: DropTarget.Receiver = { id = "Forge", rect = WINDOW }
+			expect.deepEqual(DropTarget.find(Vector2.new(120, 120), TARGETS, { WINDOW }, { cover }), at(cell(1)))
+		end)
+
+		t.test("the intent gives the item to the receiver, from the bag or equipped", function()
+			local drop: DropTarget.Drop = { kind = "Receiver", id = "Forge" }
+			expect.deepEqual(
+				DropTarget.intent(state(), cell(1), drop, 1),
+				{ action = "Give", uid = "blade", receiver = "Forge" }
+			)
+			expect.deepEqual(
+				DropTarget.intent(state(), slot("Weapon"), drop, 1),
+				{ action = "Give", uid = "worn", receiver = "Forge" }
+			)
+			expect.deepEqual(DropTarget.intent(state(), cell(4), drop, 1), { action = "None" })
+		end)
+	end)
+
 	t.describe("intent", function()
 		-- Célula → célula (vazia ou ocupada) = mover (o servidor troca se ocupada).
 		t.test("cell to cell moves", function()

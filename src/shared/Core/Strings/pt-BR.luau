@@ -226,7 +226,7 @@ local strings: { [string]: string } = {
 	-- Forja: tela (ForgePanel).
 	["forge.open"] = "Forja",
 	["forge.title"] = "Forja",
-	["forge.emptyHint"] = "Clique num item do inventário para colocá-lo na forja.",
+	["forge.emptyHint"] = "Clique num item do inventário ou arraste-o até aqui.",
 	["forge.potential"] = "Potencial de forja: {value}",
 	["forge.prefixes"] = "Prefixos",
 	["forge.suffixes"] = "Sufixos",

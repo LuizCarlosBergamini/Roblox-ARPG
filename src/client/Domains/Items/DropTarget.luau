@@ -1,7 +1,8 @@
 --!strict
 -- Arrastar e soltar do inventário (lógica pura, sem Instances):
---   • `find`: onde o ponteiro soltou — numa célula, num slot de equipamento, dentro de uma janela
---     sem alvo (nada acontece) ou fora de todas elas (= jogar no chão, decisão Q16);
+--   • `find`: onde o ponteiro soltou — numa célula, num slot de equipamento, numa tela que recebe
+--     itens (a forja), dentro de uma janela sem alvo (nada acontece) ou fora de tudo (= jogar no
+--     chão, decisão Q16);
 --   • `intent`: que pedido mandar ao servidor, já validado com as MESMAS InventoryRules (numa
 --     cópia do estado), para a UI recusar na hora com a mesma mensagem do servidor.
 -- O servidor continua a autoridade: ele valida de novo cada pedido.
@@ -19,13 +20,21 @@ export type Place = { kind: "Cell", cell: number } | { kind: "Slot", slot: strin
 
 export type Target = { place: Place, rect: Rect }
 
-export type Drop = { kind: "Place", place: Place } | { kind: "Ground" } | { kind: "None" }
+-- Outra tela aberta que recebe o item solto em cima dela (ex.: id "Forge").
+export type Receiver = { id: string, rect: Rect }
+
+export type Drop =
+	{ kind: "Place", place: Place }
+	| { kind: "Receiver", id: string }
+	| { kind: "Ground" }
+	| { kind: "None" }
 
 export type Intent =
 	{ action: "Equip", uid: string }
 	| { action: "Unequip", slot: string, cell: number }
 	| { action: "Move", uid: string, cell: number }
 	| { action: "Drop", uid: string }
+	| { action: "Give", uid: string, receiver: string }
 	| { action: "None" }
 	| { action: "Reject", code: string }
 
@@ -38,8 +47,8 @@ function DropTarget.contains(rect: Rect, point: Vector2): boolean
 end
 
 -- Alvos que se sobrepõem (bordas encostadas, layout apertado): vence o de centro mais perto.
--- `windows`: todas as janelas abertas em que soltar não joga no chão (o inventário, a forja...).
-function DropTarget.find(point: Vector2, targets: { Target }, windows: { Rect }): Drop
+-- `windows`: janelas abertas em que soltar fora de um alvo não faz nada (o inventário).
+function DropTarget.find(point: Vector2, targets: { Target }, windows: { Rect }, receivers: { Receiver }?): Drop
 	local best: Place? = nil
 	local bestDistance = math.huge
 	for _, target in targets do
@@ -54,6 +63,12 @@ function DropTarget.find(point: Vector2, targets: { Target }, windows: { Rect })
 	end
 	if best then
 		return { kind = "Place", place = best }
+	end
+	local open: { Receiver } = receivers or {}
+	for _, receiver in open do
+		if DropTarget.contains(receiver.rect, point) then
+			return { kind = "Receiver", id = receiver.id }
+		end
 	end
 	for _, window in windows do
 		if DropTarget.contains(window, point) then
@@ -104,6 +119,8 @@ function DropTarget.intent(
 		return { action = "None" }
 	elseif drop.kind == "Ground" then
 		return { action = "Drop", uid = item.uid }
+	elseif drop.kind == "Receiver" then
+		return { action = "Give", uid = item.uid, receiver = drop.id } -- quem recebe valida o item
 	end
 	local to = drop.place
 	if samePlace(from, to) then
