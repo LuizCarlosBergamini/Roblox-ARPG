@@ -12,10 +12,12 @@ local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
 local InteractionRules = require(ReplicatedStorage.Shared.Domains.World.InteractionRules)
 
 local InputMode = require(script.Parent.InputMode)
+local PinchTracker = require(script.Parent.PinchTracker)
 
 export type ActionName =
 	"Dodge"
 	| "Zoom"
+	| "Pinch"
 	| "Technique"
 	| "TechniqueRelease"
 	| "SupportPanel"
@@ -61,6 +63,7 @@ local InputController = {
 	TECHNIQUE_KEYS = TECHNIQUE_KEYS,
 	-- (action, value, direction?):
 	--   Dodge → 1; Zoom → +1 aproxima, −1 afasta;
+	--   Pinch → zoom por pinça: quanto a distância entre os dedos mudou (> 1 = afastando);
 	--   Technique → slot (1..5) ao apertar; TechniqueRelease → slot ao soltar (técnicas
 	--   carregadas disparam ao soltar); direction só quando o jogador mirou (arrasto no mobile);
 	--   fromTouch = veio de um botão de toque (sem direção → auto-mira no inimigo mais próximo);
@@ -146,6 +149,31 @@ local function bindTouchControls()
 	end
 end
 
+-- Zoom por pinça. `gameProcessed` = o dedo começou num botão ou no analógico: não conta.
+local function bindPinch()
+	local pinch = PinchTracker.new()
+	local function at(touch: InputObject): Vector2
+		return Vector2.new(touch.Position.X, touch.Position.Y)
+	end
+	UserInputService.TouchStarted:Connect(function(touch, gameProcessed)
+		if not gameProcessed then
+			PinchTracker.began(pinch, touch, at(touch))
+		end
+	end)
+	UserInputService.TouchMoved:Connect(function(touch)
+		local scale = PinchTracker.moved(pinch, touch, at(touch))
+		if scale then
+			InputController.action:fire("Pinch", scale, nil, true)
+		end
+	end)
+	UserInputService.TouchEnded:Connect(function(touch)
+		PinchTracker.ended(pinch, touch)
+	end)
+	UserInputService.WindowFocusReleased:Connect(function()
+		PinchTracker.clear(pinch)
+	end)
+end
+
 function InputController:init(_ctx)
 	-- Nada a preparar: o Signal já existe para quem quiser se conectar no start.
 end
@@ -207,6 +235,7 @@ function InputController:start()
 		end
 	end)
 
+	bindPinch()
 	task.spawn(bindTouchControls)
 end
 

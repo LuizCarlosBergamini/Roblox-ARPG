@@ -32,6 +32,18 @@ return function(t: any)
 		expect.equal(CameraMath.applyZoom(99, -1, CFG), 100)
 	end)
 
+	-- Pinça: proporcional aos dedos, dentro dos limites; dedos parados ou valor inválido não mexem.
+	t.test("pinchZoom scales the distance within limits", function()
+		expect.near(CameraMath.pinchZoom(70, 1.25, CFG), 56, 1e-6)
+		expect.near(CameraMath.pinchZoom(70, 0.875, CFG), 80, 1e-6)
+		expect.equal(CameraMath.pinchZoom(70, 1, CFG), 70)
+		expect.equal(CameraMath.pinchZoom(70, 10, CFG), 45)
+		expect.equal(CameraMath.pinchZoom(70, 0.1, CFG), 100)
+		for _, invalid in { 0, -1, math.huge, 0 / 0 } do
+			expect.equal(CameraMath.pinchZoom(70, invalid, CFG), 70)
+		end
+	end)
+
 	-- O deslocamento tem a distância, a inclinação e a rotação configuradas.
 	t.test("offset has the configured distance, pitch and yaw", function()
 		local offset = CameraMath.offset(CFG.pitch, CFG.yaw, CFG.distance)

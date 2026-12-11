@@ -177,13 +177,13 @@ src/
       VfxTemplates.luau            # acha templates em ReplicatedStorage.Assets.VFX
       MonsterRegistry.luau         # monstros desenhados por este cliente (id → modelo local)
     Domains/
-      Input/         InputController.luau (teclado, mouse, gamepad -> ações), TouchAimController.luau (mira por arrasto no mobile)
+      Input/         InputController.luau (teclado, mouse, gamepad -> ações), TouchAimController.luau (mira por arrasto no mobile), PinchTracker.luau (gesto de pinça → zoom da câmera)
       Camera/        CameraController.luau, CameraConfig.luau, CameraMath.luau (contas puras)
       Movement/      MovementController.luau (rolamento, predição local), AutoWalk.luau (andar até o item clicado)
       Techniques/    TechniqueController.luau, AimMath.luau (contas puras de mira), OwnCastPredictor.luau (meu lançamento desenhado na hora), VFX/<TechniqueId>.luau
       Combat/        CombatFeedbackController.luau (números de dano, hit flash)
       World/         MonsterRenderer.luau (pool de modelos, interpolação, barra de vida, colisor local), InteractionController.luau (ProximityPrompt do NPC da forja e dos portais)
-      Items/         InventoryController.luau (espelho do inventário, da ficha e dos materiais), InventoryPanelController.luau (StarterGui.InventoryPanel: grade, equipamento, tooltip com imagem no hover + comparação com Shift, arrastar e soltar), DropTarget.luau (alvo do arrastar + pedido validado), TooltipFocus.luau (hover mostra, clique fixa), TooltipLayout.luau
+      Items/         InventoryController.luau (espelho do inventário, da ficha e dos materiais), InventoryPanelController.luau (StarterGui.InventoryPanel: grade, equipamento, tooltip com imagem no hover + comparação com Shift, arrastar e soltar), DropTarget.luau (alvo do arrastar + pedido validado), TooltipFocus.luau (hover mostra, clique fixa), TooltipLayout.luau (posição dos tooltips; `isCompact`: inventário ao lado da forja no celular, sem atributos nem tooltip)
       Loot/          LootController.luau (item no chão só do dono, rótulo clicável; shard coletado sozinho ao passar perto), PickupFeed.luau (lista de coletas à esquerda: agrupa o mesmo shard, máximo de linhas)
       Forge/         ForgeController.luau (pedido ForgeCraft e respostas), ForgePanelController.luau (StarterGui.ForgePanel: abre com G, inventário encaixado à direita, clique no item o põe na forja), ForgeView.luau (modelo puro da tela: linhas +/↑, lista de shards, prévia de custo)
       HUD/           HUDController.luau, UI/
@@ -386,6 +386,8 @@ O jogo é **uma experiencia com vários places**: o hub e cada ato ficam num pla
 **Cada place declara no Workspace** (Attributes, lidos por `shared/Core/PlaceConfig.luau`, no servidor e no cliente):
 - `HasMonsters` (boolean): o place tem monstros (áreas de combate de `Data/Areas` montadas a partir de `Workspace.<AreaId>`)? `false` no hub. Faltando, vale `true` com aviso; `StudioAssets.spec` exige que todo place declare. Com `false`, os testes do greybox da área padrão não se aplicam.
 - `AllowsTechniques` (boolean): `false` = zona segura (hub): o servidor recusa técnicas (`"SafeZone"`) e o cliente esconde a barra e os botões delas; o rolamento continua. Faltando, vale `true` com aviso; `StudioAssets.spec` exige que todo place declare.
+
+**Celular (cada place, fora dos Packages):** `StarterPlayer.DevTouchMovementMode = DynamicThumbstick` e `StarterGui.ScreenOrientation = LandscapeSensor` (só deitado; as telas não têm layout em pé). O `StudioAssets.spec` exige os dois e confere que os botões de toque cabem no menor celular sem se sobrepor.
 
 **Objetos interativos** (NPC, portais): Model ou Part com a tag `Interactable`, o Attribute `Interaction` (`InteractionRules.INTERACTIONS`: `Forge`, `Travel` + `Destination`) e um `ProximityPrompt` chamado `Prompt` (tecla E) com os Attributes `ActionKey`/`ObjectKey` (tabela de strings). Enquanto um prompt está visível, a tecla dele não lança técnica. No hub ficam em `Workspace.Hub`.
 
