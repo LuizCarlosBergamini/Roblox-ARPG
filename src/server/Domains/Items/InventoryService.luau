@@ -6,7 +6,10 @@
 --     trocar de item é uma troca atômica (uma reescala de vida, um `playerStatsChanged`);
 --   • todo estado vai para o save (PlayerDataService.setItems) e o dono recebe o snapshot
 --     completo (`Inventory`) ou a recusa (`InventoryRejected`).
--- Outros domínios (Loot, Forge) usam só a API pública: addItem, hasSpace, removeItem.
+-- Também é dono dos materiais de crafting do realm (shards; separados dos itens, §3): o dono
+-- recebe o snapshot `Materials` a cada mudança.
+-- Outros domínios (Loot, Forge) usam só a API pública: addItem, hasSpace, removeItem, getItem,
+-- getMaterials, addMaterials, applyCraft.
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -19,6 +22,7 @@ local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local InventoryRules = require(ReplicatedStorage.Shared.Domains.Items.InventoryRules)
 local ItemFactory = require(ReplicatedStorage.Shared.Domains.Items.ItemFactory)
 local ItemTypes = require(ReplicatedStorage.Shared.Domains.Items.ItemTypes)
+local Materials = require(ReplicatedStorage.Shared.Domains.Items.Materials)
 local SaveSchema = require(ReplicatedStorage.Shared.Domains.Player.SaveSchema)
 
 type CombatService = typeof(require(script.Parent.Parent.Combat.CombatService))
@@ -30,11 +34,13 @@ type Item = ItemTypes.ItemInstance
 local EQUIPMENT_SOURCE = "equipment"
 local DROP_UNAVAILABLE = "DropUnavailable"
 local GRANT_ATTRIBUTE = "GrantTestItems"
+local GRANT_SHARDS_ATTRIBUTE = "GrantTestShards"
 
 local InventoryService = {
 	name = "InventoryService",
 	SPEC = table.freeze({
 		[GRANT_ATTRIBUTE] = { default = 0, min = 0, max = 100 },
+		[GRANT_SHARDS_ATTRIBUTE] = { default = 0, min = 0, max = 100 },
 	} :: Attributes.Spec),
 	-- Quem sabe jogar um item no chão (LootService, fase D) se registra aqui. Devolve se o item
 	-- foi aceito; sem handler, `DropItem` é recusado e o item fica com o jogador.
@@ -47,6 +53,7 @@ local combat: CombatService
 local playerData: PlayerDataService
 local progression: ProgressionService
 local states: { [Player]: InventoryRules.State } = {}
+local materialsOf: { [Player]: Materials.Materials } = {}
 
 local function applyEquipment(player: Player, state: InventoryRules.State)
 	combat.setPlayerModifiers(
@@ -72,6 +79,19 @@ local function commit(player: Player, state: InventoryRules.State, equipmentChan
 	send(player, state)
 end
 
+local function sendMaterials(player: Player)
+	local materials = materialsOf[player]
+	if materials then
+		net.fireClient(player, Remotes.events.Materials, { materials = materials })
+	end
+end
+
+local function commitMaterials(player: Player, materials: Materials.Materials)
+	materialsOf[player] = materials
+	playerData.setMaterials(player, materials)
+	sendMaterials(player)
+end
+
 local function reject(player: Player, code: string)
 	net.fireClient(player, Remotes.events.InventoryRejected, { code = code })
 end
@@ -85,8 +105,10 @@ local function onDataLoaded(player: Player, character: SaveSchema.CharacterData)
 		equipment = table.clone(character.equipment),
 	}
 	states[player] = state
+	materialsOf[player] = table.clone(playerData.getMaterials(player) or {})
 	applyEquipment(player, state)
 	send(player, state)
+	sendMaterials(player)
 end
 
 local function onEquip(player: Player, payload: Remotes.EquipItemPayload)
@@ -181,6 +203,73 @@ function InventoryService.removeItem(player: Player, uid: string): Item?
 	return item
 end
 
+-- API pública: onde está o item. (item, equipado?) ou nil.
+function InventoryService.getItem(player: Player, uid: string): (Item?, boolean)
+	local state = states[player]
+	if not state then
+		return nil, false
+	end
+	local item, _cell, slot = InventoryRules.find(state, uid)
+	return item, slot ~= nil
+end
+
+-- API pública: materiais de crafting do jogador (cópia; nil sem save carregado).
+function InventoryService.getMaterials(player: Player): Materials.Materials?
+	local materials = materialsOf[player]
+	return materials and table.clone(materials)
+end
+
+-- API pública: soma materiais (loot). false = jogador sem save carregado.
+function InventoryService.addMaterials(player: Player, amounts: Materials.Amounts): boolean
+	local materials = materialsOf[player]
+	if not materials then
+		return false
+	end
+	commitMaterials(player, Materials.add(materials, amounts))
+	return true
+end
+
+-- API pública (Forge): aplica um craft de uma vez. `item` = versão nova do item (mesmo uid, fica
+-- na mesma célula) ou nil = item destruído; `materials` = materiais depois do craft. Só item do
+-- inventário (equipado é recusado). false = nada mudou.
+function InventoryService.applyCraft(player: Player, uid: string, item: Item?, materials: Materials.Materials): boolean
+	local state = states[player]
+	if not state or not materialsOf[player] then
+		return false
+	end
+	if item then
+		if not InventoryRules.replace(state, uid, item) then
+			return false
+		end
+	else
+		local _current, cell = InventoryRules.find(state, uid)
+		if not cell then
+			return false
+		end
+		InventoryRules.remove(state, uid)
+	end
+	commit(player, state, false)
+	commitMaterials(player, table.clone(materials))
+	return true
+end
+
+-- Só Studio: o Attribute `GrantTestShards` (N) dá N shards de cada affix a cada jogador, para
+-- testar a forja antes de o drop de shards existir. É consumido (volta a nil) a cada uso.
+local function grantTestShards()
+	if workspace:GetAttribute(GRANT_SHARDS_ATTRIBUTE) == nil then
+		return
+	end
+	local count = math.floor(Attributes.read(workspace, InventoryService.SPEC)[GRANT_SHARDS_ATTRIBUTE])
+	workspace:SetAttribute(GRANT_SHARDS_ATTRIBUTE, nil)
+	local amounts: Materials.Amounts = {}
+	for affixId in ItemFactory.DEFAULT_DEFS.affixes do
+		amounts[Materials.shardKey(affixId)] = count
+	end
+	for _, player in Players:GetPlayers() do
+		InventoryService.addMaterials(player, amounts)
+	end
+end
+
 -- Só Studio: o Attribute `GrantTestItems` (N) no Workspace rola N itens para cada jogador,
 -- para testar equipar antes de o loot existir. É consumido (volta a nil) a cada uso.
 local function grantTestItems()
@@ -233,11 +322,16 @@ function InventoryService:start()
 	end
 	Players.PlayerRemoving:Connect(function(player)
 		states[player] = nil
+		materialsOf[player] = nil
 	end)
 	if RunService:IsStudio() then
 		workspace:GetAttributeChangedSignal(GRANT_ATTRIBUTE):Connect(grantTestItems)
 		if workspace:GetAttribute(GRANT_ATTRIBUTE) ~= nil then
 			task.defer(grantTestItems)
+		end
+		workspace:GetAttributeChangedSignal(GRANT_SHARDS_ATTRIBUTE):Connect(grantTestShards)
+		if workspace:GetAttribute(GRANT_SHARDS_ATTRIBUTE) ~= nil then
+			task.defer(grantTestShards)
 		end
 	end
 end

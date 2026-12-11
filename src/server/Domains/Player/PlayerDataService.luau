@@ -14,7 +14,9 @@ local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
 local SaveSchema = require(ReplicatedStorage.Shared.Domains.Player.SaveSchema)
 local Classes = require(ReplicatedStorage.Shared.Domains.Progression.Data.Classes)
+local Affixes = require(ReplicatedStorage.Shared.Domains.Items.Data.Affixes)
 local ItemTypes = require(ReplicatedStorage.Shared.Domains.Items.ItemTypes)
+local Materials = require(ReplicatedStorage.Shared.Domains.Items.Materials)
 local Supports = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Supports)
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
@@ -86,7 +88,11 @@ local function onPlayerAdded(player: Player)
 	local classDef = Classes.defs[character.classId] or Classes.defs[Classes.DEFAULT_CLASS]
 	local fixes = SaveSchema.ensureStartingKit(character, classDef)
 	fixes += SaveSchema.sanitize(character, Techniques, Supports)
-	fixes += SaveSchema.sanitizeItems(character, profile.Data.realms[Constants.DEFAULT_REALM].stash)
+	local realm = profile.Data.realms[Constants.DEFAULT_REALM]
+	fixes += SaveSchema.sanitizeItems(character, realm.stash)
+	local materials, materialFixes = Materials.sanitize(realm.materials, Affixes)
+	realm.materials = materials
+	fixes += materialFixes
 	if fixes > 0 then
 		warn(`[PlayerDataService] {player.Name}: {fixes} correção(ões) no save`)
 	end
@@ -146,6 +152,22 @@ function PlayerDataService.setItems(
 	if character then
 		character.inventory = table.clone(inventory)
 		character.equipment = table.clone(equipment)
+	end
+end
+
+-- API pública: materiais de crafting do realm atual (leitura; nil enquanto o save carrega).
+function PlayerDataService.getMaterials(player: Player): Materials.Materials?
+	local profile = profiles[player]
+	local realm = profile and profile.Data.realms[Constants.DEFAULT_REALM]
+	return realm and realm.materials
+end
+
+-- API pública: grava os materiais de crafting do realm atual (cópia).
+function PlayerDataService.setMaterials(player: Player, materials: Materials.Materials)
+	local profile = profiles[player]
+	local realm = profile and profile.Data.realms[Constants.DEFAULT_REALM]
+	if realm then
+		realm.materials = table.clone(materials)
 	end
 end
 

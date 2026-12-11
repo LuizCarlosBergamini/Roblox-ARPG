@@ -53,6 +53,8 @@ return function(t: any)
 			expect.truthy(def.weight > 0)
 			expect.truthy(def.step == nil or (def.step :: number) > 0)
 			expect.truthy(ptBR[def.displayKey])
+			-- Nome curto (shards, forja).
+			expect.truthy(ptBR[`affixName.{id}`])
 		end)
 	end)
 

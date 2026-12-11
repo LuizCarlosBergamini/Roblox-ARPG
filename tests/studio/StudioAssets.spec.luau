@@ -31,11 +31,25 @@ local SupportPanelController = require(ClientDomains.Techniques.SupportPanelCont
 local UnlockPanelController = require(ClientDomains.Progression.UnlockPanelController)
 local LootController = require(ClientDomains.Loot.LootController)
 local InventoryPanelController = require(ClientDomains.Items.InventoryPanelController)
+local ForgePanelController = require(ClientDomains.Forge.ForgePanelController)
 local MonsterRenderer = require(ClientDomains.World.MonsterRenderer)
 local MonsterVfxController = require(ClientDomains.World.MonsterVfxController)
 local AreaController = require(ClientDomains.World.AreaController)
 local RespawnController = require(ClientDomains.World.RespawnController)
 local AreaService = require(ServerScriptService.Server.Domains.World.AreaService)
+
+-- Telas do StarterGui compartilhadas entre os places como Packages (§17).
+local SHARED_SCREENS = {
+	"Banner",
+	"DeathScreen",
+	"ForgePanel",
+	"HUD",
+	"InventoryPanel",
+	"LootMessage",
+	"MobileControls",
+	"SupportPanel",
+	"UnlockPanel",
+}
 
 return function(t: any)
 	local expect = t.expect
@@ -234,6 +248,38 @@ return function(t: any)
 			if typeof((rarityConfig :: Instance):GetAttribute(`{rarity}Color`)) ~= "Color3" then
 				error(`Config.{InventoryPanelController.RARITY_CONFIG}: falta {rarity}Color`)
 			end
+		end
+	end)
+
+	-- Tela da forja: peças, moldes escondidos, Attributes e StringKeys válidas.
+	t.test("ForgePanel has its parts, hidden templates and valid string keys", function()
+		local panel = StarterGui:FindFirstChild("ForgePanel")
+		expect.truthy(panel and panel:IsA("ScreenGui"))
+		local root = panel :: ScreenGui
+		expect.falsy(root.ResetOnSpawn)
+		for partName, className in ForgePanelController.PARTS do
+			expectChild(root, partName, className)
+		end
+		local templates = expectChild(root, "Templates", "Folder")
+		for templateName, parts in ForgePanelController.TEMPLATE_PARTS do
+			local template = expectChild(templates, templateName, "GuiObject") :: GuiObject
+			if template.Visible then
+				error(`{template:GetFullName()} deveria estar invisível (é só molde)`)
+			end
+			for partName, className in parts do
+				expectChild(template, partName, className)
+			end
+		end
+		expectChild(templates, "ShardEntry", "GuiButton")
+		expectNoProblems(root, ForgePanelController.SPEC)
+		for _, descendant in root:GetDescendants() do
+			local key = descendant:GetAttribute("StringKey")
+			if key ~= nil and (type(key) ~= "string" or ptBR[key] == nil) then
+				error(`{descendant:GetFullName()}: StringKey inválida ({tostring(key)})`)
+			end
+		end
+		for _, key in { "forge.addSymbol", "forge.upgradeSymbol", "forge.cost", "forge.costExact" } do
+			expect.truthy(ptBR[key])
 		end
 	end)
 
@@ -588,7 +634,9 @@ return function(t: any)
 		expect.falsy((template :: BasePart).CanCollide)
 		expect.falsy((template :: BasePart).CanQuery)
 		local billboard = expectChild(template, LootController.BILLBOARD_NAME, "BillboardGui")
-		expectChild(billboard, LootController.LABEL_NAME, "TextButton")
+		-- O fundo do rótulo acompanha o tamanho do nome (AutomaticSize X).
+		local itemLabel = expectChild(billboard, LootController.LABEL_NAME, "TextButton") :: TextButton
+		expect.equal(itemLabel.AutomaticSize, Enum.AutomaticSize.X)
 		local config = find(ReplicatedStorage, { "Config", "Loot" })
 		if not config then
 			error("falta ReplicatedStorage.Config.Loot")
@@ -600,8 +648,51 @@ return function(t: any)
 		end
 		expect.falsy((screen :: ScreenGui).ResetOnSpawn)
 		expectChild(screen, LootController.MESSAGE_LABEL, "TextLabel")
-		for _, code in { "InventoryFull", "TooFar", "Unknown" } do
+		-- Lista de coletas à esquerda: linhas clonadas do Template, empilhadas por um UIListLayout.
+		local feed = expectChild(screen, LootController.PICKUP_FEED, "GuiObject")
+		expectChild(feed, "UIListLayout", "UIListLayout")
+		local line = expectChild(feed, LootController.FEED_TEMPLATE, "TextLabel") :: TextLabel
+		expect.equal(line.AutomaticSize, Enum.AutomaticSize.X)
+		for _, code in { "InventoryFull", "TooFar", "Unknown", "NotReady" } do
 			expect.truthy(ptBR["loot.error." .. code])
+		end
+	end)
+
+	-- Shard de affix no chão: peça sem colisão + rótulo (não clicável: a coleta é automática).
+	t.test("the ground shard template exists", function()
+		local template = find(ReplicatedStorage, { "Assets", "Loot", "GroundShard" })
+		if not (template and template:IsA("BasePart")) then
+			error("falta ReplicatedStorage.Assets.Loot.GroundShard (BasePart)")
+		end
+		expect.truthy((template :: BasePart).Anchored)
+		expect.falsy((template :: BasePart).CanCollide)
+		expect.falsy((template :: BasePart).CanQuery)
+		local billboard = expectChild(template, LootController.BILLBOARD_NAME, "BillboardGui")
+		local shardLabel = expectChild(billboard, LootController.LABEL_NAME, "TextLabel") :: TextLabel
+		expect.equal(shardLabel.AutomaticSize, Enum.AutomaticSize.X)
+		expect.truthy(ptBR["loot.shard"] and ptBR["loot.shardPicked"] and ptBR["loot.shardPickedMany"])
+	end)
+
+	-- Assets compartilhados entre places (§17) são Roblox Packages: uma cópia solta num place
+	-- (sem PackageLink) deixaria de receber as mudanças publicadas no outro.
+	t.test("shared assets are Packages", function()
+		local shared: { Instance? } = {
+			ReplicatedStorage:FindFirstChild("Config"),
+			ReplicatedStorage:FindFirstChild("Assets"),
+		}
+		local names: { string } = { "Config", "Assets" }
+		for _, screenName in SHARED_SCREENS do
+			table.insert(shared, StarterGui:FindFirstChild(screenName))
+			table.insert(names, screenName)
+		end
+		for index, name in names do
+			local instance = shared[index]
+			if not instance then
+				error(`falta o asset compartilhado {name}`)
+			end
+			if not (instance :: Instance):FindFirstChildOfClass("PackageLink") then
+				error(`{(instance :: Instance):GetFullName()} não é Package (Convert to Package)`)
+			end
 		end
 	end)
 

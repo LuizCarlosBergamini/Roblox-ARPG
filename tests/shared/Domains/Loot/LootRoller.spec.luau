@@ -1,6 +1,8 @@
 --!strict
 -- Quantos drops e de que raridade um monstro dá a um jogador (RNG por seed).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Affixes = require(ReplicatedStorage.Shared.Domains.Items.Data.Affixes)
+local ItemTypes = require(ReplicatedStorage.Shared.Domains.Items.ItemTypes)
 local LootRoller = require(ReplicatedStorage.Shared.Domains.Loot.LootRoller)
 local LootTables = require(ReplicatedStorage.Shared.Domains.Loot.Data.LootTables)
 
@@ -102,5 +104,91 @@ return function(t: any)
 		for seed = 1, 50 do
 			expect.deepEqual(LootRoller.roll({ sourceKind = "Normal", itemLevel = 1 }, Random.new(seed), tables), {})
 		end
+	end)
+
+	t.describe("rollShards", function()
+		local function affix(id: string, weight: number): ItemTypes.AffixDef
+			return {
+				id = id,
+				slotType = "Prefix",
+				stat = "Damage",
+				kind = "Flat",
+				allowedSlots = { "Weapon" },
+				weight = weight,
+				displayKey = "x",
+				tiers = { { min = 1, max = 2, levelReq = 1 } },
+			}
+		end
+
+		local function shardTables(chance: number, minCount: number, maxCount: number): LootTables.LootTablesConfig
+			return config({
+				Normal = {
+					dropChance = 0,
+					minCount = 1,
+					maxCount = 1,
+					minRare = 0,
+					shards = { chance = chance, minCount = minCount, maxCount = maxCount },
+				},
+			})
+		end
+
+		-- Chefe: sempre 3 a 5 shards de 1, de affixes conhecidos; nas seeds aparecem as 3 quantidades.
+		t.test("the Boss always drops 3 to 5 single shards of known affixes", function()
+			local seen: { [number]: boolean } = {}
+			for seed = 1, 80 do
+				local shards = LootRoller.rollShards("Boss", Random.new(seed))
+				expect.truthy(#shards >= 3 and #shards <= 5)
+				seen[#shards] = true
+				for _, shard in shards do
+					expect.equal(shard.amount, 1)
+					expect.truthy(Affixes[shard.affixId] ~= nil)
+				end
+			end
+			expect.truthy(seen[3] and seen[4] and seen[5])
+		end)
+
+		-- Normal: 0 ou 1 shard, a chance de 15% aparece perto disso em muitas seeds.
+		t.test("Normal monsters drop 0 or 1 shard about 15% of the time", function()
+			local hits = 0
+			for seed = 1, 2000 do
+				local count = #LootRoller.rollShards("Normal", Random.new(seed))
+				expect.truthy(count <= 1)
+				hits += count
+			end
+			expect.truthy(hits > 200 and hits < 400)
+		end)
+
+		-- Fonte desconhecida, sem `shards`, chance 0 ou sem affix de peso > 0: nada.
+		t.test("unknown sources, no shard data, zero chance and an empty pool give nothing", function()
+			expect.deepEqual(LootRoller.rollShards("Nope", Random.new(1)), {})
+			local noShards = config({ Normal = { dropChance = 1, minCount = 1, maxCount = 1, minRare = 0 } })
+			expect.deepEqual(LootRoller.rollShards("Normal", Random.new(1), noShards), {})
+			for seed = 1, 30 do
+				expect.deepEqual(LootRoller.rollShards("Normal", Random.new(seed), shardTables(0, 1, 1)), {})
+			end
+			local zeroWeight = { A = affix("A", 0) }
+			expect.deepEqual(LootRoller.rollShards("Normal", Random.new(1), shardTables(1, 2, 2), zeroWeight), {})
+			expect.deepEqual(LootRoller.rollShards("Normal", Random.new(1), shardTables(1, 2, 2), {}), {})
+		end)
+
+		-- O peso decide o affix: peso 0 nunca sai; 3:1 sai perto de 75%.
+		t.test("affix weights shape which shard drops", function()
+			local defs = { A = affix("A", 3), B = affix("B", 1), Z = affix("Z", 0) }
+			local counts: { [string]: number } = { A = 0, B = 0, Z = 0 }
+			for seed = 1, 400 do
+				for _, shard in LootRoller.rollShards("Normal", Random.new(seed), shardTables(1, 1, 1), defs) do
+					counts[shard.affixId] += 1
+				end
+			end
+			expect.equal(counts.Z, 0)
+			expect.truthy(counts.A > 250 and counts.A < 350)
+		end)
+
+		t.test("the same seed gives the same shards", function()
+			expect.deepEqual(
+				LootRoller.rollShards("Boss", Random.new(42)),
+				LootRoller.rollShards("Boss", Random.new(42))
+			)
+		end)
 	end)
 end

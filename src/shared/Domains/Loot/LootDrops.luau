@@ -17,13 +17,14 @@ function LootDrops.sourceKind(isBoss: boolean, monsterRarity: string): string
 	return "Normal"
 end
 
--- `seed` define tudo (quantos itens, raridades, affixes); a seed de cada item fica gravada nele.
+-- `seed` define tudo (quantos itens, raridades, affixes, shards); a seed de cada item fica
+-- gravada nele. Os shards são sorteados depois dos itens (mesmos itens com ou sem shards).
 function LootDrops.build(
 	sourceKind: string,
 	itemLevel: number,
 	seed: number,
 	newUid: () -> string
-): { ItemTypes.ItemInstance }
+): ({ ItemTypes.ItemInstance }, { LootRoller.ShardDrop })
 	local rng = Random.new(seed)
 	local items: { ItemTypes.ItemInstance } = {}
 	for _, drop in LootRoller.roll({ sourceKind = sourceKind, itemLevel = itemLevel }, rng) do
@@ -39,7 +40,7 @@ function LootDrops.build(
 			)
 		end
 	end
-	return items
+	return items, LootRoller.rollShards(sourceKind, rng)
 end
 
 return LootDrops

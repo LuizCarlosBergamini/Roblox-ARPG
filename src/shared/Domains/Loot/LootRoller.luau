@@ -1,6 +1,9 @@
 --!strict
 -- Sorteia o que um monstro dropa para UM jogador (lógica pura; RNG injetado). Só decide
 -- quantidade, tipo e raridade; o item em si sai do ItemFactory com uma seed própria.
+-- Shards de affix são sorteados à parte (`rollShards`), depois dos itens, na mesma seed.
+local Affixes = require(script.Parent.Parent.Items.Data.Affixes)
+local ItemTypes = require(script.Parent.Parent.Items.ItemTypes)
 local LootTables = require(script.Parent.Data.LootTables)
 
 export type RollParams = {
@@ -12,6 +15,12 @@ export type Drop = {
 	kind: LootTables.EntryKind,
 	rarity: string,
 	itemLevel: number,
+}
+
+-- 1 shard do affix `affixId` (stack no chão; `amount` > 1 fica possível pelos dados).
+export type ShardDrop = {
+	affixId: string,
+	amount: number,
 }
 
 local RARE = "Rare"
@@ -60,6 +69,62 @@ function LootRoller.roll(params: RollParams, rng: Random, tables: LootTables.Loo
 			drop.rarity = RARE
 			rares += 1
 		end
+	end
+	return drops
+end
+
+-- Affixes em ordem de id (sorteio determinístico pela seed), só os de peso > 0.
+local function affixPool(affixes: { [string]: ItemTypes.AffixDef }): { ItemTypes.AffixDef }
+	local pool: { ItemTypes.AffixDef } = {}
+	for _, def in affixes do
+		if def.weight > 0 then
+			table.insert(pool, def)
+		end
+	end
+	table.sort(pool, function(a, b)
+		return a.id < b.id
+	end)
+	return pool
+end
+
+local function pickAffix(pool: { ItemTypes.AffixDef }, total: number, rng: Random): string
+	local target = rng:NextNumber() * total
+	for _, def in pool do
+		target -= def.weight
+		if target < 0 then
+			return def.id
+		end
+	end
+	return pool[#pool].id
+end
+
+-- Shards da fonte: com `shards.chance`, `minCount`..`maxCount` drops de 1 shard, affix pelo
+-- peso. Fonte desconhecida, sem `shards` ou sem affixes não dá nada. O nível não importa: a
+-- forja não limita o tier pelo nível do item.
+function LootRoller.rollShards(
+	sourceKind: string,
+	rng: Random,
+	tables: LootTables.LootTablesConfig?,
+	affixes: { [string]: ItemTypes.AffixDef }?
+): { ShardDrop }
+	local config = tables or LootTables
+	local source = config.sources[sourceKind]
+	local def = source and source.shards
+	local drops: { ShardDrop } = {}
+	if not def or rng:NextNumber() >= def.chance then
+		return drops
+	end
+	local pool = affixPool(affixes or Affixes)
+	local total = 0
+	for _, affix in pool do
+		total += affix.weight
+	end
+	if total <= 0 then
+		return drops
+	end
+	local count = rng:NextInteger(def.minCount, math.max(def.minCount, def.maxCount))
+	for _ = 1, count do
+		table.insert(drops, { affixId = pickAffix(pool, total, rng), amount = 1 })
 	end
 	return drops
 end

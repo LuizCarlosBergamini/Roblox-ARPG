@@ -250,12 +250,38 @@ export type DropItemPayload = { uid: string }
 -- Motivo da recusa: código de InventoryRules (string `inventory.error.<code>`) ou do serviço.
 export type InventoryRejectedPayload = { code: string }
 
+-- Materiais de crafting do realm (Items/Materials): snapshot completo, só do dono.
+export type MaterialsPayload = { materials: { [string]: number } }
+
+-- Forja (Forge): `op` é um id de ForgeOps; `affixId` = shard escolhido (AddAffix); `affixIndex` =
+-- affix do item (UpgradeAffix). O servidor valida tudo (ForgeRules) e sorteia com seed própria.
+export type ForgeCraftPayload = { uid: string, op: string, affixId: string?, affixIndex: number? }
+-- Craft aceito. `potentialCost` = potencial gasto; `gained` = materiais ganhos (desmanchar);
+-- `destroyed` = o item sumiu. `seed` = seed do craft (registro, §9.2).
+export type ForgeResultPayload = {
+	uid: string,
+	op: string,
+	potentialCost: number,
+	gained: { [string]: number },
+	destroyed: boolean,
+	seed: number,
+}
+-- Motivo da recusa: ForgeTypes.ForgeError ou do serviço (string `forge.error.<code>`).
+export type ForgeRejectedPayload = { uid: string, code: string }
+
 -- Loot no chão (Loot): só o dono recebe. `dropId` é único no servidor.
-export type GroundDrop = { dropId: number, item: ItemTypes.ItemInstance, position: Vector3 }
+-- Um drop no chão é um item (vai para a grade) OU um stack de shards (vai para os materiais).
+export type GroundShard = { affixId: string, amount: number }
+export type GroundDrop = {
+	dropId: number,
+	item: ItemTypes.ItemInstance?,
+	shard: GroundShard?,
+	position: Vector3,
+}
 export type LootDroppedPayload = { drops: { GroundDrop } }
 export type LootRemovedPayload = { dropIds: { number } }
 export type PickupLootPayload = { dropId: number }
--- Motivo da recusa: "InventoryFull" | "TooFar" | "Unknown" (string `loot.error.<code>`).
+-- Motivo da recusa: "InventoryFull" | "TooFar" | "Unknown" | "NotReady" (string `loot.error.<code>`).
 export type PickupRejectedPayload = { dropId: number, code: string }
 
 -- Eventos -------------------------------------------------------------------
@@ -597,6 +623,37 @@ local events = {
 		direction = "ToClient",
 		reliable = true,
 	}) :: Event<InventoryRejectedPayload>,
+
+	-- Estado: materiais de crafting do jogador (no join e a cada mudança).
+	Materials = define("Materials", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<MaterialsPayload>,
+
+	-- Intenção: forjar (adicionar/subir affix, desmanchar) um item do inventário.
+	ForgeCraft = define("ForgeCraft", {
+		direction = "ToServer",
+		reliable = true,
+		schema = {
+			uid = { type = "string", maxLen = 64 },
+			op = { type = "string", maxLen = 32 },
+			affixId = { type = "string", maxLen = 64, optional = true },
+			affixIndex = { type = "integer", min = 1, max = 16, optional = true },
+		},
+		rateLimit = { count = 4, window = 1 },
+	}) :: Event<ForgeCraftPayload>,
+
+	-- Resultado de um craft aceito (o item novo chega pelo snapshot `Inventory`).
+	ForgeResult = define("ForgeResult", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<ForgeResultPayload>,
+
+	-- O servidor recusou o craft (nada mudou).
+	ForgeRejected = define("ForgeRejected", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<ForgeRejectedPayload>,
 
 	-- Estado: ficha de atributos do jogador (ao entrar em combate e quando os Modifiers mudam).
 	CharacterStats = define("CharacterStats", {

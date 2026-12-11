@@ -1,10 +1,12 @@
 --!strict
 -- Loot no chão (autoridade; CLAUDE.md §9.1). Cada jogador que contribuiu para a morte de um
 -- monstro (mesma regra do XP) recebe os PRÓPRIOS drops, visíveis só para ele:
---   • monstro morre → `LootDrops.build` com uma seed por jogador → itens com uid GUID;
+--   • monstro morre → `LootDrops.build` com uma seed por jogador → itens com uid GUID e
+--     shards de affix;
 --   • o servidor guarda a entrada `{dropId, dono, item, posição, expiração}` e manda
 --     `LootDropped` só ao dono; nada disso é salvo;
---   • `PickupLoot{dropId}`: dono, existência, distância e espaço são checados aqui;
+--   • `PickupLoot{dropId}`: dono, existência, distância e espaço são checados aqui; shard vai
+--     para os materiais do realm (`InventoryService.addMaterials`), nunca ocupa célula;
 --   • itens somem em GROUND_ITEM_LIFETIME s, ou quando o dono sai (sobrevivem à morte dele);
 --   • `dropAt` é o `InventoryService.dropHandler` (descartar item = jogar no chão).
 local HttpService = game:GetService("HttpService")
@@ -18,6 +20,7 @@ local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local ItemTypes = require(ReplicatedStorage.Shared.Domains.Items.ItemTypes)
 local GroundLootRules = require(ReplicatedStorage.Shared.Domains.Loot.GroundLootRules)
+local Materials = require(ReplicatedStorage.Shared.Domains.Items.Materials)
 local LootDrops = require(ReplicatedStorage.Shared.Domains.Loot.LootDrops)
 local LootScatter = require(ReplicatedStorage.Shared.Domains.Loot.LootScatter)
 local XpRules = require(ReplicatedStorage.Shared.Domains.Progression.XpRules)
@@ -30,10 +33,14 @@ type MonsterService = typeof(MonsterServiceModule)
 type MonsterDeath = MonsterServiceModule.MonsterDeath
 type Item = ItemTypes.ItemInstance
 
+-- O que está no chão: um item OU um stack de shards (nunca os dois).
+type Loot = { item: Item?, shard: Remotes.GroundShard? }
+
 type Entry = {
 	dropId: number,
 	ownerUserId: number,
-	item: Item,
+	item: Item?,
+	shard: Remotes.GroundShard?,
 	position: Vector3,
 	expiresAt: number,
 }
@@ -79,20 +86,21 @@ local function groundAt(position: Vector3): Vector3
 	return if result then result.Position else position
 end
 
-local function addEntries(player: Player, items: { Item }, positions: { Vector3 })
+local function addEntries(player: Player, loots: { Loot }, positions: { Vector3 })
 	local drops: { Remotes.GroundDrop } = {}
 	local expiresAt = os.clock() + Constants.GROUND_ITEM_LIFETIME
-	for index, item in items do
+	for index, loot in loots do
 		nextDropId += 1
 		local position = groundAt(positions[index])
 		entries[nextDropId] = {
 			dropId = nextDropId,
 			ownerUserId = player.UserId,
-			item = item,
+			item = loot.item,
+			shard = loot.shard,
 			position = position,
 			expiresAt = expiresAt,
 		}
-		table.insert(drops, { dropId = nextDropId, item = item, position = position })
+		table.insert(drops, { dropId = nextDropId, item = loot.item, shard = loot.shard, position = position })
 	end
 	if #drops > 0 then
 		net.fireClient(player, Remotes.events.LootDropped, { drops = drops })
@@ -132,8 +140,15 @@ local function onMonsterDied(death: MonsterDeath)
 		local player = Players:GetPlayerByUserId(userId)
 		if player then
 			-- Seed própria por jogador: sorteios independentes e reproduzíveis a partir dela.
-			local items = LootDrops.build(kind, death.level, seedRng:NextInteger(1, 2 ^ 30), newUid)
-			addEntries(player, items, LootScatter.positions(death.position, #items))
+			local items, shards = LootDrops.build(kind, death.level, seedRng:NextInteger(1, 2 ^ 30), newUid)
+			local loots: { Loot } = {}
+			for _, item in items do
+				table.insert(loots, { item = item })
+			end
+			for _, shard in shards do
+				table.insert(loots, { shard = { affixId = shard.affixId, amount = shard.amount } })
+			end
+			addEntries(player, loots, LootScatter.positions(death.position, #loots))
 		end
 	end
 end
@@ -166,7 +181,14 @@ local function onPickup(player: Player, payload: Remotes.PickupLootPayload)
 		reject("TooFar")
 		return
 	end
-	if not inventory.addItem(player, entry.item) then
+	local shard = entry.shard
+	if shard then
+		-- Sem dados carregados ainda: o shard fica no chão (o cliente tenta de novo).
+		if not inventory.addMaterials(player, { [Materials.shardKey(shard.affixId)] = shard.amount }) then
+			reject("NotReady")
+			return
+		end
+	elseif not entry.item or not inventory.addItem(player, entry.item) then
 		reject("InventoryFull")
 		return
 	end
@@ -185,7 +207,7 @@ local function dropAt(player: Player, item: Item): boolean
 		local look = root.CFrame.LookVector
 		forward = Vector3.new(look.X, 0, look.Z) * DISCARD_OFFSET
 	end
-	addEntries(player, { item }, { combatant.getPosition() + forward })
+	addEntries(player, { { item = item } }, { combatant.getPosition() + forward })
 	return true
 end
 

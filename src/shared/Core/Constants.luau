@@ -73,6 +73,8 @@ local Constants = table.freeze({
 	-- Potencial de forja rolado em cada item novo (inteiro, bordas inclusas).
 	FORGE_POTENTIAL_MIN = 15,
 	FORGE_POTENTIAL_MAX = 40,
+	-- Teto de cada material de crafting (shards); o excedente se perde (save editado, bug).
+	MATERIAL_STACK_MAX = 9999,
 	-- Itens no chão somem depois disto (s). Só do dono; nunca salvos.
 	GROUND_ITEM_LIFETIME = 300,
 	-- Distância (studs) para pegar um item do chão ao chegar nele.
@@ -86,6 +88,11 @@ local Constants = table.freeze({
 	AUTOWALK_CANCEL_INPUT = 0.1,
 	-- Só itens a até esta distância (studs) mostram o rótulo clicável.
 	LABEL_RADIUS = 60,
+	-- Coleta automática de shards: o cliente pede no máximo 1 a cada AUTO_PICKUP_INTERVAL s
+	-- (abaixo do rate limit do PickupLoot, sobra espaço para o clique) e repete um pedido sem
+	-- resposta depois de AUTO_PICKUP_RETRY s.
+	AUTO_PICKUP_INTERVAL = 0.15,
+	AUTO_PICKUP_RETRY = 1,
 
 	-- Save (ProfileStore). No Studio, por padrão, usa o store de teste (Mock): cada Play começa
 	-- com perfil novo e nunca suja os saves reais. `true` = testar persistência de verdade
