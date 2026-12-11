@@ -13,6 +13,17 @@ export type DodgeConfig = {
 	collisionGrace: number,
 }
 
+-- Rolamento contra obstáculos (MovementController): a cada passo da física o personagem olha à
+-- frente e tira da velocidade a parte que entra no obstáculo (desliza ou para).
+export type RollCollisionConfig = {
+	margin: number, -- studs: distância do obstáculo em que o rolamento para
+	-- Componente vertical da normal a partir da qual a superfície é chão ou rampa, não parede.
+	walkableNormalY: number,
+	-- studs/s²: teto da força do rolamento (× massa). Nunca infinita: se a previsão não vir algum
+	-- obstáculo, empurrar com força sem limite derruba e arremessa o personagem.
+	maxAcceleration: number,
+}
+
 -- Checagem do servidor contra speed hack/teleporte (o personagem é movido pelo cliente).
 export type ValidationConfig = {
 	interval: number, -- de quanto em quanto tempo o servidor compara posições
@@ -42,6 +53,7 @@ export type PoseConfig = {
 export type MovementConfig = {
 	WALK_SPEED: number,
 	Dodge: DodgeConfig,
+	RollCollision: RollCollisionConfig,
 	Validation: ValidationConfig,
 	Pose: PoseConfig,
 }
@@ -55,6 +67,11 @@ local config: MovementConfig = {
 		perfectWindow = 0.2,
 		latencyGrace = 0.1,
 		collisionGrace = 0.3, -- segundos (0.3 = 300 ms); 0 = colide de novo assim que o rolamento acaba
+	}),
+	RollCollision = table.freeze({
+		margin = 0.3,
+		walkableNormalY = 0.5, -- rampas de até 60°
+		maxAcceleration = 1500, -- chega à velocidade do rolamento em ~2 frames
 	}),
 	Validation = table.freeze({
 		interval = 0.5,

@@ -176,13 +176,14 @@ src/
       State.luau                   # espelho local do estado replicado (somente leitura)
       VfxTemplates.luau            # acha templates em ReplicatedStorage.Assets.VFX
       MonsterRegistry.luau         # monstros desenhados por este cliente (id → modelo local)
+      CharacterBody.luau           # caixa das peças do personagem que colidem (rolamento e colisores dos monstros)
     Domains/
       Input/         InputController.luau (teclado, mouse, gamepad -> ações), TouchAimController.luau (mira por arrasto no mobile), PinchTracker.luau (gesto de pinça → zoom da câmera)
       Camera/        CameraController.luau, CameraConfig.luau, CameraMath.luau (contas puras)
       Movement/      MovementController.luau (rolamento, predição local), AutoWalk.luau (andar até o item clicado)
       Techniques/    TechniqueController.luau, AimMath.luau (contas puras de mira), OwnCastPredictor.luau (meu lançamento desenhado na hora), VFX/<TechniqueId>.luau
       Combat/        CombatFeedbackController.luau (números de dano, hit flash)
-      World/         MonsterRenderer.luau (pool de modelos, interpolação, barra de vida, colisor local), InteractionController.luau (ProximityPrompt do NPC da forja e dos portais)
+      World/         MonsterRenderer.luau (pool de modelos, interpolação, barra de vida, colisor local), MonsterCollision.luau (colisor só fica sólido com o personagem fora dele), InteractionController.luau (ProximityPrompt do NPC da forja e dos portais)
       Items/         InventoryController.luau (espelho do inventário, da ficha e dos materiais), InventoryPanelController.luau (StarterGui.InventoryPanel: grade, equipamento, tooltip com imagem no hover + comparação com Shift, arrastar e soltar), DropTarget.luau (alvo do arrastar + pedido validado), TooltipFocus.luau (hover mostra, clique fixa), TooltipLayout.luau (posição dos tooltips; `isCompact`: inventário ao lado da forja no celular, sem atributos nem tooltip)
       Loot/          LootController.luau (item no chão só do dono, rótulo clicável; shard coletado sozinho ao passar perto), PickupFeed.luau (lista de coletas à esquerda: agrupa o mesmo shard, máximo de linhas)
       Forge/         ForgeController.luau (pedido ForgeCraft e respostas), ForgePanelController.luau (StarterGui.ForgePanel: abre com G, inventário encaixado à direita, clique no item o põe na forja), ForgeView.luau (modelo puro da tela: linhas +/↑, lista de shards, prévia de custo)
