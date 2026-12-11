@@ -51,28 +51,39 @@ return function(t: any)
 	t.describe("find", function()
 		-- Ponto dentro de uma célula ou slot acha o alvo.
 		t.test("point inside a cell or slot finds it", function()
-			expect.deepEqual(DropTarget.find(Vector2.new(120, 120), TARGETS, WINDOW), at(cell(1)))
-			expect.deepEqual(DropTarget.find(Vector2.new(40, 40), TARGETS, WINDOW), at(slot("Weapon")))
+			expect.deepEqual(DropTarget.find(Vector2.new(120, 120), TARGETS, { WINDOW }), at(cell(1)))
+			expect.deepEqual(DropTarget.find(Vector2.new(40, 40), TARGETS, { WINDOW }), at(slot("Weapon")))
 		end)
 
 		-- Borda inclusiva: o canto exato ainda conta.
 		t.test("edges are inclusive", function()
-			expect.deepEqual(DropTarget.find(Vector2.new(100, 100), TARGETS, WINDOW), at(cell(1)))
-			expect.deepEqual(DropTarget.find(Vector2.new(70, 70), TARGETS, WINDOW), at(slot("Weapon")))
+			expect.deepEqual(DropTarget.find(Vector2.new(100, 100), TARGETS, { WINDOW }), at(cell(1)))
+			expect.deepEqual(DropTarget.find(Vector2.new(70, 70), TARGETS, { WINDOW }), at(slot("Weapon")))
 		end)
 
 		-- Na borda comum de dois alvos vence o centro mais perto.
 		t.test("overlap picks the closest center", function()
-			expect.deepEqual(DropTarget.find(Vector2.new(150, 110), TARGETS, WINDOW), at(cell(1)))
-			expect.deepEqual(DropTarget.find(Vector2.new(150, 110.5), TARGETS, WINDOW).kind, "Place")
-			expect.deepEqual(DropTarget.find(Vector2.new(151, 125), TARGETS, WINDOW), at(cell(2)))
+			expect.deepEqual(DropTarget.find(Vector2.new(150, 110), TARGETS, { WINDOW }), at(cell(1)))
+			expect.deepEqual(DropTarget.find(Vector2.new(150, 110.5), TARGETS, { WINDOW }).kind, "Place")
+			expect.deepEqual(DropTarget.find(Vector2.new(151, 125), TARGETS, { WINDOW }), at(cell(2)))
 		end)
 
 		-- Dentro da janela sem alvo: nada; fora da janela: chão.
 		t.test("inside window without target is None, outside is Ground", function()
-			expect.equal(DropTarget.find(Vector2.new(400, 250), TARGETS, WINDOW).kind, "None")
-			expect.equal(DropTarget.find(Vector2.new(501, 10), TARGETS, WINDOW).kind, "Ground")
-			expect.equal(DropTarget.find(Vector2.new(-1, -1), {}, WINDOW).kind, "Ground")
+			expect.equal(DropTarget.find(Vector2.new(400, 250), TARGETS, { WINDOW }).kind, "None")
+			expect.equal(DropTarget.find(Vector2.new(501, 10), TARGETS, { WINDOW }).kind, "Ground")
+			expect.equal(DropTarget.find(Vector2.new(-1, -1), {}, { WINDOW }).kind, "Ground")
+		end)
+
+		-- Bug: com a forja aberta ao lado, soltar um item em cima dela o jogava no chão.
+		t.test("dropping on another open window is None, outside all of them is Ground", function()
+			local forge: DropTarget.Rect = { position = Vector2.new(600, 0), size = Vector2.new(300, 300) }
+			local onForge = Vector2.new(700, 100)
+			expect.equal(DropTarget.find(onForge, TARGETS, { WINDOW, forge }).kind, "None")
+			expect.equal(DropTarget.find(onForge, TARGETS, { WINDOW }).kind, "Ground")
+			expect.equal(DropTarget.find(Vector2.new(950, 100), TARGETS, { WINDOW, forge }).kind, "Ground")
+			-- Uma célula continua vencendo a janela.
+			expect.deepEqual(DropTarget.find(Vector2.new(120, 120), TARGETS, { forge, WINDOW }), at(cell(1)))
 		end)
 	end)
 

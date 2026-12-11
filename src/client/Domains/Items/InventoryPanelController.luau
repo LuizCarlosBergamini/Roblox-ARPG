@@ -14,7 +14,7 @@
 --     Docked*); fora disso, volta ao lugar do Studio. Encaixada e estreita (celular) fica compacta:
 --     sem a coluna de atributos e sem tooltip (TooltipLayout.isCompact).
 --   • Arrastar (mouse e toque, um só tratador de ponteiro): fantasma segue o dedo; ao soltar,
---     DropTarget decide célula, slot ou fora da janela (= chão, Q16) e valida com as mesmas
+--     DropTarget decide célula, slot ou fora das janelas (= chão, Q16) e valida com as mesmas
 --     InventoryRules do servidor antes de pedir.
 -- O servidor decide e devolve o snapshot `Inventory`; aqui só desenhamos.
 local Players = game:GetService("Players")
@@ -152,6 +152,8 @@ local ghost: GuiObject? = nil
 local messageToken = 0
 local emptyBorderColor = Color3.new(1, 1, 1)
 local docked = false
+-- Janelas de outras telas em que soltar um item não o joga no chão (addSafeWindow).
+local safeWindows: { () -> GuiObject? } = {}
 type WindowLayout = { position: UDim2, anchor: Vector2, size: UDim2 }
 -- Lugar da janela feito no Studio (volta para ele ao desencaixar).
 local homeLayout: WindowLayout? = nil
@@ -586,8 +588,14 @@ local function dropAt(panel: ScreenGui, position: Vector2): DropTarget.Drop
 	for _, cell in cells do
 		table.insert(targets, { place = cell.place, rect = rectOf(cell.button) })
 	end
-	local window = find(panel, "Window", "GuiObject") :: GuiObject
-	return DropTarget.find(position, targets, rectOf(window))
+	local windows: { DropTarget.Rect } = { rectOf(find(panel, "Window", "GuiObject") :: GuiObject) }
+	for _, openWindow in safeWindows do
+		local window = openWindow()
+		if window then
+			table.insert(windows, rectOf(window))
+		end
+	end
+	return DropTarget.find(position, targets, windows)
 end
 
 -- Célula sob o mouse (mesma busca do arrastar). Só redesenha quando muda de célula.
@@ -795,6 +803,12 @@ local function applyDock()
 	window.AnchorPoint = if docked then settings.DockedAnchorPoint else home.anchor
 	window.Size = if docked then settings.DockedSize else home.size
 	applyCompact()
+end
+
+-- Outra tela aberta junto com o inventário (a forja): soltar um item em cima dela não o joga no chão.
+-- `openWindow` devolve a janela, ou nil com a tela fechada.
+function InventoryPanelController.addSafeWindow(openWindow: () -> GuiObject?)
+	table.insert(safeWindows, openWindow)
 end
 
 -- Encaixa a janela ao lado da forja (true) ou devolve ao lugar do Studio (false).

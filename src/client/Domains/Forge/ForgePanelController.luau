@@ -464,6 +464,9 @@ function ForgePanelController:start()
 			ForgePanelController.setOpen(not ForgePanelController.isOpen())
 		end
 	end)
+	inventoryPanel.addSafeWindow(function(): GuiObject?
+		return if ForgePanelController.isOpen() then part("Window") else nil
+	end)
 	inventoryPanel.itemActivated:connect(onItemActivated)
 	-- Fechar o inventário (botão dele ou I) fecha a forja junto.
 	inventoryPanel.openChanged:connect(function(open: boolean)

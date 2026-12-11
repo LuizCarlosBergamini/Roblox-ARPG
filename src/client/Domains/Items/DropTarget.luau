@@ -1,7 +1,7 @@
 --!strict
 -- Arrastar e soltar do inventário (lógica pura, sem Instances):
---   • `find`: onde o ponteiro soltou — numa célula, num slot de equipamento, dentro da janela
---     sem alvo (nada acontece) ou fora da janela (= jogar no chão, decisão Q16);
+--   • `find`: onde o ponteiro soltou — numa célula, num slot de equipamento, dentro de uma janela
+--     sem alvo (nada acontece) ou fora de todas elas (= jogar no chão, decisão Q16);
 --   • `intent`: que pedido mandar ao servidor, já validado com as MESMAS InventoryRules (numa
 --     cópia do estado), para a UI recusar na hora com a mesma mensagem do servidor.
 -- O servidor continua a autoridade: ele valida de novo cada pedido.
@@ -38,7 +38,8 @@ function DropTarget.contains(rect: Rect, point: Vector2): boolean
 end
 
 -- Alvos que se sobrepõem (bordas encostadas, layout apertado): vence o de centro mais perto.
-function DropTarget.find(point: Vector2, targets: { Target }, window: Rect): Drop
+-- `windows`: todas as janelas abertas em que soltar não joga no chão (o inventário, a forja...).
+function DropTarget.find(point: Vector2, targets: { Target }, windows: { Rect }): Drop
 	local best: Place? = nil
 	local bestDistance = math.huge
 	for _, target in targets do
@@ -54,8 +55,10 @@ function DropTarget.find(point: Vector2, targets: { Target }, window: Rect): Dro
 	if best then
 		return { kind = "Place", place = best }
 	end
-	if DropTarget.contains(window, point) then
-		return { kind = "None" }
+	for _, window in windows do
+		if DropTarget.contains(window, point) then
+			return { kind = "None" }
+		end
 	end
 	return { kind = "Ground" }
 end
