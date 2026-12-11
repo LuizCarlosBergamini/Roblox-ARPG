@@ -151,4 +151,21 @@ function DropTarget.intent(
 	return { action = "Reject", code = "WrongSlot" }
 end
 
+-- Arrastar de volta um item que está em outra tela (a forja); `from` = o lugar dele na mochila.
+-- Devolve se ele sai de lá e o pedido a mandar. Solto na janela do inventário, volta ao lugar dele;
+-- fora das janelas ou na própria tela, fica onde está (errar a mira não joga o item no chão).
+function DropTarget.takeBack(
+	state: InventoryRules.State,
+	from: Place,
+	drop: Drop,
+	level: number,
+	defs: ItemTypes.ItemDefs?
+): (boolean, Intent)
+	if not itemAt(state, from) or drop.kind == "Ground" or drop.kind == "Receiver" then
+		return false, { action = "None" }
+	end
+	local intent = DropTarget.intent(state, from, drop, level, defs)
+	return intent.action ~= "Reject", intent
+end
+
 return DropTarget

@@ -16,7 +16,8 @@
 --   • Arrastar (mouse e toque, um só tratador de ponteiro): fantasma segue o dedo; ao soltar,
 --     DropTarget decide célula, slot, outra tela que recebe itens (`addReceiver`: a forja) ou fora
 --     das janelas (= chão, Q16) e valida com as mesmas InventoryRules do servidor antes de pedir.
---   • `setAwayItem`: o item que está na forja aparece como um lugar vago na mochila.
+--   • `setAwayItem`: o item que está na forja aparece como um lugar vago na mochila; `beginTakeBack`
+--     o arrasta de lá de volta (DropTarget.takeBack).
 -- O servidor decide e devolve o snapshot `Inventory`; aqui só desenhamos.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -130,6 +131,7 @@ type Cell = {
 
 type Press = {
 	place: Place,
+	receiver: string?, -- arrastando um item que está em outra tela (beginTakeBack)
 	input: InputObject,
 	start: Vector2,
 	dragging: boolean,
@@ -157,7 +159,7 @@ local messageToken = 0
 local emptyBorderColor = Color3.new(1, 1, 1)
 local docked = false
 -- Outras telas que recebem um item solto em cima delas (addReceiver).
-type Receiver = { openWindow: () -> GuiObject?, onItem: (uid: string) -> () }
+type Receiver = { openWindow: () -> GuiObject?, onItem: (uid: string) -> (), onTaken: () -> () }
 local receivers: { [string]: Receiver } = {}
 -- Item da mochila que está em outra tela (setAwayItem): continua na célula, desenhada como vaga.
 local awayUid: string? = nil
@@ -584,6 +586,12 @@ local function startDrag(current: Press)
 		clone.AutoButtonColor = false
 	end
 	clone.BackgroundTransparency = math.max(clone.BackgroundTransparency, settings.GhostTransparency)
+	-- O item que está em outra tela tem a célula desenhada como vaga: a cor da raridade volta aqui.
+	local item = itemAt(current.place)
+	local border = find(clone, "Border", "UIStroke") :: UIStroke?
+	if item and border then
+		border.Color = rarityColor(ItemText.describe(item).rarity)
+	end
 	for _, descendant in clone:GetDescendants() do
 		if descendant:IsA("GuiObject") then
 			descendant.ZIndex = 51
@@ -638,7 +646,30 @@ local function finishDrag(position: Vector2)
 		return
 	end
 	local drop = dropAt(panel, position)
-	perform(DropTarget.intent(inventory.state, current.place, drop, progression.level))
+	local receiver = if current.receiver then receivers[current.receiver] else nil
+	if not receiver then
+		perform(DropTarget.intent(inventory.state, current.place, drop, progression.level))
+		return
+	end
+	local taken, intent = DropTarget.takeBack(inventory.state, current.place, drop, progression.level)
+	perform(intent)
+	if taken then
+		receiver.onTaken()
+	end
+end
+
+local function beginPress(place: Place, input: InputObject, receiver: string?)
+	if not isPointer(input) or press then
+		return
+	end
+	press = {
+		place = place,
+		receiver = receiver,
+		input = input,
+		start = Vector2.new(input.Position.X, input.Position.Y),
+		dragging = false,
+		tracked = false,
+	}
 end
 
 local function onCellInput(place: Place, input: InputObject)
@@ -650,14 +681,8 @@ local function onCellInput(place: Place, input: InputObject)
 	end
 	if input.UserInputType == Enum.UserInputType.MouseButton2 then
 		quickAction(place)
-	elseif isPointer(input) and not press then
-		press = {
-			place = place,
-			input = input,
-			start = Vector2.new(input.Position.X, input.Position.Y),
-			dragging = false,
-			tracked = false,
-		}
+	else
+		beginPress(place, input)
 	end
 end
 
@@ -693,7 +718,7 @@ local function onPointerEnded(input: InputObject)
 	local position = Vector2.new(input.Position.X, input.Position.Y)
 	if current.dragging then
 		finishDrag(position)
-	else
+	elseif not current.receiver then
 		-- Toque/clique sem arrastar: seleciona (de novo no mesmo item = desmarca).
 		local item = itemAt(current.place)
 		selectedUid = if item and item.uid ~= selectedUid then item.uid else nil
@@ -802,9 +827,23 @@ local function applyDock()
 end
 
 -- Outra tela aberta junto com o inventário (a forja): soltar um item em cima dela o entrega a ela.
--- `openWindow` devolve a janela, ou nil com a tela fechada; `onItem` recebe o uid do item.
-function InventoryPanelController.addReceiver(id: string, openWindow: () -> GuiObject?, onItem: (uid: string) -> ())
-	receivers[id] = { openWindow = openWindow, onItem = onItem }
+-- `openWindow` devolve a janela, ou nil com a tela fechada; `onItem` recebe o uid do item; `onTaken`
+-- avisa que o item foi arrastado de volta (beginTakeBack).
+function InventoryPanelController.addReceiver(
+	id: string,
+	openWindow: () -> GuiObject?,
+	onItem: (uid: string) -> (),
+	onTaken: () -> ()
+)
+	receivers[id] = { openWindow = openWindow, onItem = onItem, onTaken = onTaken }
+end
+
+-- O jogador apertou o item `uid` na tela `receiver`: daqui em diante é o mesmo arrastar da mochila.
+function InventoryPanelController.beginTakeBack(receiver: string, uid: string, input: InputObject)
+	local _, cell = InventoryRules.find(inventory.state, uid)
+	if cell and input.UserInputState == Enum.UserInputState.Begin then
+		beginPress({ kind = "Cell", cell = cell }, input, receiver)
+	end
 end
 
 -- O item que está em outra tela (a forja): a célula dele aparece vaga. nil = nenhum. Só visual: o

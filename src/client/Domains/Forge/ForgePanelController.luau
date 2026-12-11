@@ -2,7 +2,8 @@
 -- Tela da forja (StarterGui.ForgePanel, feita no Studio), estilo Last Epoch: a forja à esquerda e
 -- o inventário encaixado à direita. Abre com G ou com MobileControls.ForgeButton (e, no hub, pelo
 -- NPC). Clicar num item do inventário ou arrastá-lo até a forja o põe nela (item equipado:
--- "desequipe para forjar"); enquanto isso o lugar dele na mochila aparece vago.
+-- "desequipe para forjar"); enquanto isso o lugar dele na mochila aparece vago. Arrastar o cabeçalho
+-- do item (nome, tipo, potencial) o leva de volta.
 --   • linhas de affix (clones de Templates.AffixRow) com `↑` (subir) ou `+` (adicionar); `+`
 --     abre a lista de shards daquele tipo (Templates.ShardEntry) com as quantidades;
 --   • prévia do custo, Forjar, Desmanchar (com confirmação) e a mensagem do resultado.
@@ -73,6 +74,9 @@ local ForgePanelController = {
 		AffixColor = { default = Color3.fromRGB(140, 180, 255) },
 		EmptyRowColor = { default = Color3.fromRGB(150, 140, 170) },
 	} :: Attributes.Spec),
+	-- Cabeçalho do item: por onde ele é arrastado de volta para o inventário.
+	DRAG_PARTS = table.freeze({ "ItemName", "ItemInfo", "PotentialLabel" }),
+	RECEIVER_ID = "Forge",
 	RARITY_CONFIG = "Loot", -- cores por raridade (<Raridade>Color), as mesmas do inventário
 }
 
@@ -408,6 +412,13 @@ local function onItemActivated(uid: string)
 	redraw()
 end
 
+-- O item foi arrastado de volta para o inventário: a forja fica vazia.
+local function onItemTaken()
+	forgeUid = nil
+	selection = nil
+	redraw()
+end
+
 ---------------------------------------------------------------------------- abrir/fechar
 
 function ForgePanelController.isOpen(): boolean
@@ -450,6 +461,17 @@ local function bindButtons()
 	onActivated("ConfirmNo", function()
 		part("ConfirmSalvage").Visible = false
 	end)
+	for _, name in ForgePanelController.DRAG_PARTS do
+		local handle = part(name)
+		if handle then
+			handle.InputBegan:Connect(function(input: InputObject)
+				local uid = forgeUid
+				if uid then
+					inventoryPanel.beginTakeBack(ForgePanelController.RECEIVER_ID, uid, input)
+				end
+			end)
+		end
+	end
 end
 
 function ForgePanelController:init(context)
@@ -481,9 +503,9 @@ function ForgePanelController:start()
 			ForgePanelController.setOpen(not ForgePanelController.isOpen())
 		end
 	end)
-	inventoryPanel.addReceiver("Forge", function(): GuiObject?
+	inventoryPanel.addReceiver(ForgePanelController.RECEIVER_ID, function(): GuiObject?
 		return if ForgePanelController.isOpen() then part("Window") else nil
-	end, onItemActivated)
+	end, onItemActivated, onItemTaken)
 	inventoryPanel.itemActivated:connect(onItemActivated)
 	-- Fechar o inventário (botão dele ou I) fecha a forja junto.
 	inventoryPanel.openChanged:connect(function(open: boolean)

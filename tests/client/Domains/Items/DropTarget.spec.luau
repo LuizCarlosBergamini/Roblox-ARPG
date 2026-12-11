@@ -122,6 +122,49 @@ return function(t: any)
 		end)
 	end)
 
+	-- Arrastar da forja de volta: a lâmina está na célula 1 (aparece vaga) e aberta na forja.
+	t.describe("takeBack", function()
+		local function take(drop: DropTarget.Drop, from: DropTarget.Place?, level: number?): any
+			local taken, intent = DropTarget.takeBack(state(), from or cell(1), drop, level or 1)
+			return { taken = taken, intent = intent }
+		end
+
+		t.test("its own cell or the inventory window returns it without a request", function()
+			expect.deepEqual(take(at(cell(1))), { taken = true, intent = { action = "None" } })
+			expect.deepEqual(take({ kind = "None" }), { taken = true, intent = { action = "None" } })
+		end)
+
+		t.test("another cell moves it there, empty or occupied", function()
+			expect.deepEqual(take(at(cell(4))), { taken = true, intent = { action = "Move", uid = "blade", cell = 4 } })
+			expect.deepEqual(take(at(cell(3))), { taken = true, intent = { action = "Move", uid = "blade", cell = 3 } })
+		end)
+
+		t.test("its equipment slot equips it", function()
+			expect.deepEqual(take(at(slot("Weapon"))), { taken = true, intent = { action = "Equip", uid = "blade" } })
+		end)
+
+		t.test("a refused slot keeps it on the forge", function()
+			expect.deepEqual(
+				take(at(slot("Helmet"))),
+				{ taken = false, intent = { action = "Reject", code = "WrongSlot" } }
+			)
+			expect.deepEqual(
+				take(at(slot("Weapon")), cell(2)),
+				{ taken = false, intent = { action = "Reject", code = "LevelTooLow" } }
+			)
+		end)
+
+		-- Errar a mira nunca joga no chão o item que está sendo forjado.
+		t.test("outside the windows or on the forge it stays", function()
+			expect.deepEqual(take({ kind = "Ground" }), { taken = false, intent = { action = "None" } })
+			expect.deepEqual(take({ kind = "Receiver", id = "Forge" }), { taken = false, intent = { action = "None" } })
+		end)
+
+		t.test("an empty source does nothing", function()
+			expect.deepEqual(take(at(cell(1)), cell(4)), { taken = false, intent = { action = "None" } })
+		end)
+	end)
+
 	t.describe("intent", function()
 		-- Célula → célula (vazia ou ocupada) = mover (o servidor troca se ocupada).
 		t.test("cell to cell moves", function()
