@@ -38,6 +38,17 @@ return function(t: any)
 		expect.truthy(dodge.cooldown >= dodge.duration)
 	end)
 
+	-- Rolamento contra obstáculos: força finita (infinita arremessava o personagem), mas que chega à
+	-- velocidade do rolamento numa fração pequena dele; a margem não come o rolamento.
+	t.test("roll collision has a finite force that still reaches roll speed quickly", function()
+		local collision = MovementConfig.RollCollision
+		expect.truthy(collision.maxAcceleration < math.huge)
+		local timeToSpeed = dodge.distance / dodge.duration / collision.maxAcceleration
+		expect.truthy(timeToSpeed > 0 and timeToSpeed <= dodge.duration * 0.1)
+		expect.truthy(collision.margin > 0 and collision.margin <= 1)
+		expect.truthy(collision.walkableNormalY > 0 and collision.walkableNormalY < 1)
+	end)
+
 	-- Checagem de deslocamento: valores positivos e tolerância nunca abaixo da velocidade real.
 	t.test("validation values are positive and tolerance is at least 1", function()
 		local validation = MovementConfig.Validation

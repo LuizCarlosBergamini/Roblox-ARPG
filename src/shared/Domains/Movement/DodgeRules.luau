@@ -116,6 +116,43 @@ function DodgeRules.recordStart(starts: { number }, dodgeT: number, keepFrom: nu
 	end
 end
 
+-- Tira da velocidade (plano XZ) a parte que entra numa superfície de normal `normal`; o resto
+-- desliza ao longo dela. Chão e rampa (normal para cima) não freiam o rolamento.
+function DodgeRules.slide(velocity: Vector3, normal: Vector3, walkableNormalY: number): Vector3
+	local flat = Vector3.new(normal.X, 0, normal.Z)
+	if normal.Y >= walkableNormalY or flat.Magnitude < MIN_DIRECTION_MAGNITUDE then
+		return velocity
+	end
+	local wall = flat.Unit
+	local into = velocity:Dot(wall)
+	return if into < 0 then velocity - wall * into else velocity
+end
+
+-- Velocidade do rolamento neste passo. `sweep(v)` devolve a normal do obstáculo que o personagem
+-- encontraria andando com `v` (nil = livre). Um obstáculo: desliza por ele. Um segundo (canto): para.
+function DodgeRules.rollVelocity(
+	desired: Vector3,
+	sweep: (velocity: Vector3) -> Vector3?,
+	walkableNormalY: number
+): Vector3
+	local normal = sweep(desired)
+	if not normal then
+		return desired
+	end
+	local slid = DodgeRules.slide(desired, normal, walkableNormalY)
+	if slid == desired then
+		return desired -- chão/rampa, ou já saindo do obstáculo
+	end
+	if slid.Magnitude < MIN_DIRECTION_MAGNITUDE then
+		return Vector3.zero
+	end
+	local second = sweep(slid)
+	if second and not DodgeRules.slide(slid, second, walkableNormalY):FuzzyEq(slid, 1e-3) then
+		return Vector3.zero
+	end
+	return slid
+end
+
 -- Direção do rolamento no plano XZ: a do movimento; parado, para onde o personagem olha.
 function DodgeRules.resolveDirection(moveDirection: Vector3, lookDirection: Vector3): Vector3
 	local flatMove = Vector3.new(moveDirection.X, 0, moveDirection.Z)
