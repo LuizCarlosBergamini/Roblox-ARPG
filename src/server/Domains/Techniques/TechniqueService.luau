@@ -129,11 +129,11 @@ local function sendResources(player: Player, state: PlayerState)
 end
 
 -- Energia máxima e regeneração pelo stack do jogador (base da classe + nível + itens...).
--- O que a energia máxima cresceu entra também na energia atual (subir de nível enche o ganho).
-local function refreshStats(player: Player, state: PlayerState)
+-- `source`: a fonte que mudou (subir de nível enche o ganho de energia; equipamento mantém a fração).
+local function refreshStats(player: Player, state: PlayerState, source: string)
 	local stack = combat.playerStack(player)
 	local maxEnergy = stack:evaluate({ "MaxEnergy" }, {}, state.baseStats.MaxEnergy)
-	state.energy = ProgressionRules.rescale(state.energy, state.maxEnergy, maxEnergy)
+	state.energy = ProgressionRules.resourceAfter(source, state.energy, state.maxEnergy, maxEnergy)
 	state.maxEnergy = maxEnergy
 	state.energyRegen = stack:evaluate({ "EnergyRegen" }, {}, state.baseStats.EnergyRegen)
 end
@@ -157,7 +157,7 @@ local function onDataLoaded(player: Player, character: SaveSchema.CharacterData)
 		lastCastId = nil,
 		charging = nil,
 	}
-	refreshStats(player, state)
+	refreshStats(player, state, ProgressionRules.LEVEL_SOURCE)
 	state.energy = state.maxEnergy
 	states[player] = state
 	sendLoadout(player, state)
@@ -634,10 +634,10 @@ function TechniqueService:start()
 			onDataLoaded(player, character)
 		end
 	end
-	combat.playerStatsChanged:connect(function(player: Player)
+	combat.playerStatsChanged:connect(function(player: Player, source: string)
 		local state = states[player]
 		if state then
-			refreshStats(player, state)
+			refreshStats(player, state, source)
 			sendResources(player, state)
 		end
 	end)

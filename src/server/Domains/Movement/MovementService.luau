@@ -69,7 +69,7 @@ local getModule: (name: string) -> any
 -- Só o que este serviço usa do CombatService. Tipo escrito à mão: o CombatService já faz
 -- `typeof(require(MovementService))`, e o checador não aceita o ciclo de volta.
 type CombatPort = {
-	playerStatsChanged: Signal.Signal<Player>,
+	playerStatsChanged: Signal.Signal<Player, string>,
 	playerStack: (player: Player) -> ModifierStack.ModifierStack,
 }
 local combat: CombatPort

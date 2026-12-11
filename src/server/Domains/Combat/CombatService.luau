@@ -92,7 +92,7 @@ local CombatService = {
 	playerRegistered = Signal.new() :: Signal.Signal<Combatant>,
 	-- (player) — os Modifiers do jogador mudaram (nível; itens/passivas depois). Quem deriva
 	-- stats do stack do jogador (ex.: energia máxima no TechniqueService) recalcula.
-	playerStatsChanged = Signal.new() :: Signal.Signal<Player>,
+	playerStatsChanged = Signal.new() :: Signal.Signal<Player, string>,
 }
 
 local net: NetModule.Net
@@ -500,7 +500,8 @@ local function onHeartbeat(dt: number)
 end
 
 -- Troca os Modifiers de uma fonte do jogador (ex.: "level"). A vida máxima do personagem atual
--- acompanha (o que cresceu entra também na vida atual) e quem escuta playerStatsChanged recalcula.
+-- acompanha (subir de nível cura o ganho; equipamento mantém a fração, ProgressionRules.resourceAfter)
+-- e quem escuta playerStatsChanged recalcula.
 function CombatService.setPlayerModifiers(player: Player, source: string, modifiers: { Types.Modifier })
 	local stack = CombatService.playerStack(player)
 	stack:removeBySource(source)
@@ -511,11 +512,11 @@ function CombatService.setPlayerModifiers(player: Player, source: string, modifi
 	local combatant = byPlayer[player]
 	if combatant and combatant.alive then
 		local newMax = playerMaxHealth(player)
-		combatant.health = ProgressionRules.rescale(combatant.health, combatant.maxHealth, newMax)
+		combatant.health = ProgressionRules.resourceAfter(source, combatant.health, combatant.maxHealth, newMax)
 		combatant.maxHealth = newMax
 		syncHealth(combatant)
 	end
-	CombatService.playerStatsChanged:fire(player)
+	CombatService.playerStatsChanged:fire(player, source)
 	sendStats(player)
 end
 
