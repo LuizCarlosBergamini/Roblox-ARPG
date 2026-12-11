@@ -58,6 +58,8 @@ local EFFECTS: { [string]: EffectTypes.Effect } = {
 -- Altura do lançamento acima do pé do HumanoidRootPart (projétil voa na altura do peito).
 local CAST_HEIGHT = 0
 local RESOURCES_INTERVAL = 0.1
+-- Energia parada também é reenviada a cada tanto (EnergyRules.shouldSend).
+local RESOURCES_KEYFRAME = 1
 local CHARGE_SOURCE = "charge"
 
 export type CastRequest = EchoSystem.CastRequest
@@ -79,6 +81,8 @@ type PlayerState = {
 	maxEnergy: number,
 	energyRegen: number,
 	lastSentEnergy: number?,
+	lastSentAt: number,
+	lastCastId: number?, -- último lançamento do cliente já processado (aceito ou recusado)
 	charging: ChargeState?,
 }
 
@@ -110,12 +114,18 @@ local function sendLoadout(player: Player, state: PlayerState)
 		ownedSupports = table.clone(state.ownedSupports),
 		energy = state.energy,
 		maxEnergy = state.maxEnergy,
+		lastCastId = state.lastCastId,
 	})
 end
 
 local function sendResources(player: Player, state: PlayerState)
 	state.lastSentEnergy = state.energy
-	net.fireClient(player, Remotes.events.Resources, { energy = state.energy, maxEnergy = state.maxEnergy })
+	state.lastSentAt = os.clock()
+	net.fireClient(
+		player,
+		Remotes.events.Resources,
+		{ energy = state.energy, maxEnergy = state.maxEnergy, lastCastId = state.lastCastId }
+	)
 end
 
 -- Energia máxima e regeneração pelo stack do jogador (base da classe + nível + itens...).
@@ -143,6 +153,8 @@ local function onDataLoaded(player: Player, character: SaveSchema.CharacterData)
 		maxEnergy = 0,
 		energyRegen = 0,
 		lastSentEnergy = nil,
+		lastSentAt = 0,
+		lastCastId = nil,
 		charging = nil,
 	}
 	refreshStats(player, state)
@@ -216,12 +228,25 @@ function TechniqueService.cast(request: CastRequest): (boolean, string?, Support
 	return true, nil, resolved
 end
 
-local function reject(player: Player, slot: number, reason: string, castId: number?, chargeId: number?)
-	net.fireClient(
-		player,
-		Remotes.events.TechniqueRejected,
-		{ slot = slot, reason = reason, castId = castId, chargeId = chargeId }
-	)
+-- Leva a energia do servidor: o cliente já descontou o custo na previsão, e com a energia cheia nada
+-- mais a corrigiria logo.
+local function reject(
+	player: Player,
+	state: PlayerState,
+	slot: number,
+	reason: string,
+	castId: number?,
+	chargeId: number?
+)
+	net.fireClient(player, Remotes.events.TechniqueRejected, {
+		slot = slot,
+		reason = reason,
+		castId = castId,
+		chargeId = chargeId,
+		energy = state.energy,
+		maxEnergy = state.maxEnergy,
+		lastCastId = state.lastCastId,
+	})
 end
 
 -- De onde a técnica sai: a posição do cliente ao apertar, se plausível e sem parede entre ela e o
@@ -319,7 +344,7 @@ local function performUse(
 		castId = castId,
 	})
 	if not ok or not resolved then
-		reject(player, slot, reason or "Blocked", castId)
+		reject(player, state, slot, reason or "Blocked", castId)
 		return
 	end
 	local _, newEnergy = EnergyRules.spend(state.energy, TechniqueRules.energyCost(def, resolved.costMultiplier))
@@ -331,23 +356,27 @@ end
 
 local function onUseTechnique(player: Player, payload: Remotes.UseTechniquePayload)
 	local state = states[player]
-	local caster = combat.getByPlayer(player)
-	if not state or not caster or not caster.alive then
+	if not state then
 		return
 	end
 	local slot = payload.slot
 	local castId = payload.castId
+	state.lastCastId = castId or state.lastCastId
+	local caster = combat.getByPlayer(player)
+	if not caster or not caster.alive then
+		return
+	end
 	if state.charging then
-		reject(player, slot, "Busy", castId)
+		reject(player, state, slot, "Busy", castId)
 		return
 	end
 	local result, def = checkUse(player, state, slot)
 	if result ~= "Ok" or not def then
-		reject(player, slot, result, castId)
+		reject(player, state, slot, result, castId)
 		return
 	end
 	if castTypeOf(state.loadout[slot], def) == "Charge" then
-		reject(player, slot, "WrongCastType", castId)
+		reject(player, state, slot, "WrongCastType", castId)
 		return
 	end
 	performUse(
@@ -391,17 +420,17 @@ local function onChargeStart(player: Player, payload: Remotes.TechniqueChargeSta
 	local slot = payload.slot
 	local chargeId = payload.chargeId
 	if state.charging then
-		reject(player, slot, "Busy", nil, chargeId)
+		reject(player, state, slot, "Busy", nil, chargeId)
 		return
 	end
 	local result, def = checkUse(player, state, slot)
 	if result ~= "Ok" or not def then
-		reject(player, slot, result, nil, chargeId)
+		reject(player, state, slot, result, nil, chargeId)
 		return
 	end
 	local charge = def.charge
 	if castTypeOf(state.loadout[slot], def) ~= "Charge" or not charge then
-		reject(player, slot, "WrongCastType", nil, chargeId)
+		reject(player, state, slot, "WrongCastType", nil, chargeId)
 		return
 	end
 	state.charging = { slot = slot, startedAt = os.clock(), def = def, chargeId = chargeId }
@@ -419,10 +448,11 @@ local function onRelease(player: Player, payload: Remotes.TechniqueReleasePayloa
 		return
 	end
 	local castId = payload.castId
+	state.lastCastId = castId or state.lastCastId
 	local charging = state.charging
 	if not charging or charging.slot ~= payload.slot then
 		-- O cliente acha que está carregando (o ChargeEnded se perdeu): desfaz a previsão dele.
-		reject(player, payload.slot, "NotCharging", castId, payload.chargeId)
+		reject(player, state, payload.slot, "NotCharging", castId, payload.chargeId)
 		return
 	end
 	local slot = payload.slot
@@ -435,13 +465,13 @@ local function onRelease(player: Player, payload: Remotes.TechniqueReleasePayloa
 	end
 	local outcome, multiplier = ChargeRules.release(charging.startedAt, os.clock(), charge, RewindConfig.ARRIVAL_GRACE)
 	if outcome ~= "Fire" then
-		reject(player, slot, outcome, castId, payload.chargeId)
+		reject(player, state, slot, outcome, castId, payload.chargeId)
 		return
 	end
 	-- Recarga/energia de novo: o estado pode ter mudado enquanto carregava.
 	local result = checkUse(player, state, slot)
 	if result ~= "Ok" then
-		reject(player, slot, result, castId, payload.chargeId)
+		reject(player, state, slot, result, castId, payload.chargeId)
 		return
 	end
 	local chargeModifier: Types.Modifier =
@@ -570,8 +600,9 @@ local function onHeartbeat(dt: number)
 		return
 	end
 	regenAccumulator = 0
+	local now = os.clock()
 	for player, state in states do
-		if state.energy ~= state.lastSentEnergy then
+		if EnergyRules.shouldSend(state.energy, state.lastSentEnergy, now - state.lastSentAt, RESOURCES_KEYFRAME) then
 			sendResources(player, state)
 		end
 	end

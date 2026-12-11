@@ -77,6 +77,8 @@ local input: InputController
 local movement: MovementController
 local projectileTechnique: { [number]: string } = {}
 local chargeTechnique: { [number]: string } = {}
+-- Custos previstos que o servidor ainda não processou.
+local energyLedger: PredictionRules.EnergyLedger = {}
 
 local function callVFX(techniqueId: string, method: string, payload: any)
 	local module = VFX[techniqueId]
@@ -203,8 +205,14 @@ local function check(slot: number): (TechniqueRules.UseResult, TechniqueTypes.Te
 	)
 end
 
+-- Energia que veio do servidor, descontando os lançamentos ainda a caminho dele.
+local function adoptEnergy(energy: number, maxEnergy: number, lastCastId: number?)
+	TechniqueController.energy = PredictionRules.reconcileEnergy(energyLedger, energy, lastCastId, os.clock())
+	TechniqueController.maxEnergy = maxEnergy
+end
+
 -- Previsão só para a UI; TechniqueRejected desfaz.
-local function predictUse(slot: number)
+local function predictUse(slot: number, castId: number)
 	local resolved = TechniqueController.resolve(slot)
 	if not resolved then
 		return
@@ -213,6 +221,7 @@ local function predictUse(slot: number)
 	TechniqueRules.commitUse(TechniqueController.cooldowns, slot, os.clock(), cooldown)
 	TechniqueController.cooldownDurations[slot] = cooldown
 	local cost = TechniqueRules.energyCost(resolved.def, resolved.costMultiplier)
+	PredictionRules.spendEnergy(energyLedger, castId, cost, os.clock(), PredictionConfig)
 	TechniqueController.energy = math.max(0, TechniqueController.energy - cost)
 	TechniqueController.changed:fire()
 end
@@ -303,9 +312,9 @@ local function tryUse(slot: number, dragged: Vector3?, fromTouch: boolean)
 	end
 	local direction, aimOffset = resolveAim(root, def, dragged, fromTouch)
 	face(root, direction)
-	predictUse(slot)
 	previewHits(slot, root, direction)
 	local castId, origin = predictCast(slot, root, direction)
+	predictUse(slot, castId)
 	ctx.net.fireServer(Remotes.events.UseTechnique, {
 		slot = slot,
 		direction = direction,
@@ -339,9 +348,10 @@ local function release(slot: number, dragged: Vector3?, fromTouch: boolean)
 	local castId: number? = nil
 	if outcome == "Fire" then
 		face(root, direction)
-		predictUse(slot)
 		previewHits(slot, root, direction)
-		castId = predictCast(slot, root, direction)
+		local newCastId = predictCast(slot, root, direction)
+		castId = newCastId
+		predictUse(slot, newCastId)
 	else
 		TechniqueController.changed:fire()
 	end
@@ -368,8 +378,7 @@ local function onLoadout(payload: Remotes.LoadoutPayload)
 	TechniqueController.loadout = loadout
 	TechniqueController.ownedTechniques = table.clone(payload.ownedTechniques)
 	TechniqueController.ownedSupports = table.clone(payload.ownedSupports)
-	TechniqueController.energy = payload.energy
-	TechniqueController.maxEnergy = payload.maxEnergy
+	adoptEnergy(payload.energy, payload.maxEnergy, payload.lastCastId)
 	TechniqueController.changed:fire()
 	TechniqueController.loadoutChanged:fire()
 end
@@ -388,14 +397,14 @@ function TechniqueController:init(context)
 	end)
 
 	net.onClient(Remotes.events.Resources, function(payload: Remotes.ResourcesPayload)
-		TechniqueController.energy = payload.energy
-		TechniqueController.maxEnergy = payload.maxEnergy
+		adoptEnergy(payload.energy, payload.maxEnergy, payload.lastCastId)
 		TechniqueController.changed:fire()
 	end)
 
 	net.onClient(Remotes.events.TechniqueRejected, function(payload: Remotes.TechniqueRejectedPayload)
 		TechniqueController.cooldowns[payload.slot] = nil
 		TechniqueController.cooldownDurations[payload.slot] = nil
+		adoptEnergy(payload.energy, payload.maxEnergy, payload.lastCastId)
 		-- Só a recusa DESTA carga a encerra: a de uma carga já solta chega depois de a próxima começar.
 		local charging = TechniqueController.charging
 		if

@@ -17,6 +17,10 @@ export type Book = {
 	pending: { [number]: number }, -- castId → expira em
 }
 
+-- Energia já gasta na previsão por lançamentos que o servidor ainda não processou, em ordem de
+-- lançamento.
+export type EnergyLedger = { { castId: number, cost: number, expiresAt: number } }
+
 local PredictionRules = {}
 
 function PredictionRules.new(): Book
@@ -62,6 +66,39 @@ function PredictionRules.prune(book: Book, now: number)
 			book.pending[id] = nil
 		end
 	end
+end
+
+-- Anota o custo previsto do lançamento `castId`.
+function PredictionRules.spendEnergy(ledger: EnergyLedger, castId: number, cost: number, now: number, cfg: Config)
+	table.insert(ledger, { castId = castId, cost = math.max(0, cost), expiresAt = now + cfg.ttl })
+end
+
+-- Energia a mostrar quando chega a do servidor: a dele menos o custo do que ainda está a caminho.
+-- `lastCastId` = último lançamento que o servidor já tinha processado (aceito ou recusado) ao mandar:
+-- ele e os anteriores saem do livro. Pela ordem, não pelo número (o id volta a 1). Pedido que nunca
+-- foi processado (limite de chamadas) sai sozinho depois de `ttl`.
+function PredictionRules.reconcileEnergy(
+	ledger: EnergyLedger,
+	serverEnergy: number,
+	lastCastId: number?,
+	now: number
+): number
+	local processed = 0
+	for index, entry in ledger do
+		if entry.castId == lastCastId then
+			processed = index
+		end
+	end
+	for index = #ledger, 1, -1 do
+		if index <= processed or now >= ledger[index].expiresAt then
+			table.remove(ledger, index)
+		end
+	end
+	local energy = serverEnergy
+	for _, entry in ledger do
+		energy -= entry.cost
+	end
+	return math.max(0, energy)
 end
 
 -- Entre as direções dos projéteis previstos, a que corresponde ao projétil do servidor (a mais

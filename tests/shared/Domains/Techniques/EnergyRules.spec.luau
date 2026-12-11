@@ -45,4 +45,19 @@ return function(t: any)
 		local _, after = EnergyRules.spend(10, -5)
 		expect.equal(after, 10)
 	end)
+
+	t.describe("shouldSend", function()
+		-- Bug: com a energia parada no servidor nada era reenviado, e um gasto só previsto pelo cliente
+		-- (recusado, ou pacote perdido) nunca era corrigido.
+		t.test("unchanged energy is resent at the keyframe", function()
+			expect.falsy(EnergyRules.shouldSend(100, 100, 0.99, 1))
+			expect.truthy(EnergyRules.shouldSend(100, 100, 1, 1))
+		end)
+
+		-- Mudou, ou nunca foi mandada: já.
+		t.test("changed or never sent energy is sent right away", function()
+			expect.truthy(EnergyRules.shouldSend(99, 100, 0, 1))
+			expect.truthy(EnergyRules.shouldSend(100, nil, 0, 1))
+		end)
+	end)
 end
