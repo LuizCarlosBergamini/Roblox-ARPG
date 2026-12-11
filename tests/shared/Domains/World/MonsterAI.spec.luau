@@ -113,6 +113,46 @@ return function(t: any)
 		expect.equal(MonsterAI.step(MonsterAI.newState(0), perception, DEF, 0).kind, "MoveTo")
 	end)
 
+	-- Bug: as técnicas alcançam mais longe (55–60) que o aggro (40–50), e o monstro ficava parado
+	-- apanhando de quem atirava de fora.
+	t.describe("aggro memory", function()
+		local MEMORY = MonsterConfig.AGGRO_MEMORY
+
+		local function hitFrom(x: number, lastHitAt: number?): MonsterAI.Perception
+			local perception = sees(x)
+			perception.targetLastHitAt = lastHitAt
+			return perception
+		end
+
+		t.test("canTarget: in aggro always, beyond it only while the hit is recent (edges included)", function()
+			expect.truthy(MonsterAI.canTarget(40, 40, nil, 100))
+			expect.falsy(MonsterAI.canTarget(40.01, 40, nil, 100))
+			expect.truthy(MonsterAI.canTarget(60, 40, 100, 100))
+			expect.truthy(MonsterAI.canTarget(60, 40, 100, 100 + MEMORY))
+			expect.falsy(MonsterAI.canTarget(60, 40, 100, 100.01 + MEMORY))
+		end)
+
+		t.test("chases who hit it from beyond the aggro range, then forgets", function()
+			local state = MonsterAI.newState(0)
+			expect.equal(MonsterAI.step(state, hitFrom(60, nil), DEF, 0).kind, "Idle")
+			expect.equal(MonsterAI.step(state, hitFrom(60, 1), DEF, 1).kind, "MoveTo")
+			expect.equal(state.targetId, 7)
+			expect.equal(MonsterAI.step(state, hitFrom(60, 1), DEF, 1.5 + MEMORY).kind, "Idle")
+			expect.equal(state.targetId, nil)
+		end)
+
+		-- A coleira vence a memória, e quem está voltando para casa ignora quem o acerta.
+		t.test("the leash still wins, and a returning monster ignores hits", function()
+			local state = MonsterAI.newState(0)
+			local perception = hitFrom(60, 1)
+			perception.homePosition = at(-(MonsterConfig.LEASH_RADIUS + 1))
+			expect.equal(MonsterAI.step(state, perception, DEF, 1).kind, "ReturnHome")
+			perception.homePosition = at(-20)
+			expect.equal(MonsterAI.step(state, perception, DEF, 1.1).kind, "ReturnHome")
+			expect.equal(state.targetId, nil)
+		end)
+	end)
+
 	t.describe("leash", function()
 		local LEASH = MonsterConfig.LEASH_RADIUS
 		local ARRIVE = MonsterConfig.HOME_ARRIVE_RADIUS

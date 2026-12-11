@@ -221,11 +221,12 @@ local strings: { [string]: string } = {
 	["forge.error.NothingToSalvage"] = "Este item não tem affixes para desmanchar.",
 	["forge.error.UnknownItem"] = "Item não encontrado.",
 	["forge.error.ItemEquipped"] = "Desequipe o item para forjá-lo.",
+	["forge.error.NoReply"] = "A forja não respondeu. Tente de novo.",
 
 	-- Forja: tela (ForgePanel).
 	["forge.open"] = "Forja",
 	["forge.title"] = "Forja",
-	["forge.emptyHint"] = "Clique num item do inventário para colocá-lo na forja.",
+	["forge.emptyHint"] = "Clique num item do inventário ou arraste-o até aqui.",
 	["forge.potential"] = "Potencial de forja: {value}",
 	["forge.prefixes"] = "Prefixos",
 	["forge.suffixes"] = "Sufixos",

@@ -90,10 +90,21 @@ export type LoadoutPayload = {
 	ownedSupports: { string },
 	energy: number,
 	maxEnergy: number,
+	lastCastId: number?,
 }
 export type LoadoutRejectedPayload = { reason: string }
-export type TechniqueRejectedPayload = { slot: number, reason: string, castId: number?, chargeId: number? }
-export type ResourcesPayload = { energy: number, maxEnergy: number }
+-- `energy`: a do servidor, para desfazer o gasto previsto. `lastCastId`: último lançamento que ele já
+-- processou; o cliente só desconta os seguintes (PredictionRules.reconcileEnergy).
+export type TechniqueRejectedPayload = {
+	slot: number,
+	reason: string,
+	castId: number?,
+	chargeId: number?,
+	energy: number,
+	maxEnergy: number,
+	lastCastId: number?,
+}
+export type ResourcesPayload = { energy: number, maxEnergy: number, lastCastId: number? }
 export type TechniqueCastPayload = {
 	casterId: number,
 	techniqueId: string,
@@ -412,7 +423,7 @@ local events = {
 		reliable = true,
 	}) :: Event<TechniqueRejectedPayload>,
 
-	-- Energia atual (só exibição; até 10 por segundo).
+	-- Energia atual (só exibição; até 10 por segundo, e 1 por segundo mesmo sem mudar).
 	Resources = define("Resources", {
 		direction = "ToClient",
 		reliable = false,

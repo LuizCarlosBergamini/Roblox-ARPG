@@ -61,7 +61,7 @@ function AreaRules.step(state: AreaState, input: AreaInput, config: AreaConfig, 
 	end
 
 	if input.bossDead then
-		-- Inclui o chefe morto de longe sem nunca ter pego alvo (Idle).
+		-- Inclui o chefe morto sem nunca ter pego alvo (Idle).
 		if state.phase == "Idle" then
 			setParticipants(state, input.inside)
 		end
@@ -70,7 +70,7 @@ function AreaRules.step(state: AreaState, input: AreaInput, config: AreaConfig, 
 	end
 
 	if state.phase == "Idle" then
-		-- O chefe pode pegar alguém do lado de fora: a luta só começa com alguém dentro.
+		-- A luta só começa com alguém dentro (o alvo do chefe pode ter saído neste passo).
 		if input.bossEngaged and #input.inside > 0 then
 			setParticipants(state, input.inside)
 			setPhase(state, "BossEngaged", now)
@@ -145,6 +145,17 @@ end
 function AreaRules.isInsideRegion(regionCFrame: CFrame, regionSize: Vector3, point: Vector3): boolean
 	local localPoint = regionCFrame:PointToObjectSpace(point)
 	return math.abs(localPoint.X) <= regionSize.X / 2 and math.abs(localPoint.Z) <= regionSize.Z / 2
+end
+
+-- Quem pode ferir o chefe (e ser alvo dele): participante da luta ou quem está dentro da arena. De
+-- fora dela as técnicas alcançam o chefe, mas ele não deve sair para alcançar ninguém.
+function AreaRules.canDamageBoss(
+	isParticipant: boolean,
+	arenaCFrame: CFrame,
+	arenaSize: Vector3,
+	position: Vector3
+): boolean
+	return isParticipant or AreaRules.isInsideRegion(arenaCFrame, arenaSize, position)
 end
 
 -- Ponto mais perto de `point` dentro da caixa, a `margin` das bordas (no plano XZ; mantém a

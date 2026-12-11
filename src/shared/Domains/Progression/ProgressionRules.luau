@@ -44,4 +44,21 @@ function ProgressionRules.rescale(current: number, oldMax: number, newMax: numbe
 	return math.clamp(current + gained, 0, math.max(0, newMax))
 end
 
+-- Recurso quando o máximo muda sem ser por nível: continua na mesma fração do máximo. Tirar e pôr um
+-- item volta ao valor de antes (com `rescale`, cada troca curava). Zero continua zero.
+function ProgressionRules.keepFraction(current: number, oldMax: number, newMax: number): number
+	if current <= 0 or oldMax <= 0 or newMax <= 0 then
+		return 0
+	end
+	return math.min(1, current / oldMax) * newMax
+end
+
+-- Recurso depois que os Modifiers de `source` mudaram: só subir de nível dá o ganho de presente.
+function ProgressionRules.resourceAfter(source: string, current: number, oldMax: number, newMax: number): number
+	if source == ProgressionRules.LEVEL_SOURCE then
+		return ProgressionRules.rescale(current, oldMax, newMax)
+	end
+	return ProgressionRules.keepFraction(current, oldMax, newMax)
+end
+
 return ProgressionRules

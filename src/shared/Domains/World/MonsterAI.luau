@@ -1,9 +1,9 @@
 --!strict
 -- IA pura de monstro: Idle → Chase → Windup → (Strike) → Recover → Chase/Idle.
 -- O golpe é travado no início do aviso (origem, direção e ponto): sair da área avisada evita o
--- golpe. Só persegue quem chega a até `aggroRange`. Longe demais de casa (coleira), desiste e
--- volta (Return) sem aceitar alvo até chegar. Sem linha de visão até o alvo, não ataca e pede
--- um caminho (PathTo).
+-- golpe. Só persegue quem chega a até `aggroRange` ou o acertou há pouco (canTarget). Longe demais
+-- de casa (coleira), desiste e volta (Return) sem aceitar alvo até chegar. Sem linha de visão até
+-- o alvo, não ataca e pede um caminho (PathTo).
 -- Escolha do ataque (MonsterDef.attacks, em ordem de prioridade): o primeiro pronto (recarga) e
 -- no alcance. Ranged mantém `preferredRange` (foge se o alvo chega perto e não pode atacar).
 -- Boss segue a rotação de BossRules (fúria: avisos mais curtos e rotação própria).
@@ -35,6 +35,8 @@ export type Perception = {
 	selfPosition: Vector3,
 	targetId: number?,
 	targetPosition: Vector3?,
+	-- Último acerto do alvo neste monstro (canTarget). nil = nunca acertou.
+	targetLastHitAt: number?,
 	-- false = parede entre o monstro e o alvo (nil conta como true).
 	hasLineOfSight: boolean?,
 	-- Ponto de origem (coleira). nil = sem coleira.
@@ -82,6 +84,15 @@ function MonsterAI.newState(now: number): AIState
 		lastUse = {},
 		rotationIndex = 1,
 	}
+end
+
+-- O monstro pode ter como alvo um jogador a `distance`? Sim se ele está no aggro ou acertou o monstro
+-- há até AGGRO_MEMORY (bordas incluídas). `lastHitAt` no mesmo relógio de `now`.
+function MonsterAI.canTarget(distance: number, aggroRange: number, lastHitAt: number?, now: number): boolean
+	if distance <= aggroRange then
+		return true
+	end
+	return lastHitAt ~= nil and now - lastHitAt <= MonsterConfig.AGGRO_MEMORY
 end
 
 local function setPhase(state: AIState, phase: Phase, now: number)
@@ -248,7 +259,11 @@ function MonsterAI.step(state: AIState, perception: Perception, def: Monsters.Mo
 	local distance = if targetPosition
 		then (HitShapes.flat(targetPosition) - HitShapes.flat(perception.selfPosition)).Magnitude
 		else math.huge
-	if perception.targetId == nil or targetPosition == nil or distance > def.aggroRange then
+	if
+		perception.targetId == nil
+		or targetPosition == nil
+		or not MonsterAI.canTarget(distance, def.aggroRange, perception.targetLastHitAt, now)
+	then
 		if state.phase ~= "Idle" then
 			setPhase(state, "Idle", now)
 		end

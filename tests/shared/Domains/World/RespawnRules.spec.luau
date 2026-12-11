@@ -40,6 +40,22 @@ return function(t: any)
 		end)
 	end)
 
+	-- Bug: uma falha ao carregar o personagem deixava o jogador morto e sem tela de morte.
+	t.describe("retryDelay", function()
+		t.test("doubles after each failure up to the cap", function()
+			expect.equal(RespawnRules.retryDelay(1), 1)
+			expect.equal(RespawnRules.retryDelay(2), 2)
+			expect.equal(RespawnRules.retryDelay(3), 4)
+			expect.equal(RespawnRules.retryDelay(4), RespawnRules.RETRY_MAX)
+			expect.equal(RespawnRules.retryDelay(5000), RespawnRules.RETRY_MAX)
+		end)
+
+		t.test("zero or negative failures still wait the base delay", function()
+			expect.equal(RespawnRules.retryDelay(0), RespawnRules.RETRY_BASE)
+			expect.equal(RespawnRules.retryDelay(-3), RespawnRules.RETRY_BASE)
+		end)
+	end)
+
 	t.describe("checkpointAt", function()
 		local CHECKPOINTS: { RespawnRules.Checkpoint } = {
 			{ id = "B", position = Vector3.new(0, 0, 0) },

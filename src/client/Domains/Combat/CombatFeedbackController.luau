@@ -285,7 +285,11 @@ function CombatFeedbackController:start()
 	-- Acerto que o próprio jogador vê na hora que lança a técnica (previsão; o servidor confirma).
 	local techniques =
 		ctx.get("TechniqueController") :: typeof(require(script.Parent.Parent.Techniques.TechniqueController))
+	local areas = ctx.get("AreaController") :: typeof(require(script.Parent.Parent.World.AreaController))
 	techniques.predictedHit:connect(function(targetId: number)
+		if not areas.canHitMonster(targetId) then
+			return
+		end
 		local model = VfxTemplates.findCombatantModel(targetId)
 		if model then
 			FlashDedupe.mark(predictedFlashes, targetId, os.clock())

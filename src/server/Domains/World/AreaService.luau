@@ -6,6 +6,7 @@
 --     é de mão única (o cliente o deixa sólido só para os participantes; aqui, participante fora
 --     da arena volta para dentro); sem participante vivo, o chefe reinicia (despawn + spawn novo,
 --     o que zera vida e rotação);
+--   • só quem está na luta ou dentro da arena fere o chefe e é alvo dele (AreaRules.canDamageBoss);
 --   • portal da arena (BossPortal, opcional): só existe entre a vitória e o reinício da área;
 --   • o jogador nasce na entrada (AreaEntrance, uma SpawnLocation) da área padrão;
 --   • checkpoints (Checkpoints/<Part>): passar perto ativa para o jogador; a área reiniciar zera;
@@ -27,7 +28,9 @@ local RespawnRules = require(ReplicatedStorage.Shared.Domains.World.RespawnRules
 local Areas = require(ReplicatedStorage.Shared.Domains.World.Data.Areas)
 local WorldTypes = require(ReplicatedStorage.Shared.Domains.World.WorldTypes)
 
-type CombatService = typeof(require(script.Parent.Parent.Combat.CombatService))
+local CombatServiceModule = require(script.Parent.Parent.Combat.CombatService)
+
+type CombatService = typeof(CombatServiceModule)
 type MovementService = typeof(require(script.Parent.Parent.Movement.MovementService))
 type MonsterService = typeof(require(script.Parent.MonsterService))
 
@@ -112,16 +115,37 @@ local function spawnPacks(area: Area)
 	end
 end
 
+-- Julgado no impacto, pela posição mais nova do jogador (a mesma que a IA usa): quem acabou de entrar
+-- na arena não é recusado pelo atraso da réplica.
+local function canDamageBoss(area: Area, attacker: CombatServiceModule.Combatant): boolean
+	local player = attacker.player
+	if not player then
+		return true
+	end
+	return AreaRules.canDamageBoss(
+		AreaRules.isParticipant(area.state, player.UserId),
+		area.arena.CFrame,
+		area.arena.Size,
+		movement.aimPosition(player, attacker.getPosition())
+	)
+end
+
 local function spawnBoss(area: Area)
 	local boss, point = area.def.boss, area.bossSpawn
 	area.bossDead = false
 	if not boss or not point then
 		return
 	end
-	area.bossId = monsterService.spawn(boss.monsterId, point.CFrame, {
+	local id = monsterService.spawn(boss.monsterId, point.CFrame, {
 		level = area.def.level + boss.levelOffset,
 		rareChance = 0,
 	})
+	area.bossId = id
+	if id then
+		combat.setDamageGate(id, function(attacker: CombatServiceModule.Combatant): boolean
+			return canDamageBoss(area, attacker)
+		end)
+	end
 end
 
 local function despawnBoss(area: Area)

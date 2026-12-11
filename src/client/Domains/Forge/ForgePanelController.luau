@@ -1,7 +1,9 @@
 --!strict
 -- Tela da forja (StarterGui.ForgePanel, feita no Studio), estilo Last Epoch: a forja à esquerda e
 -- o inventário encaixado à direita. Abre com G ou com MobileControls.ForgeButton (e, no hub, pelo
--- NPC). Clicar num item do inventário o põe na forja (item equipado: "desequipe para forjar").
+-- NPC). Clicar num item do inventário ou arrastá-lo até a forja o põe nela (item equipado:
+-- "desequipe para forjar"); enquanto isso o lugar dele na mochila aparece vago. Arrastar o cabeçalho
+-- do item (nome, tipo, potencial) o leva de volta.
 --   • linhas de affix (clones de Templates.AffixRow) com `↑` (subir) ou `+` (adicionar); `+`
 --     abre a lista de shards daquele tipo (Templates.ShardEntry) com as quantidades;
 --   • prévia do custo, Forjar, Desmanchar (com confirmação) e a mensagem do resultado.
@@ -13,6 +15,7 @@ local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
+local ForgeTypes = require(ReplicatedStorage.Shared.Domains.Forge.ForgeTypes)
 local ItemText = require(ReplicatedStorage.Shared.Domains.Items.ItemText)
 local ItemTypes = require(ReplicatedStorage.Shared.Domains.Items.ItemTypes)
 
@@ -71,6 +74,9 @@ local ForgePanelController = {
 		AffixColor = { default = Color3.fromRGB(140, 180, 255) },
 		EmptyRowColor = { default = Color3.fromRGB(150, 140, 170) },
 	} :: Attributes.Spec),
+	-- Cabeçalho do item: por onde ele é arrastado de volta para o inventário.
+	DRAG_PARTS = table.freeze({ "ItemName", "ItemInfo", "PotentialLabel" }),
+	RECEIVER_ID = "Forge",
 	RARITY_CONFIG = "Loot", -- cores por raridade (<Raridade>Color), as mesmas do inventário
 }
 
@@ -83,7 +89,7 @@ local settings: { [string]: any } = {}
 local rarityColors: { [string]: any } = {}
 local forgeUid: string? = nil
 local selection: ForgeView.Selection? = nil
-local pending = false -- pedido enviado, esperando a resposta (evita clique duplo)
+local pending: ForgeView.Pending? = nil
 local spawned: { Instance } = {} -- linhas e shards clonados (refeitos a cada desenho)
 local messageToken = 0
 local model: ForgeView.Model? = nil
@@ -255,6 +261,7 @@ redraw = function()
 		selection = nil
 		model = nil
 	end
+	inventoryPanel.setAwayItem(forgeUid)
 	part("EmptyHint").Visible = item == nil
 	part("Details").Visible = item ~= nil
 	part("ConfirmSalvage").Visible = false
@@ -298,18 +305,33 @@ redraw = function()
 	else
 		preview.Text = ""
 	end
-	setDimmed(part("ForgeButton"), not view.canForge or pending)
+	local waiting = ForgeView.isPending(pending, os.clock())
+	setDimmed(part("ForgeButton"), not view.canForge or waiting)
 	local salvage = part("SalvageButton") :: GuiButton
 	salvage.Visible = view.canSalvage
-	setDimmed(salvage, pending)
+	setDimmed(salvage, waiting)
 end
 
 ---------------------------------------------------------------------------- ações
 
+local function send(uid: string, request: ForgeTypes.ForgeRequest)
+	local sent: ForgeView.Pending = { uid = uid, sentAt = os.clock() }
+	pending = sent
+	forge.craft(uid, request)
+	redraw()
+	task.delay(ForgeView.REPLY_TIMEOUT, function()
+		if pending == sent then
+			pending = nil
+			showMessage(Strings.get("forge.error.NoReply"), false)
+			redraw()
+		end
+	end)
+end
+
 local function onForge()
 	local view = model
 	local uid = forgeUid
-	if pending or not view or not uid then
+	if ForgeView.isPending(pending, os.clock()) or not view or not uid then
 		return
 	end
 	local request = view.request
@@ -321,14 +343,12 @@ local function onForge()
 		showMessage(Strings.get(`forge.error.{view.forgeError or "UnknownOp"}`), false)
 		return
 	end
-	pending = true
-	forge.craft(uid, request)
-	redraw()
+	send(uid, request)
 end
 
 local function onSalvage()
 	local view = model
-	if pending or not view or not view.salvage then
+	if ForgeView.isPending(pending, os.clock()) or not view or not view.salvage then
 		return
 	end
 	local range = view.salvage
@@ -342,16 +362,14 @@ end
 local function onConfirmSalvage()
 	part("ConfirmSalvage").Visible = false
 	local uid = forgeUid
-	if pending or not uid then
+	if ForgeView.isPending(pending, os.clock()) or not uid then
 		return
 	end
-	pending = true
-	forge.craft(uid, { op = "Salvage" })
-	redraw()
+	send(uid, { op = "Salvage" })
 end
 
 local function onResult(payload: Remotes.ForgeResultPayload)
-	pending = false
+	pending = ForgeView.afterReply(pending, payload.uid)
 	if payload.op == "Salvage" then
 		local count = 0
 		for _, amount in payload.gained do
@@ -362,20 +380,22 @@ local function onResult(payload: Remotes.ForgeResultPayload)
 		local key = `forge.result.{payload.op}`
 		showMessage(Strings.format(key, { cost = tostring(payload.potentialCost) }), true)
 	end
-	if payload.destroyed and payload.uid == forgeUid then
-		forgeUid = nil
+	if payload.uid == forgeUid then
+		selection = ForgeView.afterCraft(selection)
+		if payload.destroyed then
+			forgeUid = nil
+		end
 	end
-	selection = ForgeView.afterCraft(selection)
 	redraw()
 end
 
-local function onRejected(_uid: string, code: string)
-	pending = false
+local function onRejected(uid: string, code: string)
+	pending = ForgeView.afterReply(pending, uid)
 	showMessage(Strings.get(`forge.error.{code}`), false)
 	redraw()
 end
 
--- Item clicado no inventário → vai para a forja (só da mochila).
+-- Item clicado no inventário ou solto na forja → vai para a forja (só da mochila).
 local function onItemActivated(uid: string)
 	if not ForgePanelController.isOpen() then
 		return
@@ -389,6 +409,13 @@ local function onItemActivated(uid: string)
 		forgeUid = uid
 		selection = nil
 	end
+	redraw()
+end
+
+-- O item foi arrastado de volta para o inventário: a forja fica vazia.
+local function onItemTaken()
+	forgeUid = nil
+	selection = nil
 	redraw()
 end
 
@@ -406,7 +433,8 @@ function ForgePanelController.setOpen(open: boolean)
 	panel.Enabled = open
 	forgeUid = nil
 	selection = nil
-	pending = false
+	pending = nil
+	inventoryPanel.setAwayItem(nil)
 	inventoryPanel.setDocked(open)
 	inventoryPanel.setOpen(open)
 	if open then
@@ -433,6 +461,17 @@ local function bindButtons()
 	onActivated("ConfirmNo", function()
 		part("ConfirmSalvage").Visible = false
 	end)
+	for _, name in ForgePanelController.DRAG_PARTS do
+		local handle = part(name)
+		if handle then
+			handle.InputBegan:Connect(function(input: InputObject)
+				local uid = forgeUid
+				if uid then
+					inventoryPanel.beginTakeBack(ForgePanelController.RECEIVER_ID, uid, input)
+				end
+			end)
+		end
+	end
 end
 
 function ForgePanelController:init(context)
@@ -464,6 +503,9 @@ function ForgePanelController:start()
 			ForgePanelController.setOpen(not ForgePanelController.isOpen())
 		end
 	end)
+	inventoryPanel.addReceiver(ForgePanelController.RECEIVER_ID, function(): GuiObject?
+		return if ForgePanelController.isOpen() then part("Window") else nil
+	end, onItemActivated, onItemTaken)
 	inventoryPanel.itemActivated:connect(onItemActivated)
 	-- Fechar o inventário (botão dele ou I) fecha a forja junto.
 	inventoryPanel.openChanged:connect(function(open: boolean)

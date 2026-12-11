@@ -62,8 +62,8 @@ return function(t: any)
 	end)
 
 	t.test("every refusal code has a player-facing string", function()
-		-- Códigos das regras + os do ForgeService (posse do item).
-		local codes: { string } = { "UnknownItem", "ItemEquipped" }
+		-- Códigos das regras + os do ForgeService (posse do item) + o da tela (pedido sem resposta).
+		local codes: { string } = { "UnknownItem", "ItemEquipped", "NoReply" }
 		for _, code in ForgeTypes.ERRORS do
 			table.insert(codes, code)
 		end

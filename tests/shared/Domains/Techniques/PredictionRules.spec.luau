@@ -90,6 +90,70 @@ return function(t: any)
 		end)
 	end)
 
+	t.describe("energy", function()
+		-- Bug: usar uma técnica recusada com a energia cheia gastava a energia prevista e ela nunca
+		-- voltava; repetindo, todas as técnicas travavam por falta de energia.
+		t.test("a refused cast gives its predicted cost back", function()
+			local ledger: PredictionRules.EnergyLedger = {}
+			PredictionRules.spendEnergy(ledger, 1, 30, 10, CFG)
+			expect.equal(PredictionRules.reconcileEnergy(ledger, 100, 1, 10.2), 100)
+			expect.equal(#ledger, 0)
+		end)
+
+		-- A recusa do 1º chega com o 2º ainda a caminho: só o custo do 2º continua descontado.
+		t.test("casts still in flight stay discounted", function()
+			local ledger: PredictionRules.EnergyLedger = {}
+			PredictionRules.spendEnergy(ledger, 1, 30, 10, CFG)
+			PredictionRules.spendEnergy(ledger, 2, 12, 10.1, CFG)
+			expect.equal(PredictionRules.reconcileEnergy(ledger, 100, 1, 10.2), 88)
+			-- O servidor aceitou o 2º: a energia dele já vem descontada.
+			expect.equal(PredictionRules.reconcileEnergy(ledger, 88, 2, 10.3), 88)
+		end)
+
+		-- O servidor processou até o 2º: o 1º (cuja resposta se perdeu) sai junto.
+		t.test("processing a cast settles the earlier ones", function()
+			local ledger: PredictionRules.EnergyLedger = {}
+			PredictionRules.spendEnergy(ledger, 1, 30, 10, CFG)
+			PredictionRules.spendEnergy(ledger, 2, 12, 10.1, CFG)
+			expect.equal(PredictionRules.reconcileEnergy(ledger, 58, 2, 10.2), 58)
+			expect.equal(#ledger, 0)
+		end)
+
+		-- O id volta a 1 depois de maxCastId: vale a ordem de lançamento, não o número.
+		t.test("settles in cast order across the id wrap", function()
+			local ledger: PredictionRules.EnergyLedger = {}
+			PredictionRules.spendEnergy(ledger, 3, 10, 10, CFG)
+			PredictionRules.spendEnergy(ledger, 1, 20, 10, CFG)
+			expect.equal(PredictionRules.reconcileEnergy(ledger, 100, 3, 10.1), 80)
+		end)
+
+		-- Sem lançamento processado (nil) ou falando de um que já saiu: nada é dado como processado.
+		t.test("an unknown or missing last cast settles nothing", function()
+			local ledger: PredictionRules.EnergyLedger = {}
+			PredictionRules.spendEnergy(ledger, 2, 10, 10, CFG)
+			expect.equal(PredictionRules.reconcileEnergy(ledger, 100, nil, 10.1), 90)
+			expect.equal(PredictionRules.reconcileEnergy(ledger, 100, 1, 10.1), 90)
+		end)
+
+		-- Pedido que o servidor nunca processou (limite de chamadas) expira no ttl, borda incluída.
+		t.test("a cast that never reaches the server expires after ttl", function()
+			local ledger: PredictionRules.EnergyLedger = {}
+			PredictionRules.spendEnergy(ledger, 1, 30, 10, CFG)
+			expect.equal(PredictionRules.reconcileEnergy(ledger, 100, nil, 11.99), 70)
+			expect.equal(PredictionRules.reconcileEnergy(ledger, 100, nil, 12), 100)
+		end)
+
+		-- Nunca negativa; custo negativo não dá energia.
+		t.test("the shown energy is never negative and negative costs add nothing", function()
+			local ledger: PredictionRules.EnergyLedger = {}
+			PredictionRules.spendEnergy(ledger, 1, 30, 10, CFG)
+			expect.equal(PredictionRules.reconcileEnergy(ledger, 10, nil, 10), 0)
+			local negative: PredictionRules.EnergyLedger = {}
+			PredictionRules.spendEnergy(negative, 1, -5, 10, CFG)
+			expect.equal(PredictionRules.reconcileEnergy(negative, 10, nil, 10), 10)
+		end)
+	end)
+
 	t.describe("projectiles", function()
 		-- O projétil do servidor corresponde ao previsto de direção mais próxima.
 		t.test("matchDirection picks the closest predicted direction", function()

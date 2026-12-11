@@ -32,6 +32,9 @@ export type ValidationConfig = {
 	-- Segundos depois de um teleporte feito pelo servidor em que a posição antiga ainda é
 	-- aceita: o cliente é dono da física e manda posições de antes do teleporte até recebê-lo.
 	teleportGrace: number,
+	-- Segundos de caminhada que um personagem parado no servidor acumula. Com a rede travada as
+	-- posições chegam todas juntas; o crédito aceita esse salto sem aumentar a velocidade média.
+	catchUp: number,
 }
 
 -- Pose do jogador (PlayerPose): de onde ele diz que estava, no relógio dos monstros.
@@ -78,6 +81,7 @@ local config: MovementConfig = {
 		speedTolerance = 1.4,
 		slack = 3,
 		teleportGrace = 0.75,
+		catchUp = 1,
 	}),
 	Pose = table.freeze({
 		interval = 0.05, -- 20 Hz

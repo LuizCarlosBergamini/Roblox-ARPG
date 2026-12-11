@@ -90,4 +90,40 @@ return function(t: any)
 			expect.equal(ProgressionRules.rescale(10, 100, -1), 0)
 		end)
 	end)
+
+	t.describe("resourceAfter", function()
+		-- Bug: desequipar e equipar um item de vida curava o ganho a cada troca (vida e energia).
+		t.test("unequipping and equipping again never gains anything", function()
+			local current = 40
+			for _ = 1, 100 do
+				current = ProgressionRules.resourceAfter("equipment", current, 150, 100)
+				current = ProgressionRules.resourceAfter("equipment", current, 100, 150)
+			end
+			expect.near(current, 40)
+		end)
+
+		t.test("equipment keeps the fraction of the maximum", function()
+			expect.near(ProgressionRules.resourceAfter("equipment", 50, 100, 150), 75)
+			expect.near(ProgressionRules.resourceAfter("equipment", 75, 150, 100), 50)
+			-- Cheio continua cheio.
+			expect.equal(ProgressionRules.resourceAfter("equipment", 100, 100, 150), 150)
+		end)
+
+		-- Quem está com zero (morto) não volta; máximo inválido vira zero; nunca passa do máximo.
+		t.test("never revives and never leaves 0..max", function()
+			expect.equal(ProgressionRules.keepFraction(0, 100, 150), 0)
+			expect.equal(ProgressionRules.keepFraction(-5, 100, 150), 0)
+			expect.equal(ProgressionRules.keepFraction(10, 0, 150), 0)
+			expect.equal(ProgressionRules.keepFraction(10, 100, 0), 0)
+			expect.equal(ProgressionRules.keepFraction(10, 100, -1), 0)
+			expect.equal(ProgressionRules.keepFraction(120, 100, 150), 150)
+		end)
+
+		-- Subir de nível continua dando o ganho inteiro.
+		t.test("leveling up still adds the gain", function()
+			local source = ProgressionRules.LEVEL_SOURCE
+			expect.equal(ProgressionRules.resourceAfter(source, 50, 100, 120), 70)
+			expect.equal(ProgressionRules.resourceAfter(source, 100, 100, 108), 108)
+		end)
+	end)
 end

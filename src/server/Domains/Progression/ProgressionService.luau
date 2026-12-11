@@ -14,7 +14,7 @@ local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local SaveSchema = require(ReplicatedStorage.Shared.Domains.Player.SaveSchema)
 local Classes = require(ReplicatedStorage.Shared.Domains.Progression.Data.Classes)
-local ProgressionRules = require(ReplicatedStorage.Shared.Domains.Progression.ProgressionRules)
+local PlayerModifiers = require(ReplicatedStorage.Shared.Domains.Progression.PlayerModifiers)
 local UnlockRules = require(ReplicatedStorage.Shared.Domains.Progression.UnlockRules)
 local XpCurve = require(ReplicatedStorage.Shared.Domains.Progression.XpCurve)
 local XpRules = require(ReplicatedStorage.Shared.Domains.Progression.XpRules)
@@ -69,8 +69,8 @@ end
 local function applyLevel(player: Player, state: PlayerState)
 	combat.setPlayerModifiers(
 		player,
-		ProgressionRules.LEVEL_SOURCE,
-		ProgressionRules.levelModifiers(state.classDef, state.level)
+		PlayerModifiers.LEVEL_SOURCE,
+		PlayerModifiers.fromLevel(state.classDef, state.level)
 	)
 end
 

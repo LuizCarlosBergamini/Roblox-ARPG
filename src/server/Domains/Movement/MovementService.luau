@@ -35,6 +35,8 @@ type PlayerState = {
 	-- Última posição aceita pela checagem de deslocamento e quando foi medida.
 	lastValid: CFrame?,
 	lastCheck: number,
+	-- Distância atrasada pela rede que ainda pode chegar de uma vez (MovementCheck.bankCredit).
+	moveCredit: number,
 	-- Multiplicadores de velocidade por fonte (ex.: "charge") e a maior velocidade desde a
 	-- última checagem (quem desacelerou no meio do intervalo não é tratado como speed hack).
 	speedMultipliers: SpeedRules.Multipliers,
@@ -69,7 +71,7 @@ local getModule: (name: string) -> any
 -- Só o que este serviço usa do CombatService. Tipo escrito à mão: o CombatService já faz
 -- `typeof(require(MovementService))`, e o checador não aceita o ciclo de volta.
 type CombatPort = {
-	playerStatsChanged: Signal.Signal<Player>,
+	playerStatsChanged: Signal.Signal<Player, string>,
 	playerStack: (player: Player) -> ModifierStack.ModifierStack,
 }
 local combat: CombatPort
@@ -94,6 +96,7 @@ local function resetBaseline(player: Player)
 	if state and root then
 		state.lastValid = root.CFrame
 		state.lastCheck = os.clock()
+		state.moveCredit = 0
 	end
 end
 
@@ -138,6 +141,7 @@ local function onPlayerAdded(player: Player)
 		trove = trove,
 		lastValid = nil,
 		lastCheck = os.clock(),
+		moveCredit = 0,
 		speedMultipliers = {},
 		speedPeak = MovementConfig.WALK_SPEED,
 		poses = PositionHistory.new(POSE_CAPACITY),
@@ -266,17 +270,21 @@ local function checkMovement(now: number)
 		end
 		local rolled = MovementCheck.rolledDuring(state.dodge, state.lastCheck, now, MovementConfig.Dodge)
 		local origins = MovementCheck.origins(lastValid.Position, state.teleport, now, cfg)
+		local speed = math.max(humanoid.WalkSpeed, state.speedPeak)
 		if
 			MovementCheck.isValidFromAny(
 				origins,
 				root.Position,
 				dt,
-				math.max(humanoid.WalkSpeed, state.speedPeak),
+				speed,
 				rolled,
 				cfg,
-				MovementConfig.Dodge
+				MovementConfig.Dodge,
+				state.moveCredit
 			)
 		then
+			state.moveCredit =
+				MovementCheck.bankCredit(state.moveCredit, lastValid.Position, root.Position, dt, speed, cfg)
 			state.lastValid = root.CFrame
 		else
 			root.CFrame = lastValid

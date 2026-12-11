@@ -18,4 +18,11 @@ function EnergyRules.spend(current: number, cost: number): (boolean, number)
 	return true, current - price
 end
 
+-- Mandar a energia ao dono agora? Quando ela mudou, e de qualquer forma a cada `keyframe` segundos
+-- (`sinceSent` = tempo desde o último envio): o evento é não-confiável e o cliente também gasta por
+-- previsão, então energia parada no servidor não quer dizer que o cliente tem o número certo.
+function EnergyRules.shouldSend(energy: number, lastSent: number?, sinceSent: number, keyframe: number): boolean
+	return energy ~= lastSent or sinceSent >= keyframe
+end
+
 return EnergyRules

@@ -84,6 +84,9 @@ type PendingHit = {
 	inside: InsideArea,
 }
 
+-- Diz se `attacker` pode ferir o combatente que tem esta regra (setDamageGate).
+export type DamageGate = (attacker: Combatant) -> boolean
+
 local CombatService = {
 	name = "CombatService",
 	-- (combatant, killer?) — Loot e XP se conectam aqui depois.
@@ -92,7 +95,7 @@ local CombatService = {
 	playerRegistered = Signal.new() :: Signal.Signal<Combatant>,
 	-- (player) — os Modifiers do jogador mudaram (nível; itens/passivas depois). Quem deriva
 	-- stats do stack do jogador (ex.: energia máxima no TechniqueService) recalcula.
-	playerStatsChanged = Signal.new() :: Signal.Signal<Player>,
+	playerStatsChanged = Signal.new() :: Signal.Signal<Player, string>,
 }
 
 local net: NetModule.Net
@@ -117,6 +120,8 @@ local regenElapsed = 0
 -- Vivos por time, com listas de hostis em cache (sem alocar por consulta).
 local roster = TeamIndex.new() :: TeamIndex.TeamIndex<Combatant>
 local pendingHits: { PendingHit } = {}
+-- Regra extra de quem pode ferir cada combatente (id → regra); sem regra, só os times decidem.
+local damageGates: { [number]: DamageGate } = {}
 
 -- Personagens espelham a vida no Humanoid e em Attributes; combatentes virtuais não têm
 -- Instance (o MonsterReplicator lê `health` direto para os snapshots).
@@ -232,6 +237,7 @@ function CombatService.unregister(combatant: Combatant)
 	combatant.alive = false
 	roster:remove(combatant)
 	byId[combatant.id] = nil
+	damageGates[combatant.id] = nil
 	local model = combatant.model
 	if model and byModel[model] == combatant then
 		byModel[model] = nil
@@ -252,6 +258,23 @@ end
 
 function CombatService.getByPlayer(player: Player): Combatant?
 	return byPlayer[player]
+end
+
+-- Regra extra de quem pode ferir o combatente `id` (ex.: o chefe, só quem está na arena). Some junto
+-- com ele (unregister).
+function CombatService.setDamageGate(id: number, gate: DamageGate)
+	if byId[id] then
+		damageGates[id] = gate
+	end
+end
+
+-- `attacker` pode ferir `target` agora? (times + regra extra do alvo)
+function CombatService.canDamage(attacker: Combatant, target: Combatant): boolean
+	if not CombatRules.canHit(attacker.team, target.team) then
+		return false
+	end
+	local gate = damageGates[target.id]
+	return gate == nil or gate(attacker)
 end
 
 -- Todos os vivos que `team` pode acertar. A lista é compartilhada e congelada: não altere;
@@ -290,11 +313,12 @@ local function applyLeech(player: Player, attacker: Combatant, hit: HitSpec, dam
 	end
 end
 
--- Aplica um golpe. Devolve o dano causado (0 se esquivado/bloqueado). `strikeAt` (relógio do
+-- Aplica um golpe. Devolve o dano causado (0 se esquivado ou se o atacante não pode ferir o alvo,
+-- canDamage: aí o golpe não existiu, sem XP, roubo de vida, número nem aggro). `strikeAt` (relógio do
 -- servidor): quando o golpe aconteceu na tela de quem foi atingido; a esquiva perfeita compara o
 -- rolamento do jogador com ele. Sem `strikeAt`, vale agora.
 function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitSpec, strikeAt: number?): number
-	if not target.alive or not CombatRules.canHit(attacker.team, target.team) then
+	if not target.alive or not CombatService.canDamage(attacker, target) then
 		return 0
 	end
 	local player = target.player
@@ -500,7 +524,8 @@ local function onHeartbeat(dt: number)
 end
 
 -- Troca os Modifiers de uma fonte do jogador (ex.: "level"). A vida máxima do personagem atual
--- acompanha (o que cresceu entra também na vida atual) e quem escuta playerStatsChanged recalcula.
+-- acompanha (subir de nível cura o ganho; equipamento mantém a fração, ProgressionRules.resourceAfter)
+-- e quem escuta playerStatsChanged recalcula.
 function CombatService.setPlayerModifiers(player: Player, source: string, modifiers: { Types.Modifier })
 	local stack = CombatService.playerStack(player)
 	stack:removeBySource(source)
@@ -511,11 +536,11 @@ function CombatService.setPlayerModifiers(player: Player, source: string, modifi
 	local combatant = byPlayer[player]
 	if combatant and combatant.alive then
 		local newMax = playerMaxHealth(player)
-		combatant.health = ProgressionRules.rescale(combatant.health, combatant.maxHealth, newMax)
+		combatant.health = ProgressionRules.resourceAfter(source, combatant.health, combatant.maxHealth, newMax)
 		combatant.maxHealth = newMax
 		syncHealth(combatant)
 	end
-	CombatService.playerStatsChanged:fire(player)
+	CombatService.playerStatsChanged:fire(player, source)
 	sendStats(player)
 end
 

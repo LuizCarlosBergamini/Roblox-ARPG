@@ -36,6 +36,7 @@ local MonsterScaling = require(ReplicatedStorage.Shared.Domains.World.MonsterSca
 local MonsterScheduler = require(ReplicatedStorage.Shared.Domains.World.MonsterScheduler)
 local MonsterSnapshot = require(ReplicatedStorage.Shared.Domains.World.MonsterSnapshot)
 local MonsterSteering = require(ReplicatedStorage.Shared.Domains.World.MonsterSteering)
+local PathFollow = require(ReplicatedStorage.Shared.Domains.World.PathFollow)
 local SpatialHash = require(ReplicatedStorage.Shared.Domains.World.SpatialHash)
 local CombatQuery = require(script.Parent.Parent.Combat.CombatQuery)
 local CombatServiceModule = require(script.Parent.Parent.Combat.CombatService)
@@ -98,19 +99,33 @@ local bodyBuffer: { MonsterSteering.Body } = {}
 -- RNG só no servidor (CLAUDE.md §9.2): raridade e mods dos monstros novos.
 local rng = Random.new()
 
--- Jogador mais perto (como a IA o enxerga) e onde ele está.
-local function nearestPlayer(position: Vector3, range: number): (CombatServiceModule.Combatant?, Vector3?)
-	local best, bestPosition, bestDistance = nil, nil, range
+-- Alvo do monstro: o jogador mais perto (como a IA o enxerga) entre os válidos (MonsterAI.canTarget),
+-- onde ele está e quando acertou o monstro pela última vez. Quem não pode ferir o monstro (o chefe,
+-- visto de fora da arena) também não é alvo.
+local function chooseTarget(record: Record, now: number): (CombatServiceModule.Combatant?, Vector3?, number?)
+	local best: CombatServiceModule.Combatant? = nil
+	local bestPosition: Vector3? = nil
+	local bestLastHitAt: number? = nil
+	local bestDistance = math.huge
+	local position = HitShapes.flat(record.position)
+	local contributors = combat.contributorsOf(record.combatant)
 	for _, target in combat.hostilesOf("Monsters") do
-		if target.player then
-			local targetPosition = perceived[target] or target.getPosition()
-			local distance = (HitShapes.flat(targetPosition) - HitShapes.flat(position)).Magnitude
-			if distance <= bestDistance then
-				best, bestPosition, bestDistance = target, targetPosition, distance
-			end
+		local player = target.player
+		if not player then
+			continue
+		end
+		local targetPosition = perceived[target] or target.getPosition()
+		local distance = (HitShapes.flat(targetPosition) - position).Magnitude
+		local lastHitAt = contributors[player.UserId]
+		if
+			distance < bestDistance
+			and MonsterAI.canTarget(distance, record.def.aggroRange, lastHitAt, now)
+			and combat.canDamage(target, record.combatant)
+		then
+			best, bestPosition, bestLastHitAt, bestDistance = target, targetPosition, lastHitAt, distance
 		end
 	end
-	return best, bestPosition
+	return best, bestPosition, bestLastHitAt
 end
 
 local function rootHeightOf(def: Monsters.MonsterDef): number
@@ -274,13 +289,10 @@ local function think(record: Record, now: number, serverNow: number)
 	end
 
 	local def = record.def
-	local target, targetPosition = nearestPlayer(record.position, def.aggroRange)
+	local target, targetPosition, targetLastHitAt = chooseTarget(record, now)
 	local hasLineOfSight = nil
 	if targetPosition then
 		hasLineOfSight = CombatQuery.bodyWallHit(record.position, targetPosition - record.position) == nil
-		if hasLineOfSight then
-			MonsterNavigator.forget(record.id)
-		end
 	end
 	local combatant = record.combatant
 	local action = MonsterAI.step(record.ai, {
@@ -288,6 +300,7 @@ local function think(record: Record, now: number, serverNow: number)
 		selfPosition = record.position,
 		targetId = target and target.id,
 		targetPosition = targetPosition,
+		targetLastHitAt = targetLastHitAt,
 		hasLineOfSight = hasLineOfSight,
 		homePosition = record.home,
 		healthFraction = if combatant.maxHealth > 0 then combatant.health / combatant.maxHealth else 0,
@@ -296,9 +309,17 @@ local function think(record: Record, now: number, serverNow: number)
 
 	local goal: Vector3? = nil
 	local stop = 0
+	-- Linha reta livre até onde o monstro quer ir: a casa, se está voltando; senão o alvo.
+	local straightIsClear = hasLineOfSight == true
+	if action.kind == "ReturnHome" and action.position then
+		straightIsClear = CombatQuery.bodyWallHit(record.position, action.position - record.position) == nil
+	end
+	if straightIsClear then
+		MonsterNavigator.forget(record.id)
+	end
 	if action.kind == "MoveTo" and action.position then
 		goal, stop = action.position, action.stop or 0
-	elseif action.kind == "PathTo" and action.position then
+	elseif action.position and PathFollow.usesPath(action.kind, straightIsClear) then
 		local point, final = MonsterNavigator.next(record.id, def.bodyRadius, record.position, action.position, now)
 		goal, stop = point, if final then action.stop or 0 else 0
 	elseif action.kind == "ReturnHome" and action.position then
