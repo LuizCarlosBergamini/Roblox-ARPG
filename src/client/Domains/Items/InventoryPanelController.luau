@@ -32,6 +32,7 @@ local ItemText = require(ReplicatedStorage.Shared.Domains.Items.ItemText)
 local ItemTypes = require(ReplicatedStorage.Shared.Domains.Items.ItemTypes)
 local StatText = require(ReplicatedStorage.Shared.Domains.Progression.StatText)
 
+local DragPointer = require(script.Parent.DragPointer)
 local DropTarget = require(script.Parent.DropTarget)
 local TooltipFocus = require(script.Parent.TooltipFocus)
 local TooltipLayout = require(script.Parent.TooltipLayout)
@@ -148,6 +149,8 @@ local selectedUid: string? = nil
 local hoveredPlace: Place? = nil -- célula sob o mouse (com ou sem item)
 local compareHeld = false -- Shift apertado
 local press: Press? = nil
+-- Dedos na tela (DragPointer): o do analógico não pode roubar o arrastar.
+local touches: DragPointer.Touches = {}
 local ghost: GuiObject? = nil
 local messageToken = 0
 local emptyBorderColor = Color3.new(1, 1, 1)
@@ -646,25 +649,6 @@ local function onCellInput(place: Place, input: InputObject)
 	end
 end
 
--- O evento é do ponteiro que começou o toque/clique? Mouse: pelo tipo (`mouseType` =
--- MouseMovement ao mover, MouseButton1 ao soltar). Toque: num aparelho real cada dedo mantém o
--- mesmo InputObject; no Device Simulator cada evento vem num objeto novo. Então aceitamos
--- qualquer toque até chegar um evento com o mesmo objeto; daí em diante, só aquele dedo.
--- Bug: comparar só a identidade ignorava o arrastar no simulador e nunca soltava o toque.
-local function samePointer(current: Press, input: InputObject, mouseType: Enum.UserInputType): boolean
-	if current.input.UserInputType ~= Enum.UserInputType.Touch then
-		return input.UserInputType == mouseType
-	end
-	if input.UserInputType ~= Enum.UserInputType.Touch then
-		return false
-	end
-	if input == current.input then
-		current.tracked = true
-		return true
-	end
-	return not current.tracked
-end
-
 local function onPointerMoved(input: InputObject)
 	if input.UserInputType == Enum.UserInputType.MouseMovement then
 		hoverAt(Vector2.new(input.Position.X, input.Position.Y))
@@ -673,7 +657,7 @@ local function onPointerMoved(input: InputObject)
 	if not current then
 		return
 	end
-	if not samePointer(current, input, Enum.UserInputType.MouseMovement) then
+	if not DragPointer.matches(current, touches, input, Enum.UserInputType.MouseMovement) then
 		return
 	end
 	local position = Vector2.new(input.Position.X, input.Position.Y)
@@ -691,7 +675,7 @@ end
 
 local function onPointerEnded(input: InputObject)
 	local current = press
-	if not current or not samePointer(current, input, Enum.UserInputType.MouseButton1) then
+	if not current or not DragPointer.matches(current, touches, input, Enum.UserInputType.MouseButton1) then
 		return
 	end
 	local position = Vector2.new(input.Position.X, input.Position.Y)
@@ -901,8 +885,14 @@ function InventoryPanelController:start()
 		end
 	end)
 
+	UserInputService.InputBegan:Connect(function(pointer: InputObject)
+		DragPointer.began(touches, pointer)
+	end)
 	UserInputService.InputChanged:Connect(onPointerMoved)
-	UserInputService.InputEnded:Connect(onPointerEnded)
+	UserInputService.InputEnded:Connect(function(pointer: InputObject)
+		onPointerEnded(pointer)
+		DragPointer.ended(touches, pointer)
+	end)
 	-- Shift (qualquer lado) liga a comparação do hover enquanto estiver apertado.
 	local function onShift(key: InputObject)
 		if key.KeyCode ~= Enum.KeyCode.LeftShift and key.KeyCode ~= Enum.KeyCode.RightShift then
