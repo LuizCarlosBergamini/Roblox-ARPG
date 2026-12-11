@@ -10,10 +10,10 @@ Bugs still to fix and checks still to run are in [`known-issues.md`](known-issue
 | --- | --- | --- | --- |
 | 1 | Bug fixes | **Done** | PR #23, merged |
 | 2 | Tooltips and support compatibility | To do | |
-| 3 | Map research, layout and style guide | **Done**, not on GitHub yet | local branch `docs/act1-map` |
+| 3 | Map research, layout and style guide | **Done** | `docs/maps/`, `docs/art/` |
 | 4 | Pack respawn and XP, potion, forge level | To do | |
 | 5 | Burn, Chill and Shock | To do | |
-| 6 | Three-area map (greybox) | **Done**, waiting for merge | PR #24 |
+| 6 | Three-area map (greybox) | **Done** | PR #25, merged |
 | 7 | Balance | To do | |
 | 8 | Player test | To do | |
 
@@ -42,13 +42,13 @@ The phases left add up to about 6 working days in the original estimate.
 - A monster going home walks around walls instead of getting stuck.
 - If a character fails to load, the game keeps trying instead of leaving the player without a screen.
 
-### Phase 3 - Map on paper (branch `docs/act1-map`)
+### Phase 3 - Map on paper
 
 - Research on ARPG maps, with sources, in `docs/maps/act1-research.md`.
 - Three layouts drawn to scale. **Layout C was approved**; its coordinates are in `docs/maps/act1-layout-c.json`.
 - A 3D style guide for the three areas, in `docs/art/act1-style-guide.md`.
 
-### Phase 6 - Three-area map (PR #24)
+### Phase 6 - Three-area map (PR #25)
 
 | Area | Name (provisional) | Monsters | Content |
 | --- | --- | --- | --- |
@@ -121,10 +121,8 @@ Targets: 20-30 min to the first boss kill, 1-3 deaths to the boss, a boss fight 
 
 ## Your part
 
-- [ ] On PR #24, change the base from `fix/mvp-bugs` to `main`, then merge. PR #23 is already merged, and without this the map code never reaches `main`.
 - [ ] Publish the code and the Act 1 map together. With the old code, the new area 1 has no monsters.
 - [ ] Update the Hub place with the same code. Client and server messages changed in PR #23.
-- [ ] Decide whether `docs/act1-map` becomes a PR.
 - [ ] Run the phone checks listed in `known-issues.md`.
 - [ ] Phase 7: play at least one full run on PC and one on a phone.
 - [ ] Phase 8: find 4-6 players, on PC and mobile, and watch them play.
