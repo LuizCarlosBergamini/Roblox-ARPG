@@ -9,7 +9,7 @@
 -- O feedback visual é um asset do Studio: ReplicatedStorage.Assets.VFX.PerfectDodge
 -- (Highlight "Flash" + BillboardGui "Text"); aqui só clonamos e posicionamos.
 -- Rolando (e por mais Dodge.collisionGrace), o personagem atravessa os monstros: os colisores
--- locais do MonsterRenderer são desligados. O dano não muda (decidido no servidor).
+-- locais do MonsterRenderer são desligados (e só voltam com ele fora do monstro). O dano não muda (decidido no servidor).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -23,6 +23,7 @@ local RewindConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.Rewind
 local MovementConfig = require(ReplicatedStorage.Shared.Domains.Movement.Data.MovementConfig)
 local DodgeRules = require(ReplicatedStorage.Shared.Domains.Movement.DodgeRules)
 local MonsterScheduler = require(ReplicatedStorage.Shared.Domains.World.MonsterScheduler)
+local CharacterBody = require(script.Parent.Parent.Parent.Core.CharacterBody)
 local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
 
 local MovementController = {
@@ -47,6 +48,7 @@ local dodgeStarts: { number } = {}
 local predictedPerfect = FlashDedupe.new()
 local PERFECT_KEY = 0
 local poseElapsed = 0
+local monsterRenderer: MonsterRenderer
 
 local function getCharacterParts(): (Humanoid?, BasePart?)
 	local character = Players.LocalPlayer.Character
@@ -56,10 +58,39 @@ local function getCharacterParts(): (Humanoid?, BasePart?)
 	return character:FindFirstChildOfClass("Humanoid"), character:FindFirstChild("HumanoidRootPart") :: BasePart?
 end
 
+-- Só avisa o renderer quando muda (rolamentos seguidos emendam sem piscar).
+local function refreshPassThrough()
+	local passes = DodgeRules.passesThroughMonsters(localState, os.clock(), MovementConfig.Dodge)
+	if passes ~= passingThrough then
+		passingThrough = passes
+		monsterRenderer.setCollidersEnabled(not passes)
+	end
+end
+
+-- Normal do obstáculo à frente: varre o corpo até onde ele chegaria em `dt`, mais a margem. Começa
+-- um pouco atrás porque Blockcast ignora o que já encosta na caixa no início.
+local function sweepNormal(
+	root: BasePart,
+	body: CharacterBody.Body,
+	params: RaycastParams,
+	velocity: Vector3,
+	dt: number
+): Vector3?
+	local direction = velocity.Unit
+	local back = body.size.Z / 2
+	local origin = root.Position + body.center - direction * back
+	local reach = back + velocity.Magnitude * dt + MovementConfig.RollCollision.margin
+	local hit = workspace:Blockcast(CFrame.lookAt(origin, origin + direction), body.size, direction * reach, params)
+	return if hit then hit.Normal else nil
+end
+
 -- O LinearVelocity é física invisível de runtime, não um asset visual: fica no código.
+-- Bug: a velocidade era fixa e a força, infinita; de frente para uma parede o rolamento entrava
+-- nela e a física derrubava ou arremessava o personagem.
 local function performRoll(humanoid: Humanoid, root: BasePart, direction: Vector3)
 	local cfg = MovementConfig.Dodge
-	local speed = cfg.distance / cfg.duration
+	local collision = MovementConfig.RollCollision
+	local desired = direction * (cfg.distance / cfg.duration)
 
 	local attachment = Instance.new("Attachment")
 	attachment.Parent = root
@@ -71,14 +102,31 @@ local function performRoll(humanoid: Humanoid, root: BasePart, direction: Vector
 	velocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
 	velocity.PrimaryTangentAxis = Vector3.xAxis
 	velocity.SecondaryTangentAxis = Vector3.zAxis
-	velocity.PlaneVelocity = Vector2.new(direction.X, direction.Z) * speed
-	velocity.MaxForce = math.huge
-	velocity.Parent = root
+	velocity.MaxForce = root.AssemblyMass * collision.maxAcceleration
 
 	humanoid.AutoRotate = false
 	root.CFrame = CFrame.lookAt(root.Position, root.Position + direction)
 
+	local character = humanoid.Parent :: Instance
+	local body = CharacterBody.measure(character, root) -- as pernas não colidem: o Humanoid sobe degraus
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	params.RespectCanCollide = true
+	params.CollisionGroup = root.CollisionGroup
+
+	local function steer(dt: number)
+		local safe = DodgeRules.rollVelocity(desired, function(candidate: Vector3): Vector3?
+			return sweepNormal(root, body, params, candidate, dt)
+		end, collision.walkableNormalY)
+		velocity.PlaneVelocity = Vector2.new(safe.X, safe.Z)
+	end
+	steer(1 / 60)
+	velocity.Parent = root
+	local steering = RunService.PreSimulation:Connect(steer)
+
 	task.delay(cfg.duration, function()
+		steering:Disconnect()
 		velocity:Destroy()
 		attachment:Destroy()
 		if humanoid.Parent then
@@ -103,6 +151,7 @@ local function tryDodge()
 		DodgeRules.recordStart(dodgeStarts, renderTime, renderTime - DodgeRules.MEMORY)
 	end
 	ctx.net.fireServer(Remotes.events.Dodge, { direction = direction, t = renderTime })
+	refreshPassThrough() -- antes do primeiro passo: senão um monstro encostado barraria o rolamento
 	performRoll(humanoid, root, direction)
 end
 
@@ -172,14 +221,13 @@ function MovementController:start()
 	feedbackTemplate = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("VFX"):WaitForChild("PerfectDodge")
 
 	local input = ctx.get("InputController")
-	local monsterRenderer: MonsterRenderer = ctx.get("MonsterRenderer")
+	monsterRenderer = ctx.get("MonsterRenderer")
 	input.action:connect(function(action: string)
 		if action == "Dodge" then
 			tryDodge()
 		end
 	end)
 
-	-- Por frame, mas só avisa o renderer quando muda (rolamentos seguidos emendam sem piscar).
 	RunService.Heartbeat:Connect(function(dt: number)
 		-- Desconta o intervalo em vez de zerar: zerar jogava fora a sobra de cada frame e, a 60 FPS,
 		-- mandava a ~15 Hz (a cada 4 frames) em vez de 20 Hz.
@@ -193,11 +241,7 @@ function MovementController:start()
 				ctx.net.fireServer(Remotes.events.PlayerPose, { t = renderTime, position = root.Position })
 			end
 		end
-		local passes = DodgeRules.passesThroughMonsters(localState, os.clock(), MovementConfig.Dodge)
-		if passes ~= passingThrough then
-			passingThrough = passes
-			monsterRenderer.setCollidersEnabled(not passes)
-		end
+		refreshPassThrough()
 	end)
 end
 

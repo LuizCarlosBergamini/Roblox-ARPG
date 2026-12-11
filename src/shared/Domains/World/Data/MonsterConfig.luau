@@ -27,6 +27,11 @@ local MonsterConfig = table.freeze({
 	-- Separação: monstros (e jogadores, por causa do colisor local) não se sobrepõem.
 	PLAYER_BODY_RADIUS = 1.5,
 	SEPARATION_STRENGTH = 1,
+	-- Cliente: sobreposição (studs) com o personagem a partir da qual um colisor sólido desliga até ele
+	-- sair (MonsterCollision). Funda, a física arremessa o personagem. Mas precisa passar do que o canto
+	-- de um colisor comum (3 × 3) avança quando o monstro gira parado (~0,62): com 0,4 dava para andar
+	-- através deles.
+	COLLIDER_RELEASE = 0.9,
 	-- Célula do índice espacial (vizinhos para separação e interesse dos jogadores).
 	SPATIAL_CELL = 16,
 

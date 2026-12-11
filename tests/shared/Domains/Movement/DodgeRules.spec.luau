@@ -236,4 +236,91 @@ return function(t: any)
 			expect.truthy(DodgeRules.MEMORY > 0)
 		end)
 	end)
+
+	-- Bug: rolar de frente para uma parede empurrava o personagem para dentro dela (força infinita) e
+	-- a física o derrubava ou arremessava. A velocidade agora perde a parte que entra no obstáculo.
+	local WALKABLE = 0.5
+	local FORWARD = Vector3.new(0, 0, 35)
+	local WALL = Vector3.new(0, 0, -1) -- parede à frente de quem rola para +Z
+
+	local function near(actual: Vector3, expected: Vector3)
+		if (actual - expected).Magnitude > 1e-3 then
+			error(`esperado {expected}, veio {actual}`)
+		end
+	end
+
+	-- Bug: a varredura usava o tamanho do root, que no personagem do hub é bem menor que o tronco; o
+	-- corpo batia na parede antes de o rolamento parar.
+	t.test("bodyBox covers every colliding part, not just the root", function()
+		local center, size = DodgeRules.bodyBox({
+			{ cframe = CFrame.new(), size = Vector3.new(0.4, 0.4, 0.2) },
+			{ cframe = CFrame.new(0, 1, -0.5), size = Vector3.new(2, 2, 1) },
+		}, Vector3.one)
+		near(center, Vector3.new(0, 0.9, 0)) -- de −0,2 a 2
+		near(size, Vector3.new(2, 2.2, 2))
+	end)
+
+	t.test("bodyBox accounts for rotated parts and falls back without parts", function()
+		local _, size = DodgeRules.bodyBox({
+			{ cframe = CFrame.Angles(0, math.rad(90), 0), size = Vector3.new(4, 1, 2) },
+		}, Vector3.one)
+		near(size, Vector3.new(2, 1, 4))
+		local center, fallback = DodgeRules.bodyBox({}, Vector3.new(2, 2, 1))
+		near(center, Vector3.zero)
+		near(fallback, Vector3.new(2, 2, 1))
+	end)
+
+	t.test("a free roll keeps the full velocity", function()
+		near(
+			DodgeRules.rollVelocity(FORWARD, function()
+				return nil
+			end, WALKABLE),
+			FORWARD
+		)
+	end)
+
+	t.test("a head-on roll into a wall stops instead of pushing", function()
+		near(
+			DodgeRules.rollVelocity(FORWARD, function()
+				return WALL
+			end, WALKABLE),
+			Vector3.zero
+		)
+	end)
+
+	-- Em ângulo: sobra só a parte ao longo da parede, mesmo com a varredura ainda encostando nela.
+	t.test("an angled roll slides along the wall", function()
+		near(
+			DodgeRules.rollVelocity(Vector3.new(20, 0, 20), function()
+				return WALL
+			end, WALKABLE),
+			Vector3.new(20, 0, 0)
+		)
+	end)
+
+	t.test("a corner stops the roll", function()
+		local calls = 0
+		near(
+			DodgeRules.rollVelocity(Vector3.new(20, 0, 20), function()
+				calls += 1
+				return if calls == 1 then WALL else Vector3.new(-1, 0, 0)
+			end, WALKABLE),
+			Vector3.zero
+		)
+		expect.equal(calls, 2)
+	end)
+
+	-- Chão, rampa (borda incluída) e teto não freiam; parede inclinada freia só no plano XZ.
+	t.test("floors, ramps and ceilings do not slow the roll; steep walls do", function()
+		near(DodgeRules.slide(FORWARD, Vector3.yAxis, WALKABLE), FORWARD)
+		near(DodgeRules.slide(FORWARD, -Vector3.yAxis, WALKABLE), FORWARD)
+		near(DodgeRules.slide(FORWARD, Vector3.new(0, 0.5, -math.sqrt(0.75)), WALKABLE), FORWARD)
+		near(DodgeRules.slide(FORWARD, Vector3.new(0, 0.3, -1).Unit, WALKABLE), Vector3.zero)
+	end)
+
+	-- Encostado numa parede e rolando para longe dela (ou rente a ela): nada a tirar.
+	t.test("rolling away from or parallel to a wall is not slowed", function()
+		near(DodgeRules.slide(-FORWARD, WALL, WALKABLE), -FORWARD)
+		near(DodgeRules.slide(Vector3.new(35, 0, 0), WALL, WALKABLE), Vector3.new(35, 0, 0))
+	end)
 end
