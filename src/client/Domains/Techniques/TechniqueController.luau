@@ -18,6 +18,8 @@ local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local PlaceConfig = require(ReplicatedStorage.Shared.Core.PlaceConfig)
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
+local Types = require(ReplicatedStorage.Shared.Core.Types)
+local PlayerModifiers = require(ReplicatedStorage.Shared.Domains.Progression.PlayerModifiers)
 local Supports = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Supports)
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
 local ChargeRules = require(ReplicatedStorage.Shared.Domains.Techniques.ChargeRules)
@@ -73,8 +75,15 @@ local TechniqueController = {
 local ctx: Lifecycle.Context
 type InputController = typeof(require(script.Parent.Parent.Input.InputController))
 type MovementController = typeof(require(script.Parent.Parent.Movement.MovementController))
+type InventoryController = typeof(require(script.Parent.Parent.Items.InventoryController))
+type ProgressionController = typeof(require(script.Parent.Parent.Progression.ProgressionController))
 local input: InputController
 local movement: MovementController
+-- Resolvidos no start (a barra pode chegar antes).
+local inventory: InventoryController? = nil
+local progression: ProgressionController? = nil
+-- Modifiers do jogador (PlayerModifiers), refeitos quando o nível ou o equipamento mudam.
+local playerModifiers: { Types.Modifier }? = nil
 local projectileTechnique: { [number]: string } = {}
 local chargeTechnique: { [number]: string } = {}
 -- Custos previstos que o servidor ainda não processou.
@@ -93,12 +102,29 @@ function TechniqueController.getDef(slot: number): TechniqueTypes.TechniqueDef?
 	return instance and Techniques[instance.techniqueId]
 end
 
--- Técnica do slot resolvida com os suportes encaixados (sem os modificadores do jogador,
--- que o cliente não conhece; custo e recarga só dependem dos suportes hoje).
+local function getPlayerModifiers(): { Types.Modifier }
+	local cached = playerModifiers
+	if cached then
+		return cached
+	end
+	if not inventory or not progression then
+		return {}
+	end
+	local built = PlayerModifiers.build(progression.classDef, progression.level, inventory.state.equipment)
+	playerModifiers = built
+	return built
+end
+
+local function forgetPlayerModifiers()
+	playerModifiers = nil
+end
+
+-- Técnica do slot resolvida como no servidor: modificadores do jogador (nível e equipamento) +
+-- suportes encaixados.
 function TechniqueController.resolve(slot: number): SupportResolver.Resolved?
 	local instance = TechniqueController.loadout[slot]
 	local def = instance and Techniques[instance.techniqueId]
-	return if instance and def then SupportResolver.resolve(def, instance, Supports) else nil
+	return if instance and def then SupportResolver.resolve(def, instance, Supports, getPlayerModifiers()) else nil
 end
 
 -- Custo de energia do slot com suportes (o número do botão). Slot vazio custa 0.
@@ -499,6 +525,12 @@ end
 function TechniqueController:start()
 	input = ctx.get("InputController")
 	movement = ctx.get("MovementController")
+	local inventoryController: InventoryController = ctx.get("InventoryController")
+	local progressionController: ProgressionController = ctx.get("ProgressionController")
+	inventory = inventoryController
+	progression = progressionController
+	inventoryController.changed:connect(forgetPlayerModifiers)
+	progressionController.changed:connect(forgetPlayerModifiers)
 	input.action:connect(function(action: string, value: number, direction: Vector3?, fromTouch: boolean?)
 		if action == "Technique" then
 			tryUse(value, direction, fromTouch == true)

@@ -24,14 +24,13 @@ local ItemFactory = require(ReplicatedStorage.Shared.Domains.Items.ItemFactory)
 local ItemTypes = require(ReplicatedStorage.Shared.Domains.Items.ItemTypes)
 local Materials = require(ReplicatedStorage.Shared.Domains.Items.Materials)
 local SaveSchema = require(ReplicatedStorage.Shared.Domains.Player.SaveSchema)
+local PlayerModifiers = require(ReplicatedStorage.Shared.Domains.Progression.PlayerModifiers)
 
 type CombatService = typeof(require(script.Parent.Parent.Combat.CombatService))
 type PlayerDataService = typeof(require(script.Parent.Parent.Player.PlayerDataService))
 type ProgressionService = typeof(require(script.Parent.Parent.Progression.ProgressionService))
 type Item = ItemTypes.ItemInstance
 
--- Fonte única dos modificadores de equipamento no stack do jogador.
-local EQUIPMENT_SOURCE = "equipment"
 local DROP_UNAVAILABLE = "DropUnavailable"
 local GRANT_ATTRIBUTE = "GrantTestItems"
 local GRANT_SHARDS_ATTRIBUTE = "GrantTestShards"
@@ -56,11 +55,7 @@ local states: { [Player]: InventoryRules.State } = {}
 local materialsOf: { [Player]: Materials.Materials } = {}
 
 local function applyEquipment(player: Player, state: InventoryRules.State)
-	combat.setPlayerModifiers(
-		player,
-		EQUIPMENT_SOURCE,
-		ItemFactory.equipmentModifiers(state.equipment, EQUIPMENT_SOURCE)
-	)
+	combat.setPlayerModifiers(player, PlayerModifiers.EQUIPMENT_SOURCE, PlayerModifiers.fromEquipment(state.equipment))
 end
 
 local function send(player: Player, state: InventoryRules.State)
