@@ -1,0 +1,321 @@
+{
+  "layout": "C - Grounds, Grove, Stair",
+  "spawn": {
+    "x": 0.0,
+    "z": 0.0
+  },
+  "checkpoints": {
+    "C2": {
+      "x": 331.1,
+      "z": -55.9
+    },
+    "C3": {
+      "x": 520.3,
+      "z": -270.9
+    }
+  },
+  "arenaEntrance": {
+    "x": 490.2,
+    "z": -485.9
+  },
+  "packs": {
+    "P1": {
+      "x": 86.0,
+      "z": -21.5,
+      "area": 1,
+      "monsters": "3G",
+      "optional": false,
+      "roomRadius": 56
+    },
+    "P2": {
+      "x": 172.0,
+      "z": -73.1,
+      "area": 1,
+      "monsters": "2G 2S",
+      "optional": false,
+      "roomRadius": 56
+    },
+    "P3": {
+      "x": 249.4,
+      "z": -12.9,
+      "area": 1,
+      "monsters": "5K",
+      "optional": false,
+      "roomRadius": 56
+    },
+    "P4": {
+      "x": 90.3,
+      "z": -116.1,
+      "area": 1,
+      "monsters": "2G 1S",
+      "optional": true,
+      "roomRadius": 56
+    },
+    "P5": {
+      "x": 167.7,
+      "z": 55.9,
+      "area": 1,
+      "monsters": "4K",
+      "optional": true,
+      "roomRadius": 56
+    },
+    "P6": {
+      "x": 399.9,
+      "z": -98.9,
+      "area": 2,
+      "monsters": "3G 1S",
+      "optional": false,
+      "roomRadius": 28
+    },
+    "P7": {
+      "x": 369.8,
+      "z": -184.9,
+      "area": 2,
+      "monsters": "5K",
+      "optional": false,
+      "roomRadius": 28
+    },
+    "P8": {
+      "x": 447.2,
+      "z": -232.2,
+      "area": 2,
+      "monsters": "2G 2S",
+      "optional": false,
+      "roomRadius": 28
+    },
+    "P9": {
+      "x": 498.8,
+      "z": -133.3,
+      "area": 2,
+      "monsters": "2G 2K",
+      "optional": true,
+      "roomRadius": 28
+    },
+    "P10": {
+      "x": 283.8,
+      "z": -215.0,
+      "area": 2,
+      "monsters": "1G 3S",
+      "optional": true,
+      "roomRadius": 28
+    },
+    "P11": {
+      "x": 576.2,
+      "z": -339.7,
+      "area": 3,
+      "monsters": "3G 2S",
+      "optional": false,
+      "roomRadius": 26
+    },
+    "P12": {
+      "x": 490.2,
+      "z": -374.1,
+      "area": 3,
+      "monsters": "4K 1S",
+      "optional": false,
+      "roomRadius": 26
+    },
+    "P13": {
+      "x": 559.0,
+      "z": -442.9,
+      "area": 3,
+      "monsters": "2G 2S",
+      "optional": false,
+      "roomRadius": 26
+    },
+    "P14": {
+      "x": 666.5,
+      "z": -322.5,
+      "area": 3,
+      "monsters": "3G",
+      "optional": true,
+      "roomRadius": 26
+    },
+    "P15": {
+      "x": 408.5,
+      "z": -352.6,
+      "area": 3,
+      "monsters": "2G 2K",
+      "optional": true,
+      "roomRadius": 26
+    }
+  },
+  "links": [
+    {
+      "from": "START",
+      "to": "P1",
+      "width": 78,
+      "main": true
+    },
+    {
+      "from": "P1",
+      "to": "P2",
+      "width": 78,
+      "main": true
+    },
+    {
+      "from": "P2",
+      "to": "P3",
+      "width": 78,
+      "main": true
+    },
+    {
+      "from": "P3",
+      "to": "C2",
+      "width": 78,
+      "main": true
+    },
+    {
+      "from": "C2",
+      "to": "P6",
+      "width": 28,
+      "main": true
+    },
+    {
+      "from": "P6",
+      "to": "P7",
+      "width": 28,
+      "main": true
+    },
+    {
+      "from": "P7",
+      "to": "P8",
+      "width": 28,
+      "main": true
+    },
+    {
+      "from": "P8",
+      "to": "C3",
+      "width": 28,
+      "main": true
+    },
+    {
+      "from": "C3",
+      "to": "P11",
+      "width": 24,
+      "main": true
+    },
+    {
+      "from": "P11",
+      "to": "P12",
+      "width": 24,
+      "main": true
+    },
+    {
+      "from": "P12",
+      "to": "P13",
+      "width": 24,
+      "main": true
+    },
+    {
+      "from": "P13",
+      "to": "AE",
+      "width": 24,
+      "main": true
+    },
+    {
+      "from": "P1",
+      "to": "P4",
+      "width": 78,
+      "main": false
+    },
+    {
+      "from": "P4",
+      "to": "P2",
+      "width": 78,
+      "main": false
+    },
+    {
+      "from": "P1",
+      "to": "P5",
+      "width": 78,
+      "main": false
+    },
+    {
+      "from": "P5",
+      "to": "P3",
+      "width": 78,
+      "main": false
+    },
+    {
+      "from": "P2",
+      "to": "P5",
+      "width": 78,
+      "main": false
+    },
+    {
+      "from": "P6",
+      "to": "P9",
+      "width": 28,
+      "main": false
+    },
+    {
+      "from": "P9",
+      "to": "P8",
+      "width": 28,
+      "main": false
+    },
+    {
+      "from": "P7",
+      "to": "P10",
+      "width": 28,
+      "main": false
+    },
+    {
+      "from": "P11",
+      "to": "P14",
+      "width": 24,
+      "main": false
+    },
+    {
+      "from": "P12",
+      "to": "P15",
+      "width": 24,
+      "main": false
+    }
+  ],
+  "gate": {
+    "x": 478.3,
+    "z": -493.3,
+    "facing": {
+      "x": -0.848,
+      "z": -0.53
+    },
+    "width": 30
+  },
+  "arena": {
+    "x": 435.9,
+    "z": -519.8,
+    "radius": 50
+  },
+  "bossSpawn": {
+    "x": 423.2,
+    "z": -527.8
+  },
+  "ruins": [
+    {
+      "x": 129.0,
+      "z": -25.8,
+      "width": 26,
+      "depth": 18.2
+    },
+    {
+      "x": 210.7,
+      "z": -21.5,
+      "width": 24,
+      "depth": 16.8
+    },
+    {
+      "x": 129.0,
+      "z": -94.6,
+      "width": 20,
+      "depth": 14.0
+    },
+    {
+      "x": 120.4,
+      "z": 25.8,
+      "width": 20,
+      "depth": 14.0
+    }
+  ]
+}
