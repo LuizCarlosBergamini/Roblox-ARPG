@@ -313,6 +313,20 @@ local function applyLeech(player: Player, attacker: Combatant, hit: HitSpec, dam
 	end
 end
 
+-- Cura o combatente (poção). Devolve quanto curou de fato (0 se morto ou com a vida cheia).
+function CombatService.heal(combatant: Combatant, amount: number): number
+	if amount <= 0 or not combatant.alive then
+		return 0
+	end
+	local healed = math.min(amount, combatant.maxHealth - combatant.health)
+	if healed <= 0 then
+		return 0
+	end
+	combatant.health += healed
+	syncHealth(combatant)
+	return healed
+end
+
 -- Aplica um golpe. Devolve o dano causado (0 se esquivado ou se o atacante não pode ferir o alvo,
 -- canDamage: aí o golpe não existiu, sem XP, roubo de vida, número nem aggro). `strikeAt` (relógio do
 -- servidor): quando o golpe aconteceu na tela de quem foi atingido; a esquiva perfeita compara o

@@ -14,6 +14,7 @@ local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local RespawnRules = require(ReplicatedStorage.Shared.Domains.World.RespawnRules)
 
 type AreaService = typeof(require(script.Parent.AreaService))
+type PotionService = typeof(require(script.Parent.Parent.Combat.PotionService))
 type MovementService = typeof(require(script.Parent.Parent.Movement.MovementService))
 type TroveObject = typeof(Trove.new())
 
@@ -24,6 +25,7 @@ local RespawnService = {
 local net: NetModule.Net
 local getModule: (name: string) -> any
 local areaService: AreaService
+local potions: PotionService
 local movement: MovementService
 -- Opções oferecidas a quem está morto esperando escolher (nil = vivo ou já escolheu).
 local pending: { [Player]: { RespawnRules.RespawnOption } } = {}
@@ -102,6 +104,8 @@ local function onRespawnRequest(player: Player, payload: Remotes.RespawnRequestP
 	end
 	pending[player] = nil
 	respawnAt(player, areaService.respawnPoint(player, option))
+	-- Renascer enche a poção (as cargas gastas antes da morte voltam).
+	potions.refillFull(player)
 end
 
 local function onPlayerAdded(player: Player)
@@ -138,6 +142,7 @@ end
 
 function RespawnService:start()
 	areaService = getModule("AreaService")
+	potions = getModule("PotionService")
 	movement = getModule("MovementService")
 	net.onServer(Remotes.events.RespawnRequest, onRespawnRequest)
 	Players.PlayerAdded:Connect(onPlayerAdded)

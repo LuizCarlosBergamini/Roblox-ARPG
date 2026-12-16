@@ -24,6 +24,7 @@ export type ActionName =
 	| "UnlockPanel"
 	| "InventoryPanel"
 	| "ForgePanel"
+	| "Potion"
 
 -- Botões simples (toque = ação) de StarterGui.MobileControls. Os botões de técnica
 -- (Tech1..Tech5) têm mira por arrasto e ficam no TouchAimController.
@@ -33,6 +34,7 @@ local TOUCH_BUTTONS: { [string]: ActionName } = {
 	UnlockButton = "UnlockPanel",
 	InventoryButton = "InventoryPanel",
 	ForgeButton = "ForgePanel",
+	PotionButton = "Potion",
 }
 
 -- Teclas dos painéis de suportes, de desbloqueios, de inventário e da forja.
@@ -40,6 +42,9 @@ local SUPPORT_PANEL_KEY = Enum.KeyCode.K
 local UNLOCK_PANEL_KEY = Enum.KeyCode.L
 local INVENTORY_PANEL_KEY = Enum.KeyCode.I
 local FORGE_PANEL_KEY = Enum.KeyCode.G
+-- Poção de vida (a tecla 1 do PC; no controle, o direcional para baixo).
+local POTION_KEY = Enum.KeyCode.One
+local POTION_GAMEPAD = Enum.KeyCode.DPadDown
 
 -- Teclas da barra de técnicas (slot = índice). Mudar controles = mudar só aqui.
 local TECHNIQUE_KEYS: { Enum.KeyCode } = {
@@ -61,6 +66,7 @@ local InputController = {
 	name = "InputController",
 	TOUCH_BUTTONS = TOUCH_BUTTONS,
 	TECHNIQUE_KEYS = TECHNIQUE_KEYS,
+	POTION_KEY = POTION_KEY,
 	-- (action, value, direction?):
 	--   Dodge → 1; Zoom → +1 aproxima, −1 afasta;
 	--   Pinch → zoom por pinça: quanto a distância entre os dedos mudou (> 1 = afastando);
@@ -221,6 +227,13 @@ function InputController:start()
 		end
 		return Enum.ContextActionResult.Sink
 	end, false, INVENTORY_PANEL_KEY)
+
+	ContextActionService:BindAction("Potion", function(_name, state, _input)
+		if state == Enum.UserInputState.Begin then
+			InputController.action:fire("Potion", 1, nil, false)
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, POTION_KEY, POTION_GAMEPAD)
 
 	ContextActionService:BindAction("ForgePanel", function(_name, state, _input)
 		if state == Enum.UserInputState.Begin then
