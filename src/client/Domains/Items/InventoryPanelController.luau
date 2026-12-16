@@ -6,8 +6,9 @@
 --     Todas as células são clones de Templates.ItemCell; a borda tem a cor da raridade
 --     (Config.Loot, a mesma do rótulo no chão) e o ícone é o do slot (Config.ItemIcons).
 --   • Passar o mouse mostra o tooltip do item (texto do ItemText + imagem); Shift compara com o
---     equipado no mesmo slot. Tocar/clicar seleciona e fixa o tooltip, sempre com a comparação
---     (Q18), + botões Equipar/Desequipar/Jogar no chão (TooltipFocus decide qual mostrar).
+--     equipado no mesmo slot; no celular, toque longo no item (LongPressTime) faz o mesmo enquanto o
+--     dedo estiver nele. Tocar/clicar seleciona e fixa o tooltip, com a comparação (Q18) — menos com
+--     a forja aberta, onde o clique põe o item na forja e só Shift/toque longo comparam —, + botões Equipar/Desequipar/Jogar no chão (TooltipFocus decide qual mostrar).
 --     Clique direito equipa/desequipa. Clicar num item também avisa `itemActivated` (a forja usa
 --     para pôr o item nela).
 --   • Encaixado (`setDocked`): com a forja aberta, a janela vai para a metade direita (Attributes
@@ -96,6 +97,7 @@ local InventoryPanelController = {
 	SPEC = table.freeze({
 		MessageDuration = { default = 2.5, min = 0.1 }, -- segundos que o aviso fica na tela
 		DragThreshold = { default = 10, min = 0 }, -- pixels até um toque virar arrastar
+		LongPressTime = { default = 0.4, min = 0.1 }, -- segundos de dedo parado até o toque longo comparar
 		TooltipGap = { default = 8, min = 0 }, -- pixels entre a célula e os tooltips
 		GhostTransparency = { default = 0.35, min = 0, max = 1 },
 		EmptySlotIconTransparency = { default = 0.75, min = 0, max = 1 }, -- ícone do slot vazio
@@ -135,6 +137,7 @@ type Press = {
 	input: InputObject,
 	start: Vector2,
 	dragging: boolean,
+	longPressed: boolean, -- o toque longo já disparou (soltar não seleciona nem ativa)
 	tracked: boolean, -- já veio um evento com o mesmo InputObject (aparelho real)
 }
 
@@ -150,7 +153,7 @@ local tooltips: { Frame } = {}
 local statRows: { Instance } = {}
 local selectedUid: string? = nil
 local hoveredPlace: Place? = nil -- célula sob o mouse (com ou sem item)
-local compareHeld = false -- Shift apertado
+local compareHeld = false -- Shift apertado ou toque longo em andamento
 local press: Press? = nil
 -- Dedos na tela (DragPointer): o do analógico não pode roubar o arrastar.
 local touches: DragPointer.Touches = {}
@@ -450,6 +453,7 @@ local function focus(): TooltipFocus.Focus?
 		selected = selected,
 		dragging = current ~= nil and current.dragging,
 		compareHeld = compareHeld,
+		pinCompare = not docked,
 	})
 end
 
@@ -462,7 +466,7 @@ local function placeFocusedTooltips()
 end
 
 local function drawTooltips()
-	local current = if compact then nil else focus()
+	local current = if compact and not compareHeld then nil else focus()
 	local item = current and itemAt(current.place)
 	local main, compare = tooltips[1], tooltips[2]
 	local equipped: Item? = nil
@@ -662,14 +666,38 @@ local function beginPress(place: Place, input: InputObject, receiver: string?)
 	if not isPointer(input) or press then
 		return
 	end
-	press = {
+	local started: Press = {
 		place = place,
 		receiver = receiver,
 		input = input,
 		start = Vector2.new(input.Position.X, input.Position.Y),
 		dragging = false,
+		longPressed = false,
 		tracked = false,
 	}
+	press = started
+	if input.UserInputType == Enum.UserInputType.Touch then
+		local startedAt = os.clock()
+		task.delay(settings.LongPressTime, function()
+			-- Só vale se este mesmo toque ainda está parado no item.
+			if press ~= started or not itemAt(started.place) then
+				return
+			end
+			if
+				TooltipFocus.longPressDue(
+					os.clock() - startedAt,
+					settings.LongPressTime,
+					started.dragging,
+					started.longPressed
+				)
+			then
+				started.longPressed = true
+				compareHeld = true
+				hoveredPlace = started.place
+				drawTooltips()
+			end
+		end)
+	end
 end
 
 local function onCellInput(place: Place, input: InputObject)
@@ -718,6 +746,10 @@ local function onPointerEnded(input: InputObject)
 	local position = Vector2.new(input.Position.X, input.Position.Y)
 	if current.dragging then
 		finishDrag(position)
+	elseif current.longPressed then
+		-- Toque longo só compara: soltar não seleciona nem manda o item para a forja.
+		compareHeld = false
+		hoveredPlace = nil
 	elseif not current.receiver then
 		-- Toque/clique sem arrastar: seleciona (de novo no mesmo item = desmarca).
 		local item = itemAt(current.place)

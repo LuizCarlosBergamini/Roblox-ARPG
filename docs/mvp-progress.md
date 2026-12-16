@@ -126,10 +126,10 @@ Targets: 20-30 min to the first boss kill, 1-3 deaths to the boss, a boss fight 
 
 ## Your part
 
-- [ ] **Review and merge** #30, #31, #32, then #33 (#33 builds on #32; GitHub will retarget it to `main`).
-- [ ] **Publish to Package** (right-click in the Act 1 Studio), so the Hub gets the new assets: the tooltip templates in `SupportPanel`, `UnlockPanel` and `HUD` (Phase 2); `HUD` and `MobileControls` for the potion (#31); `ReplicatedStorage.Assets` and `HUD` for the ailments (#33). Say which ones you already did.
-- [ ] Publish the code and the Act 1 map together. With the old code, the new area 1 has no monsters.
-- [ ] Update the Hub place with the same code. Client and server messages changed in PR #23, and again with the potion and the ailments.
+- [x] **Review and merge** #30, #31, #32, then #33 (#33 builds on #32; GitHub will retarget it to `main`).
+- [x] **Publish to Package** (right-click in the Act 1 Studio), so the Hub gets the new assets: the tooltip templates in `SupportPanel`, `UnlockPanel` and `HUD` (Phase 2); `HUD` and `MobileControls` for the potion (#31); `ReplicatedStorage.Assets` and `HUD` for the ailments (#33). Say which ones you already did.
+- [x] Publish the code and the Act 1 map together. With the old code, the new area 1 has no monsters.
+- [x] Update the Hub place with the same code. Client and server messages changed in PR #23, and again with the potion and the ailments.
 - [ ] Run the phone checks listed in `known-issues.md`, plus: tap-to-pin tooltips, the potion button, and the ailment icons on the smallest screen.
 - [ ] Look at the new visuals (potion slot and button, ailment particles and icons). They were built by number only and need your eye.
 - [ ] **Decide:** should bosses be immune to Chill? Today they are not.
