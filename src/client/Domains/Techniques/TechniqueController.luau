@@ -127,6 +127,13 @@ function TechniqueController.resolve(slot: number): SupportResolver.Resolved?
 	return if instance and def then SupportResolver.resolve(def, instance, Supports, getPlayerModifiers()) else nil
 end
 
+-- Modificadores do jogador (nível + equipamento) para os tooltips: refeitos na hora, sem depender da
+-- ordem em que os painéis e este controlador escutam as mudanças de nível e de equipamento.
+function TechniqueController.currentModifiers(): { Types.Modifier }
+	forgetPlayerModifiers()
+	return getPlayerModifiers()
+end
+
 -- Custo de energia do slot com suportes (o número do botão). Slot vazio custa 0.
 function TechniqueController.energyCost(slot: number): number
 	local resolved = TechniqueController.resolve(slot)

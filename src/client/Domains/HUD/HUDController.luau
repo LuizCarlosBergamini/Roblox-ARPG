@@ -28,6 +28,8 @@ local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.Techn
 local InputMode = require(script.Parent.Parent.Input.InputMode)
 local TouchAimController = require(script.Parent.Parent.Input.TouchAimController)
 local HudMath = require(script.Parent.HudMath)
+local TooltipContent = require(script.Parent.Parent.Techniques.TooltipContent)
+local TooltipHost = require(script.Parent.Parent.Techniques.TooltipHost)
 
 type Bar = { fill: GuiObject?, label: TextLabel? }
 -- Só o slot do PC tem nome e tecla escritos (o botão de toque mostra o nome no próprio texto).
@@ -101,6 +103,7 @@ local ctx: Lifecycle.Context
 type InputController = typeof(require(script.Parent.Parent.Input.InputController))
 type TechniqueController = typeof(require(script.Parent.Parent.Techniques.TechniqueController))
 type ProgressionController = typeof(require(script.Parent.Parent.Progression.ProgressionController))
+type InventoryController = typeof(require(script.Parent.Parent.Items.InventoryController))
 local input: InputController
 local techniques: TechniqueController
 local progression: ProgressionController
@@ -465,6 +468,25 @@ function HUDController:start()
 		end)
 	end
 	task.spawn(bindTouchButtons, playerGui)
+
+	-- Tooltip da barra: só no PC (passar o mouse). No celular o toque no botão lança a técnica, e os
+	-- números estão nos painéis de suportes e desbloqueios.
+	if hud:IsA("ScreenGui") then
+		local tooltips = TooltipHost.new(hud, function(id: string)
+			local instance = techniques.loadout[tonumber(id) :: number]
+			return instance and TooltipContent.technique(instance, techniques.currentModifiers())
+		end)
+		for index, slot in slots do
+			TooltipHost.bind(tooltips, slot.frame, tostring(index))
+		end
+		local function refreshTooltip()
+			TooltipHost.refresh(tooltips)
+		end
+		techniques.loadoutChanged:connect(refreshTooltip)
+		progression.changed:connect(refreshTooltip)
+		local inventory: InventoryController = ctx.get("InventoryController")
+		inventory.changed:connect(refreshTooltip)
+	end
 
 	refreshSlots()
 	refreshCosts()
