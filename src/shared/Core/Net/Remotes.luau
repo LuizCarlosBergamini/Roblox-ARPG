@@ -56,6 +56,10 @@ export type PerfectDodgePayload = {}
 -- cliente desenha o VFX nele e, se for o próprio, o ícone da HUD. `magnitude` = força (Burn: dano/s).
 export type AilmentAppliedPayload = { targetId: number, kind: string, duration: number, magnitude: number }
 export type AilmentEndedPayload = { targetId: number, kind: string }
+-- Intenção: beber a poção (sem dados; o servidor decide). Estado: cargas (com fração, 2.5 = duas e
+-- meia) e se uma cura está em andamento.
+export type UsePotionPayload = {}
+export type PotionStatePayload = { charges: number, maxCharges: number, healing: boolean }
 
 -- `aimOffset` (opcional): ponto mirado relativo ao personagem (o servidor limita ao alcance).
 -- Usado por quem mira num ponto (Passo Relâmpago, clones do Eco Fantasma).
@@ -336,6 +340,20 @@ local events = {
 		direction = "ToClient",
 		reliable = true,
 	}) :: Event<AilmentEndedPayload>,
+	-- Intenção do cliente: beber a poção (tecla 1 / botão). Sem dados: o servidor confere cargas,
+	-- vida e cura em andamento (PotionRules).
+	UsePotion = define("UsePotion", {
+		direction = "ToServer",
+		reliable = true,
+		schema = {},
+		rateLimit = { count = 4, window = 1 },
+	}) :: Event<UsePotionPayload>,
+
+	-- Estado da poção do próprio jogador: ao entrar, ao usar, ao encher e quando a cura acaba.
+	PotionState = define("PotionState", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<PotionStatePayload>,
 
 	-- Pose do jogador (~20 Hz), não-confiável: perder uma só deixa um buraco que a próxima cobre.
 	-- O servidor limita o tempo (PoseRules) e confere a posição contra o personagem dele.

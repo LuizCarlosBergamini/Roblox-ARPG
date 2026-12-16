@@ -43,12 +43,16 @@ export type Row = {
 	-- Por que o botão da linha está apagado (ainda clicável para ver a prévia): sem potencial,
 	-- sem shard, tier máximo, sem vaga.
 	blocked: ForgeTypes.ForgeError?,
+	levelNeeded: number?, -- blocked = ForgeLevelTooHigh: o nível de personagem que o subir exige
 	shards: number?, -- shards do affix que o jogador tem (linha com affix)
 	selected: boolean,
 }
 
 export type Model = {
 	potential: number,
+	forgeLevel: number, -- soma dos pontos de tier do item
+	levelCap: number?, -- nível do personagem que limita o nível de forja (nil = sem limite)
+	levelNeeded: number?, -- o craft escolhido está barrado por nível: o que ele exige
 	rows: { Row },
 	selection: Selection?, -- seleção válida para este item (a inválida é descartada)
 	shardList: { ForgeRules.CompatibleShard }?, -- lista aberta (Add), só do tipo da linha
@@ -190,6 +194,9 @@ local function appendRows(
 				text = ItemText.formatLine(def.displayKey, ItemFactory.affixValue(def, roll.tier, roll.roll)),
 				action = action,
 				blocked = (if structural then blocked else code) :: ForgeTypes.ForgeError?,
+				levelNeeded = if structural and blocked == "ForgeLevelTooHigh"
+					then ForgeRules.levelNeeded(item, request, c)
+					else nil,
 				shards = Materials.count(materials, Materials.shardKey(roll.id)),
 				selected = chosen ~= nil and chosen.kind == "Upgrade" and chosen.affixIndex == index,
 			}
@@ -240,6 +247,11 @@ function ForgeView.build(
 
 	return {
 		potential = math.max(0, item.forgePotential),
+		forgeLevel = ForgeRules.forgeLevel(item, c.config),
+		levelCap = if c.characterLevel == math.huge then nil else c.characterLevel,
+		levelNeeded = if request and forgeError == "ForgeLevelTooHigh"
+			then ForgeRules.levelNeeded(item, request, c)
+			else nil,
 		rows = rows,
 		selection = chosen,
 		shardList = if chosen and chosen.kind == "Add" then shardsOfType(compatible, chosen.slotType) else nil,

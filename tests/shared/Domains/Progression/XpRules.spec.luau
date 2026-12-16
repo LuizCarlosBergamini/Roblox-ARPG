@@ -96,4 +96,47 @@ return function(t: any)
 		expect.truthy(XpRewards.contributionWindow > 0)
 		expect.truthy(XpRewards.contributionRadius > 0)
 	end)
+
+	t.describe("level gap", function()
+		local GAP = { free = 2, penaltyPerLevel = 0.3, floor = 0.05 }
+
+		-- Até 2 níveis acima do monstro (e qualquer nível abaixo) o XP é inteiro.
+		t.test("full XP up to the free levels above the monster", function()
+			expect.equal(XpRules.levelGapMultiplier(1, 5, GAP), 1)
+			expect.equal(XpRules.levelGapMultiplier(5, 5, GAP), 1)
+			expect.equal(XpRules.levelGapMultiplier(7, 5, GAP), 1) -- exatamente `free` acima
+		end)
+
+		-- Além disso a queda é íngreme, nível a nível.
+		t.test("each level beyond the free ones takes the penalty", function()
+			expect.near(XpRules.levelGapMultiplier(8, 5, GAP), 0.7)
+			expect.near(XpRules.levelGapMultiplier(9, 5, GAP), 0.4)
+			expect.near(XpRules.levelGapMultiplier(10, 5, GAP), 0.1)
+		end)
+
+		-- Piso: nunca zero e nunca negativo, por maior que seja a diferença.
+		t.test("the multiplier never drops below the floor", function()
+			expect.near(XpRules.levelGapMultiplier(11, 5, GAP), 0.05)
+			expect.near(XpRules.levelGapMultiplier(100, 1, GAP), 0.05)
+		end)
+
+		-- Níveis fracionados contam pela parte inteira (como o resto do jogo).
+		t.test("levels are whole numbers", function()
+			expect.near(XpRules.levelGapMultiplier(8.9, 5.9, GAP), 0.7)
+		end)
+
+		t.test("scaledXp applies the multiplier and rounds", function()
+			expect.equal(XpRules.scaledXp(100, 5, 5, GAP), 100)
+			expect.equal(XpRules.scaledXp(100, 8, 5, GAP), 70)
+			expect.equal(XpRules.scaledXp(15, 9, 5, GAP), 6) -- 15 × 0.4
+			expect.equal(XpRules.scaledXp(0, 9, 5, GAP), 0)
+			expect.equal(XpRules.scaledXp(-5, 1, 5, GAP), 0)
+		end)
+
+		t.test("without a config it uses the data", function()
+			local LevelGap = require(ReplicatedStorage.Shared.Domains.Progression.Data.LevelGap)
+			expect.equal(XpRules.levelGapMultiplier(1 + LevelGap.free, 1), 1)
+			expect.truthy(XpRules.levelGapMultiplier(2 + LevelGap.free, 1) < 1)
+		end)
+	end)
 end

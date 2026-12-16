@@ -63,7 +63,7 @@ return function(t: any)
 
 	t.test("every refusal code has a player-facing string", function()
 		-- Códigos das regras + os do ForgeService (posse do item) + o da tela (pedido sem resposta).
-		local codes: { string } = { "UnknownItem", "ItemEquipped", "NoReply" }
+		local codes: { string } = { "UnknownItem", "ItemEquipped", "NoReply", "NotReady" }
 		for _, code in ForgeTypes.ERRORS do
 			table.insert(codes, code)
 		end
@@ -71,6 +71,17 @@ return function(t: any)
 			if not ptBR[`forge.error.{code}`] then
 				error(`falta a string forge.error.{code}`)
 			end
+		end
+	end)
+
+	-- Pontos de nível de forja: T1 vale 0 (adicionar nunca barra), cada tier vale mais que o anterior
+	-- (subir sempre custa) e a tabela cobre todos os tiers que a forja alcança.
+	t.test("tier points start at zero, strictly grow and cover the forge tiers", function()
+		local points = ForgeConfig.tierPoints
+		expect.truthy(#points >= ForgeConfig.maxForgeTier)
+		expect.equal(points[1], 0)
+		for tier = 2, #points do
+			expect.truthy(points[tier] > points[tier - 1])
 		end
 	end)
 end

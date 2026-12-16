@@ -119,4 +119,22 @@ return function(t: any)
 		expect.truthy(chanceOf("Area2") > chanceOf("Area1"))
 		expect.truthy(chanceOf("Area3") >= chanceOf("Area2"))
 	end)
+
+	-- Renascimento: atraso positivo, e o raio livre maior que o aggro de qualquer monstro do pacote
+	-- (ninguém vê o pacote aparecer).
+	t.test("every pack respawns after a delay and only when nobody is close", function()
+		each(function(_, def)
+			for packId, pack in def.packs do
+				expect.truthy(pack.respawnDelay > 0)
+				for _, entry in pack.monsters do
+					local aggro = Monsters[entry.id].aggroRange
+					if pack.respawnClearRadius <= aggro then
+						error(
+							`{packId}: raio livre {pack.respawnClearRadius} não passa do aggro {aggro} de {entry.id}`
+						)
+					end
+				end
+			end
+		end)
+	end)
 end

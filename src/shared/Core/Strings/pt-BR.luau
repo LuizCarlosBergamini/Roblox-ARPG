@@ -2,6 +2,8 @@
 -- Textos para o jogador em português (CLAUDE.md §3: nada de texto hardcoded na UI).
 local strings: { [string]: string } = {
 	["input.dodge"] = "Rolar",
+	["potion.name"] = "Poção",
+	["potion.charges"] = "{count}",
 	["input.technique"] = "—",
 	["movement.perfectDodge"] = "Esquiva perfeita!",
 
@@ -227,6 +229,8 @@ local strings: { [string]: string } = {
 	["forge.error.InvalidAffixIndex"] = "Escolha um affix do item.",
 	["forge.error.MaxTier"] = "Este affix já está no tier máximo da forja.",
 	["forge.error.NothingToSalvage"] = "Este item não tem affixes para desmanchar.",
+	["forge.error.ForgeLevelTooHigh"] = "O nível de forja do item passaria do seu nível.",
+	["forge.error.NotReady"] = "Carregando seus dados...",
 	["forge.error.UnknownItem"] = "Item não encontrado.",
 	["forge.error.ItemEquipped"] = "Desequipe o item para forjá-lo.",
 	["forge.error.NoReply"] = "A forja não respondeu. Tente de novo.",
@@ -236,6 +240,9 @@ local strings: { [string]: string } = {
 	["forge.title"] = "Forja",
 	["forge.emptyHint"] = "Clique num item do inventário ou arraste-o até aqui.",
 	["forge.potential"] = "Potencial de forja: {value}",
+	["forge.level"] = "Nível de forja: {level}",
+	["forge.levelCapped"] = "Nível de forja: {level} / {cap}",
+	["forge.needsLevel"] = "Exige personagem nível {level}",
 	["forge.prefixes"] = "Prefixos",
 	["forge.suffixes"] = "Sufixos",
 	["forge.emptyRow"] = "— vazio —",

@@ -12,6 +12,7 @@ local ForgeRules = require(ReplicatedStorage.Shared.Domains.Forge.ForgeRules)
 local ForgeTypes = require(ReplicatedStorage.Shared.Domains.Forge.ForgeTypes)
 
 type InventoryService = typeof(require(script.Parent.Parent.Items.InventoryService))
+type ProgressionService = typeof(require(script.Parent.Parent.Progression.ProgressionService))
 
 local ForgeService = {
 	name = "ForgeService",
@@ -20,6 +21,7 @@ local ForgeService = {
 local net: NetModule.Net
 local getModule: (name: string) -> any
 local inventory: InventoryService
+local progression: ProgressionService
 -- Gerador das seeds dos crafts (cada craft roda num Random.new(seed) próprio).
 local seedRng = Random.new()
 
@@ -43,8 +45,14 @@ local function onCraft(player: Player, payload: Remotes.ForgeCraftPayload)
 		affixId = payload.affixId,
 		affixIndex = payload.affixIndex,
 	}
+	-- O nível de forja do item nunca passa do nível do personagem (ForgeRules, ForgeLevelTooHigh).
+	local level = progression.levelOf(player)
+	if not level then
+		reject(player, payload.uid, "NotReady")
+		return
+	end
 	local seed = seedRng:NextInteger(1, 2 ^ 30)
-	local ok, result = ForgeRules.apply(item, request, materials, Random.new(seed))
+	local ok, result = ForgeRules.apply(item, request, materials, Random.new(seed), ForgeRules.contextFor(level))
 	if not ok then
 		reject(player, payload.uid, result :: string)
 		return
@@ -74,6 +82,7 @@ end
 function ForgeService:start()
 	-- Nada por jogador para limpar: o estado (itens, materiais) é do InventoryService.
 	inventory = getModule("InventoryService")
+	progression = getModule("ProgressionService")
 end
 
 return ForgeService

@@ -32,6 +32,7 @@ Lifecycle.run({
 	Domains.Techniques.TechniqueService,
 	Domains.World.MonsterService,
 	Domains.Progression.ProgressionService,
+	Domains.Combat.PotionService,
 	Domains.Items.InventoryService,
 	Domains.Forge.ForgeService,
 	Domains.Loot.LootService,

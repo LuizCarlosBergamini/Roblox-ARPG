@@ -5,6 +5,7 @@
 local ItemFactory = require(script.Parent.Parent.Parent.Items.ItemFactory)
 local ItemTypes = require(script.Parent.Parent.Parent.Items.ItemTypes)
 local Materials = require(script.Parent.Parent.Parent.Items.Materials)
+local ForgeLevel = require(script.Parent.Parent.ForgeLevel)
 local ForgeTypes = require(script.Parent.Parent.ForgeTypes)
 
 local NEW_TIER = 1
@@ -54,6 +55,10 @@ local AddAffix: ForgeTypes.ForgeOp = {
 
 	shardCost = function(_item, request, ctx)
 		return { [Materials.shardKey(request.affixId :: string)] = ctx.config.shardsPerCraft }
+	end,
+
+	forgePoints = function(_item, _request, ctx)
+		return ForgeLevel.tierPoints(NEW_TIER, ctx.config)
 	end,
 
 	apply = function(item, request, rng, ctx)

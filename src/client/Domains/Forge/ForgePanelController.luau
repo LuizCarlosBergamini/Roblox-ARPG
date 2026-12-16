@@ -19,12 +19,14 @@ local ForgeTypes = require(ReplicatedStorage.Shared.Domains.Forge.ForgeTypes)
 local ItemText = require(ReplicatedStorage.Shared.Domains.Items.ItemText)
 local ItemTypes = require(ReplicatedStorage.Shared.Domains.Items.ItemTypes)
 
+local ForgeRules = require(ReplicatedStorage.Shared.Domains.Forge.ForgeRules)
 local ForgeView = require(script.Parent.ForgeView)
 
 type InventoryController = typeof(require(script.Parent.Parent.Items.InventoryController))
 type InventoryPanelController = typeof(require(script.Parent.Parent.Items.InventoryPanelController))
 type InputController = typeof(require(script.Parent.Parent.Input.InputController))
 type ForgeController = typeof(require(script.Parent.ForgeController))
+type ProgressionController = typeof(require(script.Parent.Parent.Progression.ProgressionController))
 
 local ForgePanelController = {
 	name = "ForgePanelController",
@@ -84,6 +86,7 @@ local ctx: Lifecycle.Context
 local inventory: InventoryController
 local inventoryPanel: InventoryPanelController
 local forge: ForgeController
+local progression: ProgressionController
 local gui: ScreenGui?
 local settings: { [string]: any } = {}
 local rarityColors: { [string]: any } = {}
@@ -249,6 +252,15 @@ local function drawShards(list: { any })
 	end
 end
 
+-- "Nível de forja: 7 / 12" (sem limite conhecido, só o valor).
+local function forgeLevelText(view: ForgeView.Model): string
+	local cap = view.levelCap
+	if cap then
+		return Strings.format("forge.levelCapped", { level = tostring(view.forgeLevel), cap = tostring(cap) })
+	end
+	return Strings.format("forge.level", { level = tostring(view.forgeLevel) })
+end
+
 redraw = function()
 	local panel = gui
 	if not panel or not panel.Enabled then
@@ -269,7 +281,7 @@ redraw = function()
 		return
 	end
 
-	local view = ForgeView.build(item, inventory.materials, selection)
+	local view = ForgeView.build(item, inventory.materials, selection, ForgeRules.contextFor(progression.level))
 	model = view
 	selection = view.selection
 	local desc = ItemText.describe(item)
@@ -277,7 +289,8 @@ redraw = function()
 	name.Text = desc.name
 	name.TextColor3 = rarityColor(desc.rarity)
 	part("ItemInfo").Text = desc.info
-	part("PotentialLabel").Text = Strings.format("forge.potential", { value = tostring(view.potential) })
+	part("PotentialLabel").Text =
+		`{Strings.format("forge.potential", { value = tostring(view.potential) })} · {forgeLevelText(view)}`
 	for order, row in view.rows do
 		drawRow(row, order)
 	end
@@ -302,6 +315,8 @@ redraw = function()
 		preview.Text = costText(view.cost)
 	elseif view.forgeError == "MissingAffix" then
 		preview.Text = Strings.get("forge.chooseShard")
+	elseif view.levelNeeded then
+		preview.Text = Strings.format("forge.needsLevel", { level = tostring(view.levelNeeded) })
 	else
 		preview.Text = ""
 	end
@@ -482,6 +497,7 @@ function ForgePanelController:start()
 	inventory = ctx.get("InventoryController")
 	inventoryPanel = ctx.get("InventoryPanelController")
 	forge = ctx.get("ForgeController")
+	progression = ctx.get("ProgressionController")
 	local input: InputController = ctx.get("InputController")
 
 	task.spawn(function()
@@ -514,6 +530,8 @@ function ForgePanelController:start()
 		end
 	end)
 	inventory.changed:connect(redraw)
+	-- O limite do nível de forja é o nível do personagem.
+	progression.changed:connect(redraw)
 	inventory.materialsChanged:connect(redraw)
 	forge.result:connect(onResult)
 	forge.rejected:connect(onRejected)

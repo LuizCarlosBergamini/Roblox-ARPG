@@ -186,6 +186,52 @@ function AreaRules.formation(center: Vector3, count: number, radius: number): { 
 	return positions
 end
 
+-- Renascimento de pacotes. `alive` = monstros do pacote ainda vivos; `clearedAt` = quando o último
+-- morreu (nil enquanto há vivos ou antes do primeiro spawn).
+export type PackState = { alive: number, clearedAt: number? }
+
+function AreaRules.newPack(alive: number): PackState
+	return { alive = math.max(0, alive), clearedAt = nil }
+end
+
+-- Um monstro do pacote morreu em `now`. O último que cai marca o instante de limpeza.
+function AreaRules.packKilled(state: PackState, now: number)
+	if state.alive <= 0 then
+		return
+	end
+	state.alive -= 1
+	if state.alive == 0 then
+		state.clearedAt = now
+	end
+end
+
+-- O pacote foi (re)criado com `alive` monstros: o relógio de renascimento zera.
+function AreaRules.packSpawned(state: PackState, alive: number)
+	state.alive = math.max(0, alive)
+	state.clearedAt = nil
+end
+
+-- Algum jogador vivo a até `radius` studs do centro (no plano XZ, borda inclusa)?
+function AreaRules.anyoneNear(center: Vector3, positions: { Vector3 }, radius: number): boolean
+	for _, position in positions do
+		local delta = Vector3.new(position.X - center.X, 0, position.Z - center.Z)
+		if delta.Magnitude <= radius then
+			return true
+		end
+	end
+	return false
+end
+
+-- Hora de renascer? Pacote inteiro morto, o atraso passou (borda inclusa) e ninguém por perto. Quem
+-- está perto só ADIA: o renascimento sai no primeiro passo depois que a pessoa se afasta.
+function AreaRules.packReady(state: PackState, now: number, delay: number, playerNear: boolean): boolean
+	local clearedAt = state.clearedAt
+	if state.alive > 0 or clearedAt == nil then
+		return false
+	end
+	return now - clearedAt >= delay and not playerNear
+end
+
 -- Ids dos monstros de um pacote, na ordem dos dados (um por monstro).
 function AreaRules.packRoster(monsters: { { id: string, count: number } }): { string }
 	local roster = {}

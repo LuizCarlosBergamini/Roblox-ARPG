@@ -36,6 +36,10 @@ local Salvage: ForgeTypes.ForgeOp = {
 		return {}
 	end,
 
+	forgePoints = function(_item, _request, _ctx)
+		return 0
+	end,
+
 	apply = function(item, _request, rng, ctx)
 		local pool = knownAffixes(item, ctx)
 		local low = math.clamp(ctx.config.salvageMinShards, 1, #pool)

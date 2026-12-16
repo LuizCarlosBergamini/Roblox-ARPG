@@ -1,6 +1,7 @@
 --!strict
 -- Quem ganha XP quando um monstro morre e quanto (dados em Progression/Data/XpRewards).
 -- Party (§3): cada jogador que contribuiu ganha o XP inteiro, por UserId.
+local LevelGap = require(script.Parent.Data.LevelGap)
 local XpRewards = require(script.Parent.Data.XpRewards)
 
 -- UserId → instante do último acerto do jogador no alvo (CombatService grava em dealHit).
@@ -14,6 +15,27 @@ function XpRules.monsterXp(xpReward: number, level: number, rarityMultiplier: nu
 	local steps = math.max(0, math.floor(level) - 1)
 	local value = math.max(0, xpReward) * (1 + g) ^ steps * math.max(0, rarityMultiplier)
 	return math.floor(value + 0.5)
+end
+
+-- Multiplicador de XP pela diferença de nível: 1 até `free` níveis acima do monstro, depois cai
+-- `penaltyPerLevel` por nível até o piso. Monstro de nível igual ou maior que o jogador: 1.
+function XpRules.levelGapMultiplier(playerLevel: number, monsterLevel: number, config: LevelGap.LevelGapConfig?): number
+	local cfg = config or LevelGap
+	local over = math.floor(playerLevel) - math.floor(monsterLevel) - cfg.free
+	if over <= 0 then
+		return 1
+	end
+	return math.max(cfg.floor, 1 - cfg.penaltyPerLevel * over)
+end
+
+-- XP que ESTE jogador recebe de um monstro que vale `amount` (XpRules.monsterXp), arredondado.
+function XpRules.scaledXp(
+	amount: number,
+	playerLevel: number,
+	monsterLevel: number,
+	config: LevelGap.LevelGapConfig?
+): number
+	return math.floor(math.max(0, amount) * XpRules.levelGapMultiplier(playerLevel, monsterLevel, config) + 0.5)
 end
 
 -- Registra um acerto do jogador no alvo.
