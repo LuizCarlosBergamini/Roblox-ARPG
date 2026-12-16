@@ -100,6 +100,25 @@ function SupportRules.affectedSlots(
 	return slots
 end
 
+-- Ids de TODAS as técnicas que o suporte afeta, na ordem de desbloqueio (nível, depois id). A tela
+-- de desbloqueios mostra isto antes de o jogador gastar o ponto, com ou sem a técnica na barra.
+function SupportRules.affectedTechniques(support: TechniqueTypes.SupportDef, techniqueDefs: TechniqueDefs): { string }
+	local ids: { string } = {}
+	for id, def in techniqueDefs do
+		if SupportResolver.isCompatible(support, def) then
+			table.insert(ids, id)
+		end
+	end
+	table.sort(ids, function(a: string, b: string): boolean
+		local levelA, levelB = techniqueDefs[a].unlock.level, techniqueDefs[b].unlock.level
+		if levelA ~= levelB then
+			return levelA < levelB
+		end
+		return a < b
+	end)
+	return ids
+end
+
 -- Limpa um loadout vindo do save: tira suportes desconhecidos, não possuídos, incompatíveis
 -- ou repetidos (fica o primeiro). Devolve quantos slots foram esvaziados.
 function SupportRules.sanitize(

@@ -35,6 +35,7 @@ local ChargeRules = require(ReplicatedStorage.Shared.Domains.Techniques.ChargeRu
 local EnergyRules = require(ReplicatedStorage.Shared.Domains.Techniques.EnergyRules)
 local SupportResolver = require(ReplicatedStorage.Shared.Domains.Techniques.SupportResolver)
 local SupportRules = require(ReplicatedStorage.Shared.Domains.Techniques.SupportRules)
+local TechniqueModifiers = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueModifiers)
 local TechniqueRules = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueRules)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
 
@@ -474,8 +475,7 @@ local function onRelease(player: Player, payload: Remotes.TechniqueReleasePayloa
 		reject(player, state, slot, result, castId, payload.chargeId)
 		return
 	end
-	local chargeModifier: Types.Modifier =
-		{ stat = "Damage", kind = "More", value = multiplier - 1, source = CHARGE_SOURCE }
+	local chargeModifier = TechniqueModifiers.charge(multiplier)
 	performUse(
 		player,
 		state,
