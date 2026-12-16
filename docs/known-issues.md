@@ -76,3 +76,24 @@ O que ainda falta corrigir e testar. O que já foi feito e as próximas fases es
 - **O que acontece:** visto no Play. Um monstro que perde o alvo a menos de 70 studs de casa para onde está, e o grupo fica espalhado.
 - **Causa:** `MonsterAI.step` só volta para casa além de `MonsterConfig.LEASH_RADIUS`; dentro dele o monstro fica `Idle`.
 - **Correção provável:** voltar para casa depois de alguns segundos sem alvo.
+
+## Tooltip de comparacao do item clicado com o item equipado faz overlap com a forja
+
+- **O que acontece:** Ao abrir a forja e clicar no item do inventario, ele abre o tooltip para comparar com o item equipado, porém ao mesmo tempo ele coloca o item na forja.
+- **Correção provável:** Desabilitar o tooltip de comparacao ao clicar quando a forja esta aberta, apenas usando shift funciona pra comparar (pensar numa solução para mobile que não tem shift).
+
+## Segurar shift para comparar item no inventário faz com que o personagem role (dodge)
+
+- **Correção provável:** Tirar dodge do shift.
+
+## Corte vendaval com "Espiral" não gira em torno do personagem
+
+- **O que acontece:** Ao adicionar o suporte "Espiral" a habilidade "Corte vendaval" ela deveria girar em torno do personagem mas na verdade o que acontece é sair como uma onda.
+
+- **Correção provável:** Investigar o que causa isso. Perguntar qualquer duvida.
+
+## As alterações de tooltip não estão aparecendo na main.
+
+- **O que acontece:** Mesmo ja estando mergeado, as alteracoes de tooltip nas habilidades adicionadas na branch `feat/technique-tooltips-ui`, nao aparecem na main.
+- **Possivel Causa:** Erro no merge conflict.
+- **Correção provável:** Fazer um git diff entre `feat/technique-tooltips-ui` e `main` para achar a possivel diferenca
