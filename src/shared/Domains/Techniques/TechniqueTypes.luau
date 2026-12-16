@@ -21,8 +21,10 @@ export type Effect = {
 	count: number?, -- Projectile: projéteis; Summon: clones
 	pierce: number?,
 	spread: number?, -- graus entre projéteis/feixes quando count > 1
-	spiralAmplitude: number?, -- Projectile com o stat "Spiral": desvio lateral máximo (studs)
-	spiralWavelength: number?, -- distância percorrida por volta completa da espiral (studs)
+	-- Projectile com o stat "Spiral": o disparo vira um anel que orbita o lançador.
+	orbitRadius: number?, -- distância ao lançador (studs); escala com "AreaOfEffect"
+	orbitTurnsPerSecond: number?, -- voltas por segundo
+	orbitDuration: number?, -- tempo de vida do anel (s); escala com "Duration"
 	-- MeleeArea
 	offset: number?,
 	-- Beam (comprimento = def.range)

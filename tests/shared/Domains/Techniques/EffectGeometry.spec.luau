@@ -51,8 +51,9 @@ return function(t: any)
 				count = 1,
 				pierce = 0,
 				spread = 10,
-				spiralAmplitude = 3,
-				spiralWavelength = 16,
+				orbitRadius = 6,
+				orbitTurnsPerSecond = 1,
+				orbitDuration = 2.5,
 			},
 		}
 
@@ -64,7 +65,7 @@ return function(t: any)
 			expect.equal(plan.speed, 80)
 			expect.equal(plan.radius, 1.5)
 			expect.equal(plan.pierce, 0)
-			expect.equal(plan.spiral, nil)
+			expect.equal(plan.orbit, nil)
 		end)
 
 		-- Multiplicar (+2): três projéteis em leque simétrico, `spread` graus entre vizinhos.
@@ -80,19 +81,59 @@ return function(t: any)
 			expect.truthy(plan.directions[1]:Dot(plan.directions[3]) < plan.directions[1]:Dot(FORWARD))
 		end)
 
-		-- Espiral: amplitude escalada pela intensidade; perfuração e velocidade pelos stats.
+		-- Espiral: o disparo vira um anel com os números da técnica; perfuração e velocidade pelos stats.
 		t.test("spiral, pierce and speed come from the stack", function()
 			local stack = ModifierStack.new({
-				mod("Spiral", "Flat", 2),
+				mod("Spiral", "Flat", 1),
 				mod("Pierce", "Flat", 2),
 				mod("ProjectileSpeed", "Increased", 0.5),
 			})
 			local plan = EffectGeometry.projectilePlan(FAN, stack, FORWARD)
-			local spiral = plan.spiral :: any
-			expect.equal(spiral.amplitude, 6)
-			expect.equal(spiral.wavelength, 16)
+			local orbit = plan.orbit :: any
+			expect.equal(orbit.radius, 6)
+			expect.near(orbit.angularSpeed, 2 * math.pi, 1e-9)
+			expect.equal(orbit.duration, 2.5)
 			expect.equal(plan.pierce, 2)
 			expect.near(plan.speed, 120, 1e-6)
+		end)
+
+		-- Raio e duração do anel passam pelo ModifierStack (AreaOfEffect e Duration): suportes,
+		-- passivas e itens futuros mexem neles sem tocar na regra.
+		t.test("orbit radius and duration come from AreaOfEffect and Duration", function()
+			local stack = ModifierStack.new({
+				mod("Spiral", "Flat", 1),
+				mod("AreaOfEffect", "Increased", 0.5),
+				mod("Duration", "More", 1),
+			})
+			local orbit = EffectGeometry.projectilePlan(FAN, stack, FORWARD).orbit :: any
+			expect.near(orbit.radius, 9, 1e-9)
+			expect.near(orbit.duration, 5, 1e-9)
+		end)
+
+		-- Sem o stat Spiral não há órbita, mesmo com AreaOfEffect e Duration no stack.
+		t.test("no orbit without the Spiral stat", function()
+			local stack = ModifierStack.new({ mod("AreaOfEffect", "Increased", 0.5), mod("Duration", "More", 1) })
+			expect.equal(EffectGeometry.projectilePlan(FAN, stack, FORWARD).orbit, nil)
+		end)
+
+		-- Com Espiral, Multiplicar espalha as lâminas em 360°/N em vez de em leque.
+		t.test("orbit blades start evenly spaced around the full circle", function()
+			local stack = ModifierStack.new({ mod("Spiral", "Flat", 1), mod("ProjectileCount", "Flat", 3) })
+			local plan = EffectGeometry.projectilePlan(FAN, stack, FORWARD)
+			expect.equal(#plan.directions, 4)
+			expect.near((plan.directions[1] - FORWARD).Magnitude, 0, 1e-6)
+			for index = 1, 4 do
+				local next = plan.directions[index % 4 + 1]
+				expect.near(math.deg(math.acos(plan.directions[index]:Dot(next))), 90, 1e-4)
+			end
+		end)
+
+		-- Uma lâmina só nasce na mira.
+		t.test("a single orbit blade starts on the aim", function()
+			local stack = ModifierStack.new({ mod("Spiral", "Flat", 1) })
+			local plan = EffectGeometry.projectilePlan(FAN, stack, FORWARD)
+			expect.equal(#plan.directions, 1)
+			expect.near((plan.directions[1] - FORWARD).Magnitude, 0, 1e-6)
 		end)
 
 		-- Bordas: contagem nunca abaixo de 1, velocidade nunca abaixo de 1, perfuração nunca negativa.

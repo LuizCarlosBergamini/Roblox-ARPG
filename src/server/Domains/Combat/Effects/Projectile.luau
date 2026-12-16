@@ -21,7 +21,7 @@ local function cast(context: EffectTypes.CastContext)
 			range = def.range,
 			radius = plan.radius,
 			pierce = plan.pierce,
-			spiral = plan.spiral,
+			orbit = plan.orbit,
 			rewindLag = rewindLag,
 			castId = context.castId,
 		})

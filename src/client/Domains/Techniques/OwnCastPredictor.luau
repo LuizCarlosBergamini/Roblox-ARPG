@@ -129,7 +129,15 @@ local function step(dt: number)
 			targets = targets or getTargets()
 			local projectile = flight.projectile
 			local wall = wallDistance(projectile.position, ProjectileRules.nextDelta(projectile, dt))
-			local hits, finished = ProjectileRules.step(projectile, dt, targets :: { EffectGeometry.Target }, wall)
+			-- Órbita: gira em torno do meu personagem como eu o vejo agora.
+			local center: Vector3? = nil
+			if projectile.orbit then
+				local character = Players.LocalPlayer.Character
+				local root = character and character:FindFirstChild("HumanoidRootPart")
+				center = if root and root:IsA("BasePart") then root.Position else flight.origin
+			end
+			local hits, finished =
+				ProjectileRules.step(projectile, dt, targets :: { EffectGeometry.Target }, wall, center)
 			for _, id in hits do
 				onHit(id)
 			end
@@ -179,7 +187,7 @@ local function playProjectiles(
 	for _, shot in plan.directions do
 		nextLocalId -= 1
 		local projectile =
-			ProjectileRules.new(origin, shot, plan.speed, def.range, plan.radius, plan.pierce, plan.spiral)
+			ProjectileRules.new(origin, shot, plan.speed, def.range, plan.radius, plan.pierce, plan.orbit)
 		local flight: Flight = {
 			localId = nextLocalId,
 			castId = castId,
@@ -192,15 +200,16 @@ local function playProjectiles(
 		}
 		flights[flight.localId] = flight
 		table.insert(list, flight)
-		local spiral = projectile.spiral
+		local orbit = projectile.orbit
 		local payload: Remotes.ProjectileFiredPayload = {
 			id = flight.localId,
 			techniqueId = def.id,
 			origin = origin,
 			velocity = projectile.direction * plan.speed,
 			range = def.range,
-			spiralAmplitude = spiral and spiral.amplitude,
-			spiralWavelength = spiral and spiral.wavelength,
+			orbitRadius = orbit and orbit.radius,
+			orbitSpeed = orbit and orbit.angularSpeed,
+			orbitDuration = orbit and orbit.duration,
 			casterId = myId,
 			castId = castId,
 		}

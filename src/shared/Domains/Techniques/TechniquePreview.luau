@@ -50,7 +50,9 @@ export type Preview = {
 	sweepDegrees: number?, -- Beam com Espiral: giro total
 	projectileCount: number?,
 	pierce: number?,
-	spiral: boolean?, -- Projectile com Espiral
+	spiral: boolean?, -- Projectile com Espiral (anel orbitando)
+	orbitRadius: number?, -- Projectile com Espiral: raio do anel (studs)
+	orbitDuration: number?, -- Projectile com Espiral: tempo do anel (s)
 	splash: SplashPreview?,
 	echo: EchoPreview?,
 	activeSupports: { string },
@@ -129,7 +131,11 @@ function TechniquePreview.compute(
 		preview.hitCount = #plan.directions
 		preview.projectileCount = #plan.directions
 		preview.pierce = plan.pierce
-		preview.spiral = plan.spiral ~= nil
+		preview.spiral = plan.orbit ~= nil
+		if plan.orbit then
+			preview.orbitRadius = plan.orbit.radius
+			preview.orbitDuration = plan.orbit.duration
+		end
 	elseif effect.kind == "Beam" then
 		local shape = EffectGeometry.beamShape(def, stack)
 		preview.hitCount = shape.count * (shape.repeats + 1)

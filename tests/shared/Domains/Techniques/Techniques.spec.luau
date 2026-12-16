@@ -102,9 +102,10 @@ return function(t: any)
 				expect.truthy((effect.radius or 0) > 0)
 				expect.truthy((effect.count or 0) >= 1)
 				expect.truthy((effect.pierce or 0) >= 0)
-				-- Espiral (suporte) precisa saber o formato da hélice desta técnica.
-				expect.truthy((effect.spiralAmplitude or 0) > 0)
-				expect.truthy((effect.spiralWavelength or 0) > 0)
+				-- Espiral (suporte) precisa saber o anel desta técnica: raio, giro e duração positivos.
+				expect.truthy((effect.orbitRadius or 0) > 0)
+				expect.truthy((effect.orbitTurnsPerSecond or 0) > 0)
+				expect.truthy((effect.orbitDuration or 0) > 0)
 			elseif effect.kind == "MeleeArea" then
 				expect.truthy((effect.radius or 0) > 0)
 				expect.truthy((effect.offset or 0) >= 0)

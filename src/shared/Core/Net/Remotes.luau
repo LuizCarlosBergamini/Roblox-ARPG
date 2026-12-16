@@ -127,8 +127,11 @@ export type ProjectileFiredPayload = {
 	origin: Vector3,
 	velocity: Vector3,
 	range: number,
-	spiralAmplitude: number?, -- suporte Espiral (ProjectileRules.positionAt)
-	spiralWavelength: number?,
+	-- Suporte Espiral: o projétil orbita o lançador (ProjectileRules.orbitPosition); `velocity`
+	-- aponta a direção em que a lâmina nasce. Sem órbita: nil.
+	orbitRadius: number?,
+	orbitSpeed: number?, -- rad/s
+	orbitDuration: number?,
 	-- Projéteis de monstro: instante do servidor em que saiu (o cliente voa no relógio dos
 	-- monstros) e raio (previsão do acerto no próprio personagem). Projéteis de jogador: nil.
 	launchedAt: number?,
