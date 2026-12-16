@@ -111,4 +111,19 @@ return function(t: any)
 		expect.deepEqual(bar[1].supportSlots, { "Multi", false } :: { any })
 		expect.deepEqual(bar[2].supportSlots, { false, false } :: { any })
 	end)
+
+	-- Tela de desbloqueios: técnicas afetadas, na ordem de desbloqueio, com ou sem barra.
+	t.test("affectedTechniques lists every compatible technique by unlock level then id", function()
+		local defs: any = {
+			Zed = { id = "Zed", tags = { "Projectile" }, unlock = { level = 3, cost = 1 } },
+			Bolt = { id = "Bolt", tags = { "Projectile" }, unlock = { level = 1, cost = 1 } },
+			Arc = { id = "Arc", tags = { "Projectile" }, unlock = { level = 3, cost = 1 } },
+			Burst = { id = "Burst", tags = { "Area" }, unlock = { level = 1, cost = 1 } },
+		}
+		expect.deepEqual(SupportRules.affectedTechniques(SUPPORTS.Multi, defs), { "Bolt", "Arc", "Zed" })
+		expect.deepEqual(SupportRules.affectedTechniques(SUPPORTS.Wide, defs), { "Burst" })
+		-- Sem tags exigidas, vale para todas.
+		expect.equal(#SupportRules.affectedTechniques(SUPPORTS.Heavy, defs), 4)
+		expect.deepEqual(SupportRules.affectedTechniques(SUPPORTS.Multi, {}), {})
+	end)
 end

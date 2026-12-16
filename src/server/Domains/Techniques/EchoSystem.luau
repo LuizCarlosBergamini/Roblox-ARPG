@@ -12,6 +12,7 @@ local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local EchoRules = require(ReplicatedStorage.Shared.Domains.Techniques.EchoRules)
 local SupportResolver = require(ReplicatedStorage.Shared.Domains.Techniques.SupportResolver)
+local TechniqueModifiers = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueModifiers)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
 local CombatService = require(script.Parent.Parent.Combat.CombatService)
 
@@ -88,12 +89,7 @@ function EchoSystem.summon(
 	damageMore: number,
 	supportModifiers: { Types.Modifier }
 )
-	local modifiers: { Types.Modifier } = {
-		{ stat = "Damage", kind = "More", value = damageMore, source = "echo:clone" },
-	}
-	for _, modifier in supportModifiers do
-		table.insert(modifiers, modifier)
-	end
+	local modifiers = TechniqueModifiers.echoCloneSet(damageMore, supportModifiers)
 	echoes[caster] = {
 		techniqueId = techniqueId,
 		expiresAt = EchoRules.expiresAt(os.clock(), duration),
