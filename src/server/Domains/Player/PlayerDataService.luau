@@ -13,6 +13,7 @@ local Constants = require(ReplicatedStorage.Shared.Core.Constants)
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
 local SaveSchema = require(ReplicatedStorage.Shared.Domains.Player.SaveSchema)
+local SessionEndRules = require(ReplicatedStorage.Shared.Domains.Player.SessionEndRules)
 local Classes = require(ReplicatedStorage.Shared.Domains.Progression.Data.Classes)
 local Affixes = require(ReplicatedStorage.Shared.Domains.Items.Data.Affixes)
 local ItemTypes = require(ReplicatedStorage.Shared.Domains.Items.ItemTypes)
@@ -42,6 +43,8 @@ local PlayerDataService = {
 local store: Store
 local mockStore: Store
 local profiles: { [Player]: Profile } = {}
+-- Por que NÓS encerramos a sessão deste jogador (lido pelo OnSessionEnd; limpo ao sair).
+local endReasons: { [Player]: SessionEndRules.Reason } = {}
 
 local function useMock(): boolean
 	return RunService:IsStudio() and not Constants.USE_REAL_DATASTORE_IN_STUDIO
@@ -69,7 +72,7 @@ local function onPlayerAdded(player: Player)
 	profile:Reconcile()
 	profile.OnSessionEnd:Connect(function()
 		profiles[player] = nil
-		player:Kick("Sua sessão foi aberta em outro servidor.")
+		player:Kick(SessionEndRules.kickMessage(endReasons[player]))
 	end)
 	if player.Parent ~= Players then
 		profile:EndSession()
@@ -80,8 +83,10 @@ local function onPlayerAdded(player: Player)
 	if not ok then
 		-- Save mais novo que este servidor: não sobrescrever.
 		warn(`[PlayerDataService] {player.Name}: {err}`)
+		-- EndSession dispara o OnSessionEnd acima na hora: o motivo vai antes, senão a mensagem
+		-- sairia como "sessão aberta em outro servidor".
+		endReasons[player] = "NewerSave"
 		profile:EndSession()
-		player:Kick("Seus dados são de uma versão mais nova do jogo. Tente outro servidor.")
 		return
 	end
 	local character = activeCharacter(profile)
@@ -102,6 +107,7 @@ local function onPlayerAdded(player: Player)
 end
 
 local function onPlayerRemoving(player: Player)
+	endReasons[player] = nil
 	local profile = profiles[player]
 	profiles[player] = nil
 	if profile then
