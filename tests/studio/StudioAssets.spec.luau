@@ -434,7 +434,6 @@ return function(t: any)
 		for partName, className in PotionController.SLOT_PARTS do
 			expectChild(slot, partName, className)
 		end
-		expectNoProblems(slot, PotionController.SPEC)
 	end)
 
 	-- Cada botão de toque esperado existe em StarterGui.MobileControls, com StringKey válida,

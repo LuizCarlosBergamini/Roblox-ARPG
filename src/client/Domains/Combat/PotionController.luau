@@ -8,13 +8,14 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
-local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
 local PotionConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.PotionConfig)
 local PotionRules = require(ReplicatedStorage.Shared.Domains.Combat.PotionRules)
+local PlaceConfig = require(ReplicatedStorage.Shared.Core.PlaceConfig)
+local InputMode = require(script.Parent.Parent.Input.InputMode)
 
 local PotionController = {
 	name = "PotionController",
@@ -34,10 +35,6 @@ local PotionController = {
 		EmptyOverlay = "GuiObject", -- aparece sem nenhuma carga pronta
 	} :: { [string]: string }),
 	TOUCH_BUTTON = "PotionButton",
-	-- Attributes do slot (Studio): transparência do brilho de cura e do véu de vazio.
-	SPEC = table.freeze({
-		DimTransparency = { default = 0.55, min = 0, max = 1 },
-	} :: Attributes.Spec),
 }
 
 local ctx: Lifecycle.Context
@@ -86,6 +83,10 @@ end
 
 local function bindSlot(slot: GuiObject, key: Enum.KeyCode)
 	table.insert(widgets, slot)
+	local nameLabel = find(slot, "NameLabel")
+	if nameLabel and nameLabel:IsA("TextLabel") then
+		nameLabel.Text = Strings.get("potion.name")
+	end
 	local keyLabel = find(slot, "KeyLabel")
 	if keyLabel and keyLabel:IsA("TextLabel") then
 		keyLabel.Text = UserInputService:GetStringForKeyCode(key)
@@ -118,6 +119,13 @@ function PotionController:start()
 		local slot = hud and hud:FindFirstChild(PotionController.HUD_SLOT, true)
 		if slot and slot:IsA("GuiObject") then
 			bindSlot(slot, input.POTION_KEY)
+			-- O slot da HUD é do PC (junto da barra de técnicas); no toque vale o botão.
+			local function refreshVisibility()
+				slot.Visible = InputMode.showsTechniqueBar(input.getMode(), PlaceConfig.current().allowsTechniques)
+			end
+			refreshVisibility()
+			UserInputService.LastInputTypeChanged:Connect(refreshVisibility)
+			PlaceConfig.onAllowsTechniquesChanged(refreshVisibility)
 		else
 			warn(`[PotionController] HUD.{PotionController.HUD_SLOT} não encontrado; sem poção na HUD`)
 		end
