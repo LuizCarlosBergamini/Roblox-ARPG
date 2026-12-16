@@ -22,6 +22,9 @@ local MonsterConfig = table.freeze({
 	-- Quem acertou o monstro há até isto (s) é um alvo válido a qualquer distância: as técnicas alcançam
 	-- mais longe que o `aggroRange`, e ele não pode ficar parado apanhando. A coleira continua valendo.
 	AGGRO_MEMORY = 5,
+	-- Sem alvo há este tempo (s), o monstro fora de casa volta andando (sem curar). Se aparecer um
+	-- alvo no caminho, volta a perseguir. A coleira (acima) segue valendo para quem foi longe demais.
+	RETURN_HOME_DELAY = 4,
 	-- Considera que chegou em casa a esta distância.
 	HOME_ARRIVE_RADIUS = 2,
 	-- Para de andar a esta fração do alcance do ataque (fica dentro do alcance).

@@ -75,6 +75,31 @@ return function(t: any)
 		end)
 	end)
 
+	-- Nome da área: só ao entrar numa área diferente da do checkpoint ativo.
+	t.describe("announcesArea", function()
+		local function cp(areaId: string, id: string)
+			return { areaId = areaId, checkpointId = id }
+		end
+
+		t.test("the first checkpoint ever announces its area", function()
+			expect.truthy(RespawnRules.announcesArea(nil, cp("Area1", "A")))
+		end)
+
+		t.test("another checkpoint in the same area does not announce again", function()
+			expect.falsy(RespawnRules.announcesArea(cp("Area1", "A"), cp("Area1", "B")))
+		end)
+
+		t.test("a checkpoint in a different area announces it", function()
+			expect.truthy(RespawnRules.announcesArea(cp("Area1", "B"), cp("Area2", "A")))
+		end)
+
+		-- Aviso de reinício da área (id vazio) nunca mostra faixa.
+		t.test("an area reset never announces", function()
+			expect.falsy(RespawnRules.announcesArea(nil, cp("Area1", "")))
+			expect.falsy(RespawnRules.announcesArea(cp("Area2", "A"), cp("Area1", "")))
+		end)
+	end)
+
 	t.describe("checkpointAt", function()
 		local CHECKPOINTS: { RespawnRules.Checkpoint } = {
 			{ id = "B", position = Vector3.new(0, 0, 0) },

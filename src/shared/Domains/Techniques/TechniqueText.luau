@@ -166,7 +166,13 @@ function TechniqueText.technique(def: TechniqueTypes.TechniqueDef, preview: Tech
 			})
 		)
 		if preview.spiral then
-			table.insert(lines, Strings.get("tooltip.projectilesSpiral"))
+			table.insert(
+				lines,
+				Strings.format("tooltip.projectilesSpiral", {
+					radius = format(preview.orbitRadius or 0),
+					duration = format(preview.orbitDuration or 0),
+				})
+			)
 		end
 	elseif kind == "Beam" then
 		table.insert(

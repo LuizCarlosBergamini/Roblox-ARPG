@@ -152,9 +152,9 @@ return function(t: any)
 				).lines
 			)
 			expect.truthy(string.find(beam, "Giram", 1, true))
-			expect.falsy(string.find(beam, "Voam em espiral", 1, true))
-			expect.truthy(string.find(projectile, "Voam em espiral", 1, true))
-			expect.falsy(string.find(projectile, "Giram", 1, true))
+			expect.falsy(string.find(beam, "em anel", 1, true))
+			expect.truthy(string.find(projectile, "Giram em anel a 6 studs de você por 2.5 s", 1, true))
+			expect.falsy(string.find(projectile, "ao redor de você", 1, true))
 		end)
 
 		t.test("the info line lists tags and the converted damage type", function()

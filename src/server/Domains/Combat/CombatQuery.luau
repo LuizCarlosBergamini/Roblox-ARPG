@@ -1,14 +1,18 @@
 --!strict
 -- Consultas de mundo usadas pelas estratégias de efeito (projéteis, feixes, Passo Relâmpago):
 -- paredes por raycast (ignorando todos os combatentes) e alvos hostis como dados puros.
-local CombatRules = require(game:GetService("ReplicatedStorage").Shared.Domains.Combat.CombatRules)
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local CombatRules = require(ReplicatedStorage.Shared.Domains.Combat.CombatRules)
+local WallFilterRules = require(ReplicatedStorage.Shared.Domains.Combat.WallFilterRules)
 local CombatService = require(script.Parent.CombatService)
 
 export type Target = { id: number, position: Vector3, radius: number }
 
 local CombatQuery = {}
 
--- Um RaycastParams reaproveitado: ignora todos os combatentes vivos (paredes param golpes,
+-- Um RaycastParams reaproveitado: ignora os combatentes vivos e os personagens dos jogadores (paredes param golpes,
 -- personagens não). O filtro só é refeito quando alguém entra, sai ou morre.
 local wallParams = RaycastParams.new()
 wallParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -25,13 +29,22 @@ local function refreshWallFilter()
 		return
 	end
 	wallParamsVersion = version
-	local models: { Instance } = {}
+	local aliveModels: { Instance } = {}
 	for _, combatant in CombatService.alive() do
 		local model = combatant.model -- combatentes virtuais não têm corpo no servidor
 		if model then
-			table.insert(models, model)
+			table.insert(aliveModels, model)
 		end
 	end
+	-- Corpo de jogador morto fica no mapa até renascer: também não é parede (a morte e o novo
+	-- personagem mudam o rosterVersion, então o filtro é refeito).
+	local characters: { Instance } = {}
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(characters, player.Character)
+		end
+	end
+	local models = WallFilterRules.ignored(aliveModels, characters)
 	wallParams.FilterDescendantsInstances = models
 	bodyParams.FilterDescendantsInstances = models
 end

@@ -147,10 +147,11 @@ local function finish(cancelled: boolean)
 	if aim.indicator then
 		aim.indicator:Destroy()
 	end
-	if aim.charging then
-		-- Cancelado (morreu) também solta: o servidor encerra a carga.
+	local ending = AimMath.aimEnd(aim.charging, cancelled)
+	if ending == "Release" then
+		-- Cancelado (morreu, janela sem foco) também solta: o servidor encerra a carga.
 		input.action:fire("TechniqueRelease", aim.slot, aim.direction, true)
-	elseif not cancelled then
+	elseif ending == "Cast" then
 		input.action:fire("Technique", aim.slot, aim.direction, true)
 	end
 end
@@ -287,6 +288,10 @@ function TouchAimController:start()
 		if aim then
 			updateIndicator(aim)
 		end
+	end)
+	-- Trocou de app com o dedo no botão: o InputEnded nunca chega, então cancela a mira ao perder o foco.
+	UserInputService.WindowFocusReleased:Connect(function()
+		finish(true)
 	end)
 	-- Morreu/renasceu no meio da mira: cancela.
 	Players.LocalPlayer.CharacterAdded:Connect(function()

@@ -1,6 +1,6 @@
 --!strict
 -- Loop de runtime dos projéteis no servidor (CLAUDE.md §9.8: Heartbeat com delta).
--- A regra (andar, acertar, perfurar, parar, espiral) está em shared ProjectileRules; aqui só
+-- A regra (andar, acertar, perfurar, parar, órbita) está em shared ProjectileRules; aqui só
 -- juntamos alvos, checamos paredes com raycast (CombatQuery) e aplicamos o dano.
 -- Projéteis de jogador acertam monstros no mundo rebobinado (`rewindLag`). Projéteis de monstro
 -- (`launchedAt`) são simulados no passado, no relógio dos monstros que o jogador via: a cada
@@ -24,7 +24,7 @@ export type LaunchParams = {
 	range: number,
 	radius: number,
 	pierce: number,
-	spiral: ProjectileRules.Spiral?,
+	orbit: ProjectileRules.Orbit?, -- Espiral: gira em torno do lançador em vez de viajar
 	-- Quanto o mundo julgado está atrás do relógio do servidor (s). Projéteis de jogador acertam
 	-- os monstros onde ele os via a cada passo; nil = posição de agora.
 	rewindLag: number?,
@@ -142,7 +142,16 @@ local function stepRealtime(id: number, entry: Live, dt: number)
 	local wall = CombatQuery.wallDistance(projectile.position, ProjectileRules.nextDelta(projectile, dt))
 
 	local from = projectile.position
-	local hits, finished = ProjectileRules.step(projectile, dt, targets, wall)
+	-- Órbita: gira em torno de onde o lançador está agora; morto, o anel se desfaz.
+	local center: Vector3? = nil
+	if projectile.orbit then
+		if not entry.caster.alive then
+			finish(id, entry, nil)
+			return
+		end
+		center = entry.caster.getPosition()
+	end
+	local hits, finished = ProjectileRules.step(projectile, dt, targets, wall, center)
 	local to = projectile.position
 	for _, targetId in hits do
 		local target = CombatService.get(targetId)
@@ -203,7 +212,7 @@ function ProjectileSim.launch(
 ): number
 	nextId += 1
 	local projectile =
-		ProjectileRules.new(origin, direction, params.speed, params.range, params.radius, params.pierce, params.spiral)
+		ProjectileRules.new(origin, direction, params.speed, params.range, params.radius, params.pierce, params.orbit)
 	live[nextId] = {
 		id = nextId,
 		caster = caster,
@@ -212,15 +221,16 @@ function ProjectileSim.launch(
 		rewindLag = params.rewindLag,
 		simTime = params.launchedAt,
 	}
-	local spiral = projectile.spiral
+	local orbit = projectile.orbit
 	net.fireNear(origin, Remotes.events.ProjectileFired, {
 		id = nextId,
 		techniqueId = techniqueId,
 		origin = origin,
 		velocity = projectile.direction * params.speed,
 		range = params.range,
-		spiralAmplitude = spiral and spiral.amplitude,
-		spiralWavelength = spiral and spiral.wavelength,
+		orbitRadius = orbit and orbit.radius,
+		orbitSpeed = orbit and orbit.angularSpeed,
+		orbitDuration = orbit and orbit.duration,
 		launchedAt = params.launchedAt,
 		radius = if params.launchedAt then params.radius else nil,
 		casterId = caster.id,

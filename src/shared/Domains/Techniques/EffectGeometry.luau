@@ -20,14 +20,15 @@ export type BeamShape = {
 	duration: number,
 }
 
--- Leque de projéteis já com os suportes (Multiplicar, Espiral, perfuração, velocidade): o servidor
--- lança estes e o cliente desenha os mesmos na hora (previsão do próprio lançamento).
+-- Projéteis já com os suportes (Multiplicar, Espiral, perfuração, velocidade): o servidor lança
+-- estes e o cliente desenha os mesmos na hora (previsão do próprio lançamento). Em leque, ou, com
+-- Espiral, em anel: as lâminas nascem espaçadas em 360°/N e giram em torno do lançador.
 export type ProjectilePlan = {
 	speed: number,
 	pierce: number,
 	radius: number,
-	spiral: ProjectileRules.Spiral?,
-	directions: { Vector3 }, -- unitárias, centradas na mira
+	orbit: ProjectileRules.Orbit?, -- só com Espiral (raio e duração passam por AreaOfEffect e Duration)
+	directions: { Vector3 }, -- unitárias: leque centrado na mira, ou ponto de partida de cada lâmina do anel
 }
 
 local EffectGeometry = {}
@@ -69,21 +70,23 @@ function EffectGeometry.projectilePlan(
 	local tags = def.tags
 	local count = math.max(1, round(TechniqueRules.effectStat(stack, tags, "ProjectileCount", effect.count or 1)))
 	local spread = math.rad(effect.spread or 0)
-	-- Espiral: a intensidade do stat escala a amplitude definida pela técnica.
-	local spiralIntensity = TechniqueRules.effectStat(stack, tags, "Spiral", 0)
+	-- Espiral (stat > 0): o leque vira um anel orbitando o lançador. Raio e duração são stats, então
+	-- Área Ampliada, passivas e itens futuros mexem neles pelo ModifierStack.
+	local spiral = TechniqueRules.effectStat(stack, tags, "Spiral", 0) > 0
 	local directions: { Vector3 } = {}
 	for index = 1, count do
-		local angle = (index - (count + 1) / 2) * spread
+		local angle = if spiral then (index - 1) * 2 * math.pi / count else (index - (count + 1) / 2) * spread
 		table.insert(directions, CFrame.fromAxisAngle(Vector3.yAxis, angle):VectorToWorldSpace(direction))
 	end
 	return {
 		speed = math.max(1, TechniqueRules.effectStat(stack, tags, "ProjectileSpeed", effect.speed or 60)),
 		pierce = math.max(0, round(TechniqueRules.effectStat(stack, tags, "Pierce", effect.pierce or 0))),
 		radius = effect.radius or 1,
-		spiral = if spiralIntensity > 0
+		orbit = if spiral
 			then {
-				amplitude = (effect.spiralAmplitude or 0) * spiralIntensity,
-				wavelength = effect.spiralWavelength or 1,
+				radius = math.max(0, TechniqueRules.effectStat(stack, tags, "AreaOfEffect", effect.orbitRadius or 0)),
+				angularSpeed = 2 * math.pi * (effect.orbitTurnsPerSecond or 0),
+				duration = math.max(0, TechniqueRules.effectStat(stack, tags, "Duration", effect.orbitDuration or 0)),
 			}
 			else nil,
 		directions = directions,

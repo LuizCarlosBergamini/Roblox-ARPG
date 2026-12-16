@@ -24,8 +24,9 @@ local Techniques: { [string]: TechniqueTypes.TechniqueDef } = {
 			count = 1,
 			pierce = 0,
 			spread = 15,
-			spiralAmplitude = 3,
-			spiralWavelength = 16,
+			orbitRadius = 6,
+			orbitTurnsPerSecond = 1,
+			orbitDuration = 2.5,
 		},
 	},
 
