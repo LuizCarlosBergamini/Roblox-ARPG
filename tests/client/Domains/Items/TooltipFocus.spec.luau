@@ -103,4 +103,33 @@ return function(t: any)
 		expect.falsy(DropTarget.samePlace(CELL_3, WEAPON))
 		expect.truthy(DropTarget.samePlace(WEAPON, { kind = "Slot", slot = "Weapon" }))
 	end)
+
+	-- Comparação por segurar: Shift, ou toque longo enquanto o dedo está parado no item.
+	t.describe("compareActive", function()
+		t.test("Shift compares with no press at all", function()
+			expect.truthy(TooltipFocus.compareActive(true, nil))
+			expect.falsy(TooltipFocus.compareActive(false, nil))
+		end)
+
+		t.test("a long press compares while the finger is still on the item", function()
+			expect.truthy(TooltipFocus.compareActive(false, { longPressed = true, dragging = false }))
+		end)
+
+		-- Regressão: depois do toque longo, arrastar o item deixava a comparação ligada (voltava o
+		-- comportamento de clicar). Arrastando, só o Shift (PC) mantém.
+		t.test("dragging after a long press turns the comparison off", function()
+			expect.falsy(TooltipFocus.compareActive(false, { longPressed = true, dragging = true }))
+			expect.truthy(TooltipFocus.compareActive(true, { longPressed = true, dragging = true }))
+		end)
+
+		t.test("a short press never compares", function()
+			expect.falsy(TooltipFocus.compareActive(false, { longPressed = false, dragging = false }))
+			expect.falsy(TooltipFocus.compareActive(false, { longPressed = false, dragging = true }))
+		end)
+
+		-- Depois de soltar não há `press`: nada sobra ligado.
+		t.test("after release nothing stays on", function()
+			expect.falsy(TooltipFocus.compareActive(false, nil))
+		end)
+	end)
 end

@@ -153,7 +153,7 @@ local tooltips: { Frame } = {}
 local statRows: { Instance } = {}
 local selectedUid: string? = nil
 local hoveredPlace: Place? = nil -- célula sob o mouse (com ou sem item)
-local compareHeld = false -- Shift apertado ou toque longo em andamento
+local shiftDown = false -- Shift apertado (o toque longo vem de `press`, ver TooltipFocus.compareActive)
 local press: Press? = nil
 -- Dedos na tela (DragPointer): o do analógico não pode roubar o arrastar.
 local touches: DragPointer.Touches = {}
@@ -446,8 +446,14 @@ end
 
 local function focus(): TooltipFocus.Focus?
 	local _, selected = selectedPlace()
-	local hovered = hoveredPlace
 	local current = press
+	local compareHeld = TooltipFocus.compareActive(shiftDown, current)
+	-- Toque longo: o dedo no item faz o papel do mouse em cima dele.
+	local hovered = if current ~= nil
+			and current.longPressed
+			and not current.dragging
+		then current.place
+		else hoveredPlace
 	return TooltipFocus.resolve({
 		hovered = if hovered and itemAt(hovered) then hovered else nil,
 		selected = selected,
@@ -466,7 +472,7 @@ local function placeFocusedTooltips()
 end
 
 local function drawTooltips()
-	local current = if compact and not compareHeld then nil else focus()
+	local current = if compact and not TooltipFocus.compareActive(shiftDown, press) then nil else focus()
 	local item = current and itemAt(current.place)
 	local main, compare = tooltips[1], tooltips[2]
 	local equipped: Item? = nil
@@ -692,8 +698,6 @@ local function beginPress(place: Place, input: InputObject, receiver: string?)
 				)
 			then
 				started.longPressed = true
-				compareHeld = true
-				hoveredPlace = started.place
 				drawTooltips()
 			end
 		end)
@@ -747,9 +751,8 @@ local function onPointerEnded(input: InputObject)
 	if current.dragging then
 		finishDrag(position)
 	elseif current.longPressed then
-		-- Toque longo só compara: soltar não seleciona nem manda o item para a forja.
-		compareHeld = false
-		hoveredPlace = nil
+		-- Toque longo só compara: soltar não seleciona nem manda o item para a forja. (Nada a
+		-- desligar: a comparação é derivada de `press`, que stopDrag zera logo abaixo.)
 	elseif not current.receiver then
 		-- Toque/clique sem arrastar: seleciona (de novo no mesmo item = desmarca).
 		local item = itemAt(current.place)
@@ -992,8 +995,8 @@ function InventoryPanelController:start()
 		end
 		local held = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
 			or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
-		if held ~= compareHeld then
-			compareHeld = held
+		if held ~= shiftDown then
+			shiftDown = held
 			if InventoryPanelController.isOpen() then
 				drawTooltips()
 			end
