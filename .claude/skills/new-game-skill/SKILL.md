@@ -14,7 +14,7 @@ description: ALWAYS invoke this before creating, adding, or changing an in-game 
 A new skill is done only when all of these hold:
 
 1. The `TechniquePreview` key spec passes for it. The spec iterates `Data/`, so a new entry is covered automatically; it must stay green.
-2. A technique tooltip shows: damage per hit (before enemy defences), hits per use, crit, shape (area, beam width, projectile count, pierce), cost, cooldown, range. Special behaviour has its own text (clones, charge range, spiral).
+2. A technique tooltip shows: damage per hit (before enemy defences), hits per use, crit, shape (area, beam width, projectile count, pierce), cost, cooldown, range. Special behaviour has its own text (clones, charge range, spiral). Ask for possible new lines if the effect is new.
 3. A support tooltip shows every modifier as a **dedicated line** (no `Stat: value` fallback), the energy multiplier, and `before → after` for each equipped technique it affects.
 4. The unlock screen shows the support's "Afeta: ..." line before the player spends a point (automatic through `SupportRules.affectedTechniques`; check it reads well).
 5. `descriptionKey` text has **no digits** (the spec `descriptions no longer carry hand-typed numbers` enforces it).
