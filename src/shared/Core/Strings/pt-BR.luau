@@ -2,6 +2,8 @@
 -- Textos para o jogador em português (CLAUDE.md §3: nada de texto hardcoded na UI).
 local strings: { [string]: string } = {
 	["input.dodge"] = "Rolar",
+	["potion.name"] = "Poção",
+	["potion.charges"] = "{count}",
 	["input.technique"] = "—",
 	["movement.perfectDodge"] = "Esquiva perfeita!",
 

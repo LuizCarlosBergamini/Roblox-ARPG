@@ -36,6 +36,7 @@ local CombatServiceModule = require(script.Parent.Parent.Combat.CombatService)
 type CombatService = typeof(CombatServiceModule)
 type MovementService = typeof(require(script.Parent.Parent.Movement.MovementService))
 type MonsterService = typeof(require(script.Parent.MonsterService))
+type PotionService = typeof(require(script.Parent.Parent.Combat.PotionService))
 
 local AreaService = {
 	name = "AreaService",
@@ -87,6 +88,7 @@ local getModule: (name: string) -> any
 local combat: CombatService
 local movement: MovementService
 local monsterService: MonsterService
+local potions: PotionService
 local areas: { Area } = {}
 local carry = 0
 -- UserId → último checkpoint ativado (nil = entrada da área padrão; id "" = a área reiniciou: a
@@ -232,6 +234,8 @@ local function setCheckpoint(player: Player, area: Area, id: string)
 	end
 	reached[player.UserId] = { area = area, id = id }
 	net.fireClient(player, Remotes.events.CheckpointReached, { areaId = area.def.id, checkpointId = id })
+	-- Checkpoint novo enche a poção (PotionService).
+	potions.refillFull(player)
 end
 
 -- Reinício da área: checkpoints dela voltam a apagados para todos.
@@ -483,6 +487,7 @@ function AreaService:start()
 	combat = getModule("CombatService")
 	movement = getModule("MovementService")
 	monsterService = getModule("MonsterService")
+	potions = getModule("PotionService")
 
 	monsterService.removed:connect(function(id: number)
 		for _, area in areas do

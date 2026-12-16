@@ -25,6 +25,7 @@ local ClientDomains = StarterPlayer.StarterPlayerScripts.Client.Domains
 local CameraConfig = require(ClientDomains.Camera.CameraConfig)
 local MovementController = require(ClientDomains.Movement.MovementController)
 local InputController = require(ClientDomains.Input.InputController)
+local PotionController = require(ClientDomains.Combat.PotionController)
 local TouchAimController = require(ClientDomains.Input.TouchAimController)
 local HUDController = require(ClientDomains.HUD.HUDController)
 local CombatFeedbackController = require(ClientDomains.Combat.CombatFeedbackController)
@@ -423,6 +424,17 @@ return function(t: any)
 			expectChild(slot, "Cooldown", "GuiObject")
 			expectChild(slot, "CooldownText", "TextLabel")
 		end
+	end)
+
+	-- Poção de vida: o slot da HUD (cargas, barra da próxima carga, brilho de cura, véu de vazio).
+	t.test("HUD has the potion slot with its parts", function()
+		local hud = StarterGui:FindFirstChild("HUD")
+		expect.truthy(hud and hud:IsA("ScreenGui"))
+		local slot = expectChild(hud :: Instance, PotionController.HUD_SLOT, "GuiObject")
+		for partName, className in PotionController.SLOT_PARTS do
+			expectChild(slot, partName, className)
+		end
+		expectNoProblems(slot, PotionController.SPEC)
 	end)
 
 	-- Cada botão de toque esperado existe em StarterGui.MobileControls, com StringKey válida,
