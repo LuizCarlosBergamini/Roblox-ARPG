@@ -63,6 +63,15 @@ function RespawnRules.nextActive(current: ActiveCheckpoint?, update: ActiveCheck
 	return if current and current.areaId ~= update.areaId then current else nil
 end
 
+-- Mostrar o nome da área? Quando o checkpoint ativado é de uma área diferente da do anterior (ou
+-- é o primeiro). Aviso de reinício (`checkpointId` vazio) e outro checkpoint da mesma área não.
+function RespawnRules.announcesArea(current: ActiveCheckpoint?, update: ActiveCheckpoint): boolean
+	if update.checkpointId == "" then
+		return false
+	end
+	return current == nil or current.areaId ~= update.areaId
+end
+
 -- Checkpoint ativado por estar a até `radius` dele (plano XZ, borda incluída). Com vários no
 -- alcance, o mais perto (empate: menor id, para ser determinístico). nil = nenhum perto.
 function RespawnRules.checkpointAt(position: Vector3, checkpoints: { Checkpoint }, radius: number): string?

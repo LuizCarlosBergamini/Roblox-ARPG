@@ -50,6 +50,7 @@ local AreaService = require(ServerScriptService.Server.Domains.World.AreaService
 
 -- Telas do StarterGui compartilhadas entre os places como Packages (§17).
 local SHARED_SCREENS = {
+	"AreaBanner",
 	"Banner",
 	"DeathScreen",
 	"ForgePanel",
@@ -809,6 +810,17 @@ return function(t: any)
 		local label = expectChild(banner, AreaController.BANNER_LABEL, "TextLabel")
 		expectNoProblems(label, AreaController.LABEL_SPEC)
 		expect.truthy(ptBR[label:GetAttribute("StringKey") :: string])
+	end)
+
+	-- Faixa com o nome da área: ScreenGui desligada com um Label e os tempos em Attributes.
+	t.test("StarterGui.AreaBanner exists with a label and valid timings", function()
+		local banner = StarterGui:FindFirstChild(AreaController.AREA_BANNER_NAME)
+		if not (banner and banner:IsA("ScreenGui")) then
+			error("falta StarterGui.AreaBanner (ScreenGui)")
+		end
+		expect.falsy(banner.Enabled)
+		expectNoProblems(banner, AreaController.AREA_BANNER_SPEC)
+		expectChild(banner, AreaController.BANNER_LABEL, "TextLabel")
 	end)
 
 	-- Toda área tem um checkpoint, nenhum dentro da arena. Renascer na entrada da arena: fora dela.
