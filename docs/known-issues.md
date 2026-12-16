@@ -24,6 +24,18 @@ O que ainda falta corrigir e testar. O que já foi feito e as próximas fases es
 - [ ] **Dois jogadores juntos:** luta do chefe e reinício da área 3 com um dentro e outro fora.
 - [ ] **Partida inteira lutando**, do início ao chefe, sem ajuda de teste.
 
+### Celular: correções já feitas (marcar quando testar)
+
+- [ ] **Tooltips de técnicas (PR #35):** tocar numa técnica nos painéis de suportes (K) e de desbloqueio (L) mostra o tooltip com números; tocar num slot da barra da HUD também. O tooltip cabe na tela deitada e some ao tocar fora.
+- [ ] **Rolamento (PR #36):** o botão de rolar do `MobileControls` continua rolando (a troca Shift → Espaço só mexe no teclado).
+- [ ] **Comparar com toque longo (PR #37):**
+  - [ ] Inventário sozinho: segurar o dedo ~0,4 s num item da mochila mostra o tooltip com a comparação; soltar esconde e não seleciona o item.
+  - [ ] Inventário + forja (layout compacto): toque curto num item o põe na forja **sem** abrir o tooltip de comparação.
+  - [ ] Inventário + forja: toque longo mostra o tooltip por cima da tela da forja (nunca atrás), cabe na tela, e soltar não manda o item para a forja.
+  - [ ] Segurar e arrastar o dedo vira arrastar (sem tooltip de comparação) e soltar na forja funciona.
+  - [ ] Segundo dedo (analógico) durante o toque longo não dispara nem cancela nada de errado.
+- [ ] **Corte Vendaval + Espiral (PR #38):** tocar no botão da técnica faz o anel girar em volta do personagem enquanto ele anda (analógico) e some depois de ~2,5 s; com Multiplicar as lâminas ficam espaçadas; sem queda de FPS perceptível com vários monstros.
+
 ## Dá para passar correndo pelos monstros
 
 - **O que acontece:** no nível 1 e sem atacar, só o último pacote antes do chefe matou o personagem.
