@@ -182,12 +182,46 @@ return function(t: any)
 			expect.equal(state.targetId, nil)
 		end)
 
-		-- Voltando, ignora alvos mesmo dentro do aggro até chegar em casa.
-		t.test("ignores targets while returning until it gets home", function()
+		-- Voltando, ignora alvos enquanto o monstro ainda está além da coleira, mesmo dentro do aggro.
+		t.test("ignores targets while returning from beyond the leash", function()
 			local state = MonsterAI.newState(0)
 			MonsterAI.step(state, away(LEASH + 1, LEASH + 10), DEF, 0)
-			expect.equal(MonsterAI.step(state, away(20, 22), DEF, 1).kind, "ReturnHome")
-			-- Em casa (borda incluída): volta a aceitar alvo no mesmo passo.
+			expect.equal(MonsterAI.step(state, away(LEASH + 5, LEASH + 7), DEF, 1).kind, "ReturnHome")
+			expect.equal(state.phase, "Return")
+		end)
+
+		-- Dentro da coleira de novo, um jogador ao alcance (também dentro dela) volta a ser perseguido
+		-- no caminho de casa; ao perdê-lo, o monstro retoma a volta.
+		t.test("a player in range inside the leash is chased again on the way home", function()
+			local state = MonsterAI.newState(0)
+			MonsterAI.step(state, away(LEASH + 1, LEASH + 10), DEF, 0)
+			local action = MonsterAI.step(state, away(20, 22), DEF, 1)
+			expect.equal(action.kind, "BeginWindup")
+			expect.equal(state.targetId, 7)
+			-- Perdeu o alvo de novo (fora do aggro): depois do delay volta para casa.
+			expect.equal(MonsterAI.step(state, away(20), DEF, 20).kind, "Idle")
+			expect.equal(MonsterAI.step(state, away(20), DEF, 20 + MonsterConfig.RETURN_HOME_DELAY).kind, "ReturnHome")
+		end)
+
+		-- O jogador também precisa estar dentro da coleira: senão o monstro seria arrastado para longe.
+		t.test("a player beyond the leash is still ignored on the way home", function()
+			local state = MonsterAI.newState(0)
+			MonsterAI.step(state, away(LEASH + 1, LEASH + 10), DEF, 0)
+			-- Monstro dentro da coleira (60), jogador a 15 dele mas fora dela (75).
+			expect.equal(MonsterAI.step(state, away(LEASH - 10, LEASH + 5), DEF, 1).kind, "ReturnHome")
+		end)
+
+		-- Bordas da coleira: monstro ou jogador exatamente nela ainda valem (a regra é "além de").
+		t.test("the leash edge itself still counts as inside", function()
+			local state = MonsterAI.newState(0)
+			MonsterAI.step(state, away(LEASH + 1, LEASH + 10), DEF, 0)
+			expect.equal(MonsterAI.step(state, away(LEASH, LEASH - 20), DEF, 1).kind, "MoveTo")
+		end)
+
+		-- Chegar em casa (borda incluída) volta a aceitar alvo no mesmo passo.
+		t.test("arriving home accepts a target in the same step", function()
+			local state = MonsterAI.newState(0)
+			MonsterAI.step(state, away(LEASH + 1, LEASH + 10), DEF, 0)
 			local home = MonsterAI.step(state, away(ARRIVE, ARRIVE + 3), DEF, 2)
 			expect.equal(home.kind, "BeginWindup")
 		end)

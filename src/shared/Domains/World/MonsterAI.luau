@@ -2,8 +2,9 @@
 -- IA pura de monstro: Idle → Chase → Windup → (Strike) → Recover → Chase/Idle.
 -- O golpe é travado no início do aviso (origem, direção e ponto): sair da área avisada evita o
 -- golpe. Só persegue quem chega a até `aggroRange` ou o acertou há pouco (canTarget). Longe demais
--- de casa (coleira), desiste e volta (Return) sem aceitar alvo até chegar. Sem alvo há
--- RETURN_HOME_DELAY e fora de casa, também volta, mas aceitando um alvo novo no caminho. Sem linha de visão até
+-- de casa (coleira), desiste e volta (Return); no caminho só volta a perceber um jogador quando
+-- monstro e jogador estão dentro da coleira (canResumeFromReturn). Sem alvo há RETURN_HOME_DELAY e
+-- fora de casa, também volta, aceitando qualquer alvo no caminho. Sem linha de visão até
 -- o alvo, não ataca e pede um caminho (PathTo).
 -- Escolha do ataque (MonsterDef.attacks, em ordem de prioridade): o primeiro pronto (recarga) e
 -- no alcance. Ranged mantém `preferredRange` (foge se o alvo chega perto e não pode atacar).
@@ -94,6 +95,25 @@ function MonsterAI.canTarget(distance: number, aggroRange: number, lastHitAt: nu
 		return true
 	end
 	return lastHitAt ~= nil and now - lastHitAt <= MonsterConfig.AGGRO_MEMORY
+end
+
+-- O monstro que está voltando para casa (fase Return) pode aceitar este alvo? Só quando ele já está
+-- dentro da coleira e o alvo também (a coleira de casa vale para os dois): sem isso um jogador longe
+-- de casa arrastaria o monstro para sempre. Dentro disso vale a regra normal (aggro ou memória).
+function MonsterAI.canResumeFromReturn(perception: Perception, def: Monsters.MonsterDef, now: number): boolean
+	local home, targetPosition = perception.homePosition, perception.targetPosition
+	if not home or not targetPosition or perception.targetId == nil then
+		return false
+	end
+	local leash = MonsterConfig.LEASH_RADIUS
+	if
+		MonsterScheduler.beyondLeash(perception.selfPosition, home, leash)
+		or MonsterScheduler.beyondLeash(targetPosition, home, leash)
+	then
+		return false
+	end
+	local distance = (HitShapes.flat(targetPosition) - HitShapes.flat(perception.selfPosition)).Magnitude
+	return MonsterAI.canTarget(distance, def.aggroRange, perception.targetLastHitAt, now)
 end
 
 local function setPhase(state: AIState, phase: Phase, now: number)
@@ -244,7 +264,12 @@ function MonsterAI.step(state: AIState, perception: Perception, def: Monsters.Mo
 
 	local home = perception.homePosition
 	if state.phase == "Return" and home then
-		if not MonsterScheduler.beyondLeash(perception.selfPosition, home, MonsterConfig.HOME_ARRIVE_RADIUS) then
+		-- Chegou em casa, ou tem um jogador ao alcance dentro da coleira (volta a perceber mesmo no
+		-- caminho de casa): sai do Return e segue para a escolha de alvo abaixo.
+		if
+			not MonsterScheduler.beyondLeash(perception.selfPosition, home, MonsterConfig.HOME_ARRIVE_RADIUS)
+			or MonsterAI.canResumeFromReturn(perception, def, now)
+		then
 			setPhase(state, "Idle", now)
 		else
 			return { kind = "ReturnHome", position = home }
