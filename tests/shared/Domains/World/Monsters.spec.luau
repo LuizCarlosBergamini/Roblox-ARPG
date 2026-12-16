@@ -16,6 +16,8 @@ local SHAPES = { "Circle", "Line", "Projectile", "Nova" }
 local MONSTER_STATS = { "MaxHealth", "MoveSpeed", "AttackSpeed", "Mitigation", "Damage" }
 for _, damageType in Constants.DAMAGE_TYPES do
 	table.insert(MONSTER_STATS, damageType .. "Damage")
+	-- Mods elementais convertem o golpe do monstro (MonsterService.strike lê ConvertTo<Tipo>).
+	table.insert(MONSTER_STATS, "ConvertTo" .. damageType)
 end
 
 return function(t: any)

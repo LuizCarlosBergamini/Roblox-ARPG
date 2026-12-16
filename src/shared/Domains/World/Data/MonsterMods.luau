@@ -9,9 +9,15 @@ export type MonsterModDef = {
 	id: string,
 	displayNameKey: string,
 	modifiers: { Types.Modifier },
+	-- "Elemental": no máximo UM por monstro, sorteado à parte (MonsterRoller); nil = mod comum.
+	group: string?,
 }
 
-local function mod(id: string, modifiers: { { stat: string, kind: Types.ModifierKind, value: number } }): MonsterModDef
+local function mod(
+	id: string,
+	modifiers: { { stat: string, kind: Types.ModifierKind, value: number } },
+	group: string?
+): MonsterModDef
 	local list: { Types.Modifier } = {}
 	for _, entry in modifiers do
 		table.insert(
@@ -28,6 +34,7 @@ local function mod(id: string, modifiers: { { stat: string, kind: Types.Modifier
 		id = id,
 		displayNameKey = `monsterMod.{id}.name`,
 		modifiers = table.freeze(list),
+		group = group,
 	})
 end
 
@@ -49,6 +56,22 @@ local MonsterMods: { [string]: MonsterModDef } = {
 	Vital = mod("Vital", {
 		{ stat = "MaxHealth", kind = "More", value = 0.6 },
 	}),
+
+	-- Elementais: os golpes dele viram do elemento (mesmo ConvertTo<Tipo> dos suportes), com um pouco
+	-- mais de dano, e cada golpe causa o efeito do elemento no jogador (Burn/Chill/Shock). Sorteados
+	-- à parte dos outros mods, no máximo um por monstro.
+	Burning = mod("Burning", {
+		{ stat = "ConvertToFire", kind = "Flat", value = 1 },
+		{ stat = "Damage", kind = "More", value = 0.15 },
+	}, "Elemental"),
+	Frozen = mod("Frozen", {
+		{ stat = "ConvertToIce", kind = "Flat", value = 1 },
+		{ stat = "Damage", kind = "More", value = 0.15 },
+	}, "Elemental"),
+	Charged = mod("Charged", {
+		{ stat = "ConvertToLightning", kind = "Flat", value = 1 },
+		{ stat = "Damage", kind = "More", value = 0.15 },
+	}, "Elemental"),
 }
 
 return table.freeze(MonsterMods)

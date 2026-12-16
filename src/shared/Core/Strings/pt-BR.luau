@@ -86,6 +86,12 @@ local strings: { [string]: string } = {
 	["monsterMod.Armored.name"] = "Blindado",
 	["monsterMod.Brutal.name"] = "Brutal",
 	["monsterMod.Vital.name"] = "Vigoroso",
+	["monsterMod.Burning.name"] = "Flamejante",
+	["monsterMod.Frozen.name"] = "Congelante",
+	["monsterMod.Charged.name"] = "Eletrizado",
+	["ailment.Burn.name"] = "Queimadura",
+	["ailment.Chill.name"] = "Resfriamento",
+	["ailment.Shock.name"] = "Choque",
 
 	["area.Area1.name"] = "Pátio do Dojo Partido",
 	["area.Area2.name"] = "Bambuzal dos Peregrinos",
@@ -335,6 +341,10 @@ local strings: { [string]: string } = {
 	["tooltip.mod.convertPart"] = "Converte {value}% do dano em {type}",
 	["tooltip.mod.generic"] = "{stat}: {value}",
 
+	["tooltip.ailment.Burn"] = "Queimadura: {percent}% do dano causado, ao longo de {seconds}s",
+	["tooltip.ailment.Chill"] = "Resfriamento: {percent}% mais lento por {seconds}s",
+	["tooltip.ailment.Shock"] = "Choque: o alvo sofre {percent}% a mais de dano por {seconds}s",
+	["tooltip.effect.ailment"] = "passa a causar {name}",
 	["tooltip.effect.none"] = "sem mudança nos números",
 	["tooltip.effect.damage"] = "{name}: {before} → {after}",
 	["tooltip.effect.hits"] = "{count} × {hit}, se todos acertarem",

@@ -52,6 +52,10 @@ export type DodgePayload = { direction: Vector3, t: number? }
 -- `t` (o servidor julga os golpes de monstro contra ela, StrikeJudgeRules).
 export type PlayerPosePayload = { t: number, position: Vector3 }
 export type PerfectDodgePayload = {}
+-- Efeito elemental (Burn/Chill/Shock) começou ou acabou num combatente (jogador ou monstro): o
+-- cliente desenha o VFX nele e, se for o próprio, o ícone da HUD. `magnitude` = força (Burn: dano/s).
+export type AilmentAppliedPayload = { targetId: number, kind: string, duration: number, magnitude: number }
+export type AilmentEndedPayload = { targetId: number, kind: string }
 -- Intenção: beber a poção (sem dados; o servidor decide). Estado: cargas (com fração, 2.5 = duas e
 -- meia) e se uma cura está em andamento.
 export type UsePotionPayload = {}
@@ -325,6 +329,17 @@ local events = {
 		rateLimit = { count = 4, window = 1 },
 	}) :: Event<DodgePayload>,
 
+	-- Visual/HUD: um efeito elemental entrou (ou renovou) em `targetId`. Só para quem está perto.
+	AilmentApplied = define("AilmentApplied", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<AilmentAppliedPayload>,
+
+	-- Visual/HUD: o efeito acabou (ou o alvo morreu).
+	AilmentEnded = define("AilmentEnded", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<AilmentEndedPayload>,
 	-- Intenção do cliente: beber a poção (tecla 1 / botão). Sem dados: o servidor confere cargas,
 	-- vida e cura em andamento (PotionRules).
 	UsePotion = define("UsePotion", {

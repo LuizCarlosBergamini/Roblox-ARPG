@@ -146,7 +146,7 @@ src/
       Tagged.luau                  # ancestral com uma tag do CollectionService
       PlaceConfig.luau             # o que cada place declara no Workspace: HasMonsters, AllowsTechniques (seção 17)
     Domains/
-      Combat/        DamageCalculator.luau, ModifierStack.luau, TagMatcher.luau, HitShapes.luau, ProjectileRules.luau, CombatRules.luau, TeamIndex.luau (hostis por time em cache), DefenseRules.luau (armadura, resistências), SustainRules.luau (regeneração, roubo de vida), Ailments.luau, PositionHistory.luau + RewindRules.luau + Data/RewindConfig.luau (rewind), StrikeJudgeRules.luau (golpe de monstro julgado pela pose do jogador), FlashDedupe.luau
+      Combat/        DamageCalculator.luau, ModifierStack.luau, TagMatcher.luau, HitShapes.luau, ProjectileRules.luau, CombatRules.luau, TeamIndex.luau (hostis por time em cache), DefenseRules.luau (armadura, resistências), SustainRules.luau (regeneração, roubo de vida), AilmentRules.luau + Data/Ailments.luau (Burn, Chill, Shock), PositionHistory.luau + RewindRules.luau + Data/RewindConfig.luau (rewind), StrikeJudgeRules.luau (golpe de monstro julgado pela pose do jogador), FlashDedupe.luau
       Techniques/    Data/Techniques.luau, Data/Supports.luau, SupportResolver.luau, TechniqueTypes.luau, TechniqueRules.luau, EnergyRules.luau, EffectGeometry.luau, PredictionRules.luau + Data/PredictionConfig.luau (previsão do próprio lançamento)
       Progression/   Data/Classes.luau, Data/Trees/*.luau, TreeRules.luau, PlayerModifiers.luau (modificadores de nível + equipamento, os mesmos no servidor e na previsão do cliente), StatAggregator.luau (ficha de atributos), StatText.luau (linhas da coluna Atributos), XpCurve.luau
       Items/         Data/ItemBases.luau, Data/Affixes.luau, Data/Rarities.luau, Data/EquipmentSlots.luau, ItemTypes.luau, ItemFactory.luau, InventoryRules.luau (grade + equipamento, mesma regra no servidor e no arrastar), ItemText.luau (texto do tooltip), Materials.luau (shards do realm, fora do inventário)
@@ -163,7 +163,7 @@ src/
       Player/        PlayerDataService.luau (ProfileStore, schema, migrações, realm)
       Progression/   ProgressionService.luau (XP, níveis, pontos, árvores, respec)
       Techniques/    TechniqueService.luau (barra, slots de suporte, uso de técnica)
-      Combat/        CombatService.luau (registro de combatentes, dealHit), ProjectileSim.luau, Effects/<EffectKind>.luau (estratégias)
+      Combat/        CombatService.luau (registro de combatentes, dealHit, dealDot), AilmentService.luau (efeitos elementais: aplica, queima, lentidão), ProjectileSim.luau, Effects/<EffectKind>.luau (estratégias)
       Items/         InventoryService.luau
       Forge/         ForgeService.luau
       Loot/          LootService.luau
@@ -254,7 +254,7 @@ export type Module = {
 ### Fórmula de dano (fonte única: `Combat/DamageCalculator.luau`)
 
 ```
-dano = (base + adicionado) × (1 + Σ aumentado) × Π(1 + mais) × crítico × (1 − mitigação)
+dano = (base + adicionado) × (1 + Σ aumentado) × Π(1 + mais) × crítico × (1 + Choque do alvo) × (1 − mitigação)
 ```
 "Increased" soma entre si; "More" multiplica. Nunca duplique essa fórmula.
 
@@ -265,7 +265,7 @@ dano = (base + adicionado) × (1 + Σ aumentado) × Π(1 + mais) × crítico × 
 ## 10. Modelo de domínio (resumo)
 
 - **Tags**: `Projectile`, `Area`, `Melee`, `Energy`, `Minion`, `Duration`, `Channelled`, `Beam`, `Movement`, `Buff`, `Defense`, `Conversion`, `Transformation`, `Zone`, `Attack` (técnicas de golpe: velocidade de ataque reduz a recarga).
-- **DamageType**: `Physical`, `Fire`, `Ice`, `Lightning`, `Shadow`. Efeitos: Bleed, Burn, Chill/Freeze, Shock, Corrosion.
+- **DamageType**: `Physical`, `Fire`, `Ice`, `Lightning`, `Shadow`. Efeitos: Bleed, Burn, Chill/Freeze, Shock, Corrosion. Implementados (`AilmentRules`): Burn (Fogo, 30% do golpe em 3 s), Chill (Gelo, −20% de velocidade por 2 s), Shock (Raio, +15% de dano recebido por 3 s); só a instância mais forte de cada vale.
 - **TechniqueDef** (dado): `id`, `displayNameKey`, `tags`, `damageType`, `baseDamage`, `energyCost`, `cooldown`, `range`, `castType` (Instant/Channel/Charge), `miniTreeId?` (futuro).
 - **TechniqueInstance** (do jogador): `techniqueId`, `level`, `xp`, `supportSlots: {SupportId?}`, `allocatedNodes: {NodeId}`.
 - **SupportDef**: `id`, `displayNameKey`, `requiredTags`, `modifiers`, `costMultiplier`.

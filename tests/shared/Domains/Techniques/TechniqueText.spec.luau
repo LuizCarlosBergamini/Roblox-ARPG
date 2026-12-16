@@ -240,4 +240,50 @@ return function(t: any)
 			)
 		end)
 	end)
+
+	t.describe("elemental effects", function()
+		t.test("a Fire, Ice or Lightning technique shows its effect line; Physical does not", function()
+			local function body(id: string, supports: { string }?): string
+				local def = Techniques[id]
+				local preview = TechniquePreview.compute(def, instanceWith(id, supports), Supports, nil)
+				return joined(TechniqueText.technique(def, preview).lines)
+			end
+			expect.truthy(
+				string.find(body("CelestialCannon"), "Choque: o alvo sofre 15% a mais de dano por 3s", 1, true)
+			)
+			expect.truthy(
+				string.find(
+					body("GaleSlash", { "FireSeal" }),
+					"Queimadura: 30% do dano causado, ao longo de 3s",
+					1,
+					true
+				)
+			)
+			expect.falsy(string.find(body("GaleSlash"), "Queimadura", 1, true))
+			expect.falsy(string.find(body("GaleSlash"), "Choque", 1, true))
+		end)
+
+		t.test("the echo (no damage) shows no effect line", function()
+			local def = Techniques.PhantomEcho
+			local lines = joined(
+				TechniqueText.technique(def, TechniquePreview.compute(def, instanceWith("PhantomEcho"), Supports, nil)).lines
+			)
+			expect.falsy(string.find(lines, "Queimadura", 1, true))
+		end)
+
+		-- O Selo do Fogo vale a vaga por isso: o tooltip do suporte diz que passa a causar Queimadura.
+		t.test("a conversion support says it now causes the effect", function()
+			local def = Techniques.GaleSlash
+			local effect = TechniquePreview.supportEffect(def, instanceWith("GaleSlash"), "FireSeal", Supports, nil)
+			local line = TechniqueText.supportEffect("Corte Vendaval", effect :: any)
+			expect.truthy(string.find(line, "dano vira Fogo", 1, true))
+			expect.truthy(string.find(line, "passa a causar Queimadura", 1, true))
+		end)
+
+		t.test("ailmentLine and ailmentName are nil for elements with no effect", function()
+			expect.equal(TechniqueText.ailmentLine("Physical"), nil)
+			expect.equal(TechniqueText.ailmentName("Shadow"), nil)
+			expect.equal(TechniqueText.ailmentName("Ice"), "Resfriamento")
+		end)
+	end)
 end

@@ -11,6 +11,8 @@ local WorldTypes = require(script.Parent.Parent.WorldTypes)
 -- Chance de cada monstro nascer raro. Pacotes opcionais (fora do caminho principal) pagam o desvio.
 local RARE_CHANCE = 0.2
 local OPTIONAL_RARE_CHANCE = 0.35
+-- Chance de um raro ter um mod elemental: rara no pátio, comum no bambuzal e no santuário.
+local ELEMENTAL_CHANCE = { Area1 = 0.1, Area2 = 0.35, Area3 = 0.5 }
 -- Pacote renasce 180 s depois de morto, mas só com nenhum jogador a menos de 90 studs (mais que o alcance de
 -- aggro de 40-45: ninguém vê o pacote aparecer). Valor inicial; a fase de balanceamento ajusta.
 local PACK_RESPAWN_DELAY = 180
@@ -25,6 +27,7 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 			Entry = { -- P1
 				monsters = { { id = "Grunt", count = 3 } },
 				rareChance = RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area1,
 				levelOffset = 0,
 				respawnDelay = PACK_RESPAWN_DELAY,
 				respawnClearRadius = RESPAWN_CLEAR_RADIUS,
@@ -32,6 +35,7 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 			Courtyard = { -- P2
 				monsters = { { id = "Grunt", count = 2 }, { id = "Spitter", count = 2 } },
 				rareChance = RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area1,
 				levelOffset = 0,
 				respawnDelay = PACK_RESPAWN_DELAY,
 				respawnClearRadius = RESPAWN_CLEAR_RADIUS,
@@ -39,6 +43,7 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 			Swarm = { -- P3
 				monsters = { { id = "Skitter", count = 5 } },
 				rareChance = RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area1,
 				levelOffset = 1,
 				respawnDelay = PACK_RESPAWN_DELAY,
 				respawnClearRadius = RESPAWN_CLEAR_RADIUS,
@@ -46,6 +51,7 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 			NorthRuin = { -- P4
 				monsters = { { id = "Grunt", count = 2 }, { id = "Spitter", count = 1 } },
 				rareChance = OPTIONAL_RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area1,
 				levelOffset = 1,
 				respawnDelay = PACK_RESPAWN_DELAY,
 				respawnClearRadius = RESPAWN_CLEAR_RADIUS,
@@ -53,6 +59,7 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 			SouthRuin = { -- P5
 				monsters = { { id = "Skitter", count = 4 } },
 				rareChance = OPTIONAL_RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area1,
 				levelOffset = 1,
 				respawnDelay = PACK_RESPAWN_DELAY,
 				respawnClearRadius = RESPAWN_CLEAR_RADIUS,
@@ -69,6 +76,7 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 			Trailhead = { -- P6
 				monsters = { { id = "Grunt", count = 3 }, { id = "Spitter", count = 1 } },
 				rareChance = RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area2,
 				levelOffset = 0,
 				respawnDelay = PACK_RESPAWN_DELAY,
 				respawnClearRadius = RESPAWN_CLEAR_RADIUS,
@@ -76,6 +84,7 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 			Thicket = { -- P7
 				monsters = { { id = "Skitter", count = 5 } },
 				rareChance = RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area2,
 				levelOffset = 0,
 				respawnDelay = PACK_RESPAWN_DELAY,
 				respawnClearRadius = RESPAWN_CLEAR_RADIUS,
@@ -83,6 +92,7 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 			Crossing = { -- P8
 				monsters = { { id = "Grunt", count = 2 }, { id = "Spitter", count = 2 } },
 				rareChance = RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area2,
 				levelOffset = 1,
 				respawnDelay = PACK_RESPAWN_DELAY,
 				respawnClearRadius = RESPAWN_CLEAR_RADIUS,
@@ -90,6 +100,7 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 			LoopPath = { -- P9
 				monsters = { { id = "Grunt", count = 2 }, { id = "Skitter", count = 2 } },
 				rareChance = OPTIONAL_RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area2,
 				levelOffset = 1,
 				respawnDelay = PACK_RESPAWN_DELAY,
 				respawnClearRadius = RESPAWN_CLEAR_RADIUS,
@@ -97,6 +108,7 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 			HiddenClearing = { -- P10
 				monsters = { { id = "Grunt", count = 1 }, { id = "Spitter", count = 3 } },
 				rareChance = OPTIONAL_RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area2,
 				levelOffset = 1,
 				respawnDelay = PACK_RESPAWN_DELAY,
 				respawnClearRadius = RESPAWN_CLEAR_RADIUS,
@@ -113,6 +125,7 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 			FirstTurn = { -- P11
 				monsters = { { id = "Grunt", count = 3 }, { id = "Spitter", count = 2 } },
 				rareChance = RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area3,
 				levelOffset = 0,
 				respawnDelay = PACK_RESPAWN_DELAY,
 				respawnClearRadius = RESPAWN_CLEAR_RADIUS,
@@ -120,6 +133,7 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 			SecondTurn = { -- P12
 				monsters = { { id = "Skitter", count = 4 }, { id = "Spitter", count = 1 } },
 				rareChance = RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area3,
 				levelOffset = 0,
 				respawnDelay = PACK_RESPAWN_DELAY,
 				respawnClearRadius = RESPAWN_CLEAR_RADIUS,
@@ -127,6 +141,7 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 			Gatekeepers = { -- P13
 				monsters = { { id = "Grunt", count = 2 }, { id = "Spitter", count = 2 } },
 				rareChance = RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area3,
 				levelOffset = 1,
 				respawnDelay = PACK_RESPAWN_DELAY,
 				respawnClearRadius = RESPAWN_CLEAR_RADIUS,
@@ -134,6 +149,7 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 			EastLedge = { -- P14
 				monsters = { { id = "Grunt", count = 3 } },
 				rareChance = OPTIONAL_RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area3,
 				levelOffset = 1,
 				respawnDelay = PACK_RESPAWN_DELAY,
 				respawnClearRadius = RESPAWN_CLEAR_RADIUS,
@@ -141,6 +157,7 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 			WestLedge = { -- P15
 				monsters = { { id = "Grunt", count = 2 }, { id = "Skitter", count = 2 } },
 				rareChance = OPTIONAL_RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area3,
 				levelOffset = 1,
 				respawnDelay = PACK_RESPAWN_DELAY,
 				respawnClearRadius = RESPAWN_CLEAR_RADIUS,

@@ -1,6 +1,6 @@
 --!strict
 -- FONTE ÚNICA da fórmula de dano (CLAUDE.md §9):
---   dano = (base + adicionado) × (1 + Σ aumentado) × Π(1 + mais) × crítico × (1 − mitigação)
+--   dano = (base + adicionado) × (1 + Σ aumentado) × Π(1 + mais) × crítico × (1 + Choque do alvo) × (1 − mitigação)
 -- Stats de dano de um golpe: "Damage" (genérico) + "<Tipo>Damage" (ex.: "FireDamage").
 -- Flat nesses stats = dano adicionado. RNG sempre injetado (CLAUDE.md §9.2).
 local Types = require(script.Parent.Parent.Parent.Core.Types)
@@ -13,6 +13,9 @@ export type HitInput = {
 	tags: { Types.Tag },
 	attackerStack: ModifierStack.ModifierStack,
 	mitigation: number, -- 0..1, vinda do defensor; limitada a MITIGATION_CAP
+	-- Dano a mais que o alvo recebe por estar em Choque (AilmentRules.shockMore); nil = 0. Entra aqui,
+	-- e não como mitigação negativa, porque a mitigação nunca passa de 0 para baixo.
+	targetDamageMore: number?,
 }
 
 export type DamageResult = {
@@ -53,6 +56,7 @@ local function calculate(hit: HitInput, isCrit: boolean): DamageResult
 
 	local amount = ModifierStack.apply(hit.baseDamage, totals)
 		* (if isCrit then critMultiplier else 1)
+		* (1 + math.max(0, hit.targetDamageMore or 0))
 		* (1 - mitigation)
 
 	return {

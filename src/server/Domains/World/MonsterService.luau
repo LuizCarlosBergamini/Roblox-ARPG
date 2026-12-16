@@ -23,6 +23,7 @@ local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
+local Types = require(ReplicatedStorage.Shared.Core.Types)
 local HitShapes = require(ReplicatedStorage.Shared.Domains.Combat.HitShapes)
 local PositionHistory = require(ReplicatedStorage.Shared.Domains.Combat.PositionHistory)
 local RewindConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.RewindConfig)
@@ -37,6 +38,8 @@ local MonsterScheduler = require(ReplicatedStorage.Shared.Domains.World.MonsterS
 local MonsterSnapshot = require(ReplicatedStorage.Shared.Domains.World.MonsterSnapshot)
 local MonsterSteering = require(ReplicatedStorage.Shared.Domains.World.MonsterSteering)
 local PathFollow = require(ReplicatedStorage.Shared.Domains.World.PathFollow)
+local SpeedRules = require(ReplicatedStorage.Shared.Domains.Movement.SpeedRules)
+local SupportResolver = require(ReplicatedStorage.Shared.Domains.Techniques.SupportResolver)
 local SpatialHash = require(ReplicatedStorage.Shared.Domains.World.SpatialHash)
 local CombatQuery = require(script.Parent.Parent.Combat.CombatQuery)
 local CombatServiceModule = require(script.Parent.Parent.Combat.CombatService)
@@ -51,6 +54,8 @@ type Record = MonsterRecord.MonsterRecord
 export type SpawnOptions = {
 	level: number?, -- nil = MonsterDef.level
 	rareChance: number?, -- nil = 0 (sempre Normal)
+	-- Chance de um monstro raro ganhar um mod elemental (Flamejante/Congelante/Eletrizado); nil = 0.
+	elementalChance: number?,
 }
 
 -- Um monstro morreu em combate (não vale para despawn). XP e loot se ligam aqui.
@@ -143,8 +148,11 @@ local function strike(record: Record, action: MonsterAI.Action, now: number, str
 	end
 	local def = record.def
 	local attack = def.attacks[index]
+	-- Mods elementais (Flamejante...) convertem o golpe pelo mesmo caminho dos suportes (ConvertTo<Tipo>).
+	local damageType: Types.DamageType =
+		SupportResolver.convertedDamageType(record.combatant.stack, attack.tags, attack.damageType)
 	local hit: CombatServiceModule.HitSpec =
-		{ baseDamage = attack.baseDamage, damageType = attack.damageType, tags = attack.tags }
+		{ baseDamage = attack.baseDamage, damageType = damageType, tags = attack.tags }
 
 	if attack.shape == "Projectile" or attack.shape == "Nova" then
 		local params: ProjectileSim.LaunchParams = {
@@ -237,7 +245,7 @@ local function move(record: Record, goal: Vector3?, stopDistance: number, dt: nu
 		record.anim = MonsterSnapshot.animFor(record.ai.phase, 0, MonsterLocomotion.MIN_WALK_SPEED)
 		return
 	end
-	local moveSpeed = record.stats.moveSpeed
+	local moveSpeed = SpeedRules.walkSpeed(record.stats.moveSpeed, record.speedMultipliers)
 	local delta = if goal
 		then MonsterSteering.seek(record.position, goal, moveSpeed, dt, stopDistance)
 		else Vector3.zero
@@ -438,7 +446,8 @@ function MonsterService.spawn(monsterId: string, cframe: CFrame, options: SpawnO
 		return nil
 	end
 	local level = (options and options.level) or def.level
-	local roll = MonsterRoller.roll(rng, def, (options and options.rareChance) or 0)
+	local roll =
+		MonsterRoller.roll(rng, def, (options and options.rareChance) or 0, (options and options.elementalChance) or 0)
 	local stack, stats = MonsterScaling.build(def, level, roll.rarity, roll.mods)
 	local now = os.clock()
 	local position = snapToGround(cframe.Position, rootHeightOf(def))
@@ -467,6 +476,7 @@ function MonsterService.spawn(monsterId: string, cframe: CFrame, options: SpawnO
 		mods = roll.mods,
 		stats = stats,
 		combatant = combatant,
+		speedMultipliers = {},
 		position = position,
 		yaw = MonsterSteering.yawOf(look, 0),
 		home = position,
@@ -497,6 +507,20 @@ function MonsterService.despawn(id: number)
 end
 
 -- O monstro está vivo e a IA dele tem um alvo (ex.: o chefe foi atraído e a luta começa).
+-- API pública (AilmentService): lentidão do monstro por fonte. `value` multiplica a velocidade de
+-- andar (0.8 = 20% mais lento); nil remove a fonte.
+function MonsterService.setSpeedMultiplier(id: number, source: string, value: number?)
+	local record = records[id]
+	if not record then
+		return
+	end
+	if value then
+		record.speedMultipliers[source] = value
+	else
+		record.speedMultipliers[source] = nil
+	end
+end
+
 function MonsterService.isEngaged(id: number): boolean
 	local record = records[id]
 	return record ~= nil and record.ai.targetId ~= nil

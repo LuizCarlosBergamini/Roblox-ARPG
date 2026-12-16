@@ -99,6 +99,27 @@ return function(t: any)
 		expect.truthy(Areas.CHECKPOINT_RADIUS > 0)
 	end)
 
+	-- Chance de mod elemental nos raros: válida, e mais comum no bambuzal e no santuário que no pátio.
+	t.test("the elemental mod chance is valid and grows after the first area", function()
+		each(function(_, def)
+			for _, pack in def.packs do
+				expect.truthy(pack.elementalChance >= 0 and pack.elementalChance <= 1)
+			end
+		end)
+		local function chanceOf(id: string): number
+			local first = nil
+			for _, pack in Areas.defs[id].packs do
+				if first == nil then
+					first = pack.elementalChance
+				end
+				expect.equal(pack.elementalChance, first)
+			end
+			return first :: number
+		end
+		expect.truthy(chanceOf("Area2") > chanceOf("Area1"))
+		expect.truthy(chanceOf("Area3") >= chanceOf("Area2"))
+	end)
+
 	-- Renascimento: atraso positivo, e o raio livre maior que o aggro de qualquer monstro do pacote
 	-- (ninguém vê o pacote aparecer).
 	t.test("every pack respawns after a delay and only when nobody is close", function()
