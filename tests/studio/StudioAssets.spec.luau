@@ -28,6 +28,7 @@ local InputController = require(ClientDomains.Input.InputController)
 local PotionController = require(ClientDomains.Combat.PotionController)
 local AilmentController = require(ClientDomains.Combat.AilmentController)
 local Ailments = require(ReplicatedStorage.Shared.Domains.Combat.Data.Ailments)
+local TooltipHost = require(ClientDomains.Techniques.TooltipHost)
 local TouchAimController = require(ClientDomains.Input.TouchAimController)
 local HUDController = require(ClientDomains.HUD.HUDController)
 local CombatFeedbackController = require(ClientDomains.Combat.CombatFeedbackController)
@@ -457,6 +458,25 @@ return function(t: any)
 			local icon = expectChild(row, kind, "GuiObject")
 			for partName, className in AilmentController.ICON_PARTS do
 				expectChild(icon, partName, className)
+			end
+		end
+	end)
+
+	-- Tooltip de técnicas e suportes: o mesmo molde nas três telas que o usam (TooltipHost clona).
+	t.test("SupportPanel, UnlockPanel and HUD each have a hidden, auto-sized Tooltip template", function()
+		for _, screenName in { "SupportPanel", "UnlockPanel", "HUD" } do
+			local screen = StarterGui:FindFirstChild(screenName)
+			expect.truthy(screen and screen:IsA("ScreenGui"))
+			local templates = expectChild(screen :: Instance, "Templates", "Folder")
+			local tooltip = expectChild(templates, "Tooltip", "GuiObject") :: GuiObject
+			if tooltip.Visible then
+				error(`{tooltip:GetFullName()} deveria estar invisível (é só molde)`)
+			end
+			if tooltip.AutomaticSize ~= Enum.AutomaticSize.Y then
+				error(`{tooltip:GetFullName()} precisa de AutomaticSize = Y (o texto define a altura)`)
+			end
+			for partName, className in TooltipHost.PARTS do
+				expectChild(tooltip, partName, className)
 			end
 		end
 	end)

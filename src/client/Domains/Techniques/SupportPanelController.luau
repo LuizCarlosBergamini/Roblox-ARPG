@@ -18,7 +18,10 @@ local Supports = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Suppor
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
 local SupportResolver = require(ReplicatedStorage.Shared.Domains.Techniques.SupportResolver)
 local SupportRules = require(ReplicatedStorage.Shared.Domains.Techniques.SupportRules)
+local TechniqueText = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueText)
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
+local TooltipContent = require(script.Parent.TooltipContent)
+local TooltipHost = require(script.Parent.TooltipHost)
 
 local SupportPanelController = {
 	name = "SupportPanelController",
@@ -32,7 +35,13 @@ local SupportPanelController = {
 		Templates = "Folder",
 	} :: { [string]: string }),
 	TEMPLATE_PARTS = table.freeze({
-		TechniqueRow = { NameLabel = "TextLabel", Slots = "GuiObject" },
+		TechniqueRow = {
+			NameLabel = "TextLabel",
+			TagsLabel = "TextLabel",
+			Highlight = "GuiObject",
+			TapTarget = "GuiButton",
+			Slots = "GuiObject",
+		},
 		SupportSlot = { Label = "TextLabel", Incompatible = "GuiObject" },
 		SupportCard = {
 			NameLabel = "TextLabel",
@@ -41,6 +50,7 @@ local SupportPanelController = {
 			InUseLabel = "TextLabel",
 			Selected = "GuiObject",
 		},
+		Tooltip = TooltipHost.PARTS,
 	} :: { [string]: { [string]: string } }),
 	SPEC = table.freeze({
 		MessageDuration = { default = 2.5, min = 0.1 }, -- segundos que o aviso fica na tela
@@ -50,8 +60,11 @@ local SupportPanelController = {
 local ctx: Lifecycle.Context
 type TechniqueController = typeof(require(script.Parent.TechniqueController))
 type InputController = typeof(require(script.Parent.Parent.Input.InputController))
+type ProgressionController = typeof(require(script.Parent.Parent.Progression.ProgressionController))
+type InventoryController = typeof(require(script.Parent.Parent.Items.InventoryController))
 local techniques: TechniqueController
 local gui: ScreenGui?
+local tooltips: TooltipHost.Host?
 local selected: string? = nil
 local messageToken = 0
 -- Instâncias clonadas no último desenho (apagadas a cada redesenho).
@@ -115,6 +128,18 @@ end
 
 local redraw: () -> ()
 
+-- Ids dos tooltips: "technique:<slot da barra>" e "support:<id>".
+local function describe(id: string): TooltipHost.Content?
+	local kind, key = string.match(id, "^(%a+):(.+)$")
+	if kind == "technique" then
+		local instance = techniques.loadout[tonumber(key) :: number]
+		return instance and TooltipContent.technique(instance, techniques.currentModifiers())
+	elseif kind == "support" then
+		return TooltipContent.support(key :: string, techniques.loadout, techniques.currentModifiers())
+	end
+	return nil
+end
+
 local function onSlotClicked(techniqueSlot: number, supportSlot: number)
 	local instance = techniques.loadout[techniqueSlot]
 	if not instance then
@@ -152,6 +177,19 @@ local function drawTechniques(container: Instance)
 			row.Name = `Technique{techniqueSlot}`
 			row.LayoutOrder = techniqueSlot
 			find(row, "NameLabel", "TextLabel").Text = Strings.get(def.displayNameKey)
+			-- Suporte escolhido: a linha das técnicas que ele afeta ganha destaque e as tags que ele
+			-- exige ficam em negrito.
+			local affected = selectedDef ~= nil and SupportResolver.isCompatible(selectedDef, def)
+			find(row, "TagsLabel", "TextLabel").Text = TechniqueText.tagsLine(def.tags, selectedDef)
+			find(row, "Highlight", "GuiObject").Visible = affected
+			local host = tooltips
+			if host then
+				local id = `technique:{techniqueSlot}`
+				TooltipHost.bind(host, row, id)
+				find(row, "TapTarget", "GuiButton").Activated:Connect(function()
+					TooltipHost.tap(host, id)
+				end)
+			end
 			local slots = find(row, "Slots", "GuiObject")
 			for supportSlot = 1, #instance.supportSlots do
 				local button = cloneTemplate("SupportSlot", slots)
@@ -205,8 +243,16 @@ local function drawSupports(container: Instance)
 				then Strings.format("supportPanel.inUse", { technique = techniqueName(inUse.techniqueSlot) })
 				else ""
 			find(card, "Selected", "GuiObject").Visible = selected == supportId
+			local host = tooltips
+			if host then
+				TooltipHost.bind(host, card, `support:{supportId}`)
+			end
 			if card:IsA("GuiButton") then
 				card.Activated:Connect(function()
+					-- No toque, escolher também fixa o tooltip; o redesenho o mostra de novo.
+					if host then
+						TooltipHost.tap(host, `support:{supportId}`)
+					end
 					selected = if selected == supportId then nil else supportId
 					redraw()
 				end)
@@ -226,11 +272,18 @@ redraw = function()
 	table.clear(spawned)
 	local techniqueList = find(panel, "Techniques", "GuiObject")
 	local supportList = find(panel, "Supports", "GuiObject")
+	local host = tooltips
+	if host then
+		TooltipHost.beginRedraw(host)
+	end
 	if techniqueList then
 		drawTechniques(techniqueList)
 	end
 	if supportList then
 		drawSupports(supportList)
+	end
+	if host then
+		TooltipHost.endRedraw(host)
 	end
 end
 
@@ -245,6 +298,9 @@ function SupportPanelController.setOpen(open: boolean)
 	end
 	panel.Enabled = open
 	selected = nil
+	if tooltips then
+		TooltipHost.reset(tooltips)
+	end
 	if open then
 		redraw()
 	end
@@ -267,6 +323,7 @@ function SupportPanelController:start()
 		end
 		gui = found
 		found.Enabled = false
+		tooltips = TooltipHost.new(found, describe)
 		applyStringKeys(found)
 		local close = find(found, "CloseButton", "GuiButton")
 		if close then
@@ -282,6 +339,11 @@ function SupportPanelController:start()
 		end
 	end)
 	techniques.loadoutChanged:connect(redraw)
+	-- Nível e equipamento mudam os números dos tooltips.
+	local progression: ProgressionController = ctx.get("ProgressionController")
+	local inventory: InventoryController = ctx.get("InventoryController")
+	progression.changed:connect(redraw)
+	inventory.changed:connect(redraw)
 	techniques.loadoutRejected:connect(function(reason: string)
 		showMessage(Strings.get(`supportPanel.reject.{reason}`))
 		redraw()

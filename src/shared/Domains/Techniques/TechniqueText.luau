@@ -95,6 +95,20 @@ function TechniqueText.modifierLine(modifier: Types.Modifier): string
 	return Strings.format("tooltip.mod.generic", { stat = stat, value = format(value) })
 end
 
+-- Tags da técnica numa linha. As que o suporte focado exige ficam em negrito (RichText), para o
+-- jogador ver por que ele afeta (ou não) aquela técnica. Sem suporte, todas normais.
+function TechniqueText.tagsLine(tags: { Types.Tag }, support: TechniqueTypes.SupportDef?): string
+	local parts: { string } = {}
+	for _, tag in tags do
+		local name = TechniqueText.tagName(tag)
+		if support and table.find(support.requiredTags, tag) then
+			name = `<b>{name}</b>`
+		end
+		table.insert(parts, name)
+	end
+	return table.concat(parts, " · ")
+end
+
 -- Tooltip da técnica com os suportes encaixados: dano, forma do efeito, custo e recarga.
 function TechniqueText.technique(def: TechniqueTypes.TechniqueDef, preview: TechniquePreview.Preview): Description
 	local lines: { string } = {}
@@ -263,7 +277,7 @@ function TechniqueText.supportEffect(techniqueName: string, effect: TechniquePre
 			local perHit = if after.charge then after.charge.maxDamage else after.hitDamage
 			table.insert(
 				parts,
-				Strings.format("tooltip.effect.hits", { count = tostring(after.hitCount), hit = whole(perHit) })
+				Strings.format("tooltip.effect.hits", { count = tostring(after.hitCount), hit = format(perHit) })
 			)
 		end
 	end
