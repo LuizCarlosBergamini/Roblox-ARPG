@@ -101,6 +101,8 @@ local strings: { [string]: string } = {
 	["death.respawn.Checkpoint"] = "Renascer no checkpoint",
 	["death.respawn.ArenaEntrance"] = "Renascer na entrada da arena",
 
+	["kick.sessionElsewhere"] = "Sua sessão foi aberta em outro servidor.",
+	["kick.newerSave"] = "Seus dados são de uma versão mais nova do jogo. Tente outro servidor.",
 	["combat.immune"] = "Imune",
 	["hud.health"] = "Vida",
 	["hud.energy"] = "Energia",
