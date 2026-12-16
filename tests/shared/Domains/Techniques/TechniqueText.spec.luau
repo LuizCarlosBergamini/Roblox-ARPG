@@ -101,6 +101,16 @@ return function(t: any)
 		end)
 	end)
 
+	t.describe("tagsLine", function()
+		t.test("lists the tags and bolds the ones the support requires", function()
+			local tags = Techniques.CelestialCannon.tags
+			expect.equal(TechniqueText.tagsLine(tags, nil), "Energia · Canalizada · Feixe")
+			expect.equal(TechniqueText.tagsLine(tags, Supports.DoubleCharge), "Energia · <b>Canalizada</b> · Feixe")
+			-- Suporte sem tags exigidas não destaca nada.
+			expect.equal(TechniqueText.tagsLine(tags, Supports.Overcharge), "Energia · Canalizada · Feixe")
+		end)
+	end)
+
 	t.describe("technique tooltip", function()
 		t.test("a charged beam shows the damage range, hits and charge time", function()
 			local def = Techniques.CelestialCannon

@@ -25,6 +25,7 @@ local ClientDomains = StarterPlayer.StarterPlayerScripts.Client.Domains
 local CameraConfig = require(ClientDomains.Camera.CameraConfig)
 local MovementController = require(ClientDomains.Movement.MovementController)
 local InputController = require(ClientDomains.Input.InputController)
+local TooltipHost = require(ClientDomains.Techniques.TooltipHost)
 local TouchAimController = require(ClientDomains.Input.TouchAimController)
 local HUDController = require(ClientDomains.HUD.HUDController)
 local CombatFeedbackController = require(ClientDomains.Combat.CombatFeedbackController)
@@ -422,6 +423,25 @@ return function(t: any)
 			expectChild(slot, "KeyLabel", "TextLabel")
 			expectChild(slot, "Cooldown", "GuiObject")
 			expectChild(slot, "CooldownText", "TextLabel")
+		end
+	end)
+
+	-- Tooltip de técnicas e suportes: o mesmo molde nas três telas que o usam (TooltipHost clona).
+	t.test("SupportPanel, UnlockPanel and HUD each have a hidden, auto-sized Tooltip template", function()
+		for _, screenName in { "SupportPanel", "UnlockPanel", "HUD" } do
+			local screen = StarterGui:FindFirstChild(screenName)
+			expect.truthy(screen and screen:IsA("ScreenGui"))
+			local templates = expectChild(screen :: Instance, "Templates", "Folder")
+			local tooltip = expectChild(templates, "Tooltip", "GuiObject") :: GuiObject
+			if tooltip.Visible then
+				error(`{tooltip:GetFullName()} deveria estar invisível (é só molde)`)
+			end
+			if tooltip.AutomaticSize ~= Enum.AutomaticSize.Y then
+				error(`{tooltip:GetFullName()} precisa de AutomaticSize = Y (o texto define a altura)`)
+			end
+			for partName, className in TooltipHost.PARTS do
+				expectChild(tooltip, partName, className)
+			end
 		end
 	end)
 

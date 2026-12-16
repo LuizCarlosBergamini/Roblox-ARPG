@@ -14,6 +14,8 @@ local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
 local UnlockRules = require(ReplicatedStorage.Shared.Domains.Progression.UnlockRules)
+local TooltipContent = require(script.Parent.Parent.Techniques.TooltipContent)
+local TooltipHost = require(script.Parent.Parent.Techniques.TooltipHost)
 
 local UnlockPanelController = {
 	name = "UnlockPanelController",
@@ -34,9 +36,12 @@ local UnlockPanelController = {
 			DescLabel = "TextLabel",
 			RequirementLabel = "TextLabel",
 			StatusLabel = "TextLabel",
+			AffectsLabel = "TextLabel",
+			TapTarget = "GuiButton",
 			ActionButton = "TextButton",
 			Locked = "GuiObject",
 		},
+		Tooltip = TooltipHost.PARTS,
 	} :: { [string]: { [string]: string } }),
 	SPEC = table.freeze({
 		MessageDuration = { default = 2.5, min = 0.1 }, -- segundos que o aviso fica na tela
@@ -49,9 +54,11 @@ local ctx: Lifecycle.Context
 type TechniqueController = typeof(require(script.Parent.Parent.Techniques.TechniqueController))
 type ProgressionController = typeof(require(script.Parent.ProgressionController))
 type InputController = typeof(require(script.Parent.Parent.Input.InputController))
+type InventoryController = typeof(require(script.Parent.Parent.Items.InventoryController))
 local techniques: TechniqueController
 local progression: ProgressionController
 local gui: ScreenGui?
+local tooltips: TooltipHost.Host?
 local messageToken = 0
 local spawned: { Instance } = {}
 
@@ -111,6 +118,18 @@ local function cloneCard(parent: Instance): any
 	return clone
 end
 
+-- Ids dos tooltips: "Technique:<id>" e "Support:<id>" (UnlockRules.UnlockKind).
+local function describe(id: string): TooltipHost.Content?
+	local kind, key = string.match(id, "^(%a+):(.+)$")
+	local modifiers = techniques.currentModifiers()
+	if kind == "Technique" then
+		return TooltipContent.unlockTechnique(key :: string, modifiers)
+	elseif kind == "Support" then
+		return TooltipContent.unlockSupport(key :: string, techniques.loadout, modifiers)
+	end
+	return nil
+end
+
 local function drawCard(container: Instance, kind: UnlockRules.UnlockKind, id: string, order: number)
 	local defs = progression.DEFS
 	local def: any = if kind == "Technique" then defs.techniques[id] else defs.supports[id]
@@ -130,6 +149,18 @@ local function drawCard(container: Instance, kind: UnlockRules.UnlockKind, id: s
 	find(card, "StatusLabel", "TextLabel").Text =
 		Strings.format(`unlockPanel.status.{status}`, { level = tostring(def.unlock.level) })
 	find(card, "Locked", "GuiObject").Visible = status == "LevelTooLow" or status == "NoPoints"
+	-- O jogador vê o que o suporte afeta ANTES de gastar o ponto nele.
+	local affects = find(card, "AffectsLabel", "TextLabel")
+	affects.Visible = kind == "Support"
+	affects.Text = if kind == "Support" then TooltipContent.affectsLine(id) else ""
+	local host = tooltips
+	if host then
+		local tooltipId = `{kind}:{id}`
+		TooltipHost.bind(host, card, tooltipId)
+		find(card, "TapTarget", "GuiButton").Activated:Connect(function()
+			TooltipHost.tap(host, tooltipId)
+		end)
+	end
 
 	local button = find(card, "ActionButton", "TextButton") :: TextButton
 	button.Visible = status == "Available" or status == "Owned"
@@ -157,6 +188,10 @@ local function redraw()
 	if pointsLabel then
 		pointsLabel.Text = Strings.format("unlockPanel.points", { points = tostring(points) })
 	end
+	local host = tooltips
+	if host then
+		TooltipHost.beginRedraw(host)
+	end
 	for _, kind in UnlockRules.KINDS do
 		local container = find(panel, UnlockPanelController.LISTS[kind], "GuiObject")
 		if container then
@@ -164,6 +199,9 @@ local function redraw()
 				drawCard(container, kind :: UnlockRules.UnlockKind, id, order)
 			end
 		end
+	end
+	if host then
+		TooltipHost.endRedraw(host)
 	end
 end
 
@@ -177,6 +215,9 @@ function UnlockPanelController.setOpen(open: boolean)
 		return
 	end
 	panel.Enabled = open
+	if tooltips then
+		TooltipHost.reset(tooltips)
+	end
 	if open then
 		redraw()
 	end
@@ -200,6 +241,7 @@ function UnlockPanelController:start()
 		end
 		gui = found
 		found.Enabled = false
+		tooltips = TooltipHost.new(found, describe)
 		applyStringKeys(found)
 		local close = find(found, "CloseButton", "GuiButton")
 		if close then
@@ -220,6 +262,8 @@ function UnlockPanelController:start()
 	end)
 	techniques.loadoutChanged:connect(redraw)
 	progression.changed:connect(redraw)
+	local inventory: InventoryController = ctx.get("InventoryController")
+	inventory.changed:connect(redraw)
 	progression.rejected:connect(function(reason: string)
 		showMessage(Strings.get(`unlockPanel.reject.{reason}`))
 		redraw()
