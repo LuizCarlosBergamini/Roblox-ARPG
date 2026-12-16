@@ -28,6 +28,7 @@ local CTX: ForgeTypes.ForgeContext = {
 		rarities = Rarities,
 	},
 	config = ForgeConfig,
+	characterLevel = math.huge,
 }
 
 local SALVAGE: ForgeTypes.ForgeRequest = { op = "Salvage" }

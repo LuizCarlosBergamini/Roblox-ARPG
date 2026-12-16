@@ -3,6 +3,7 @@
 -- `maxForgeTier` (e no último tier do affix); tiers `dropOnly` (6–7) nunca são alcançados.
 local ItemTypes = require(script.Parent.Parent.Parent.Items.ItemTypes)
 local Materials = require(script.Parent.Parent.Parent.Items.Materials)
+local ForgeLevel = require(script.Parent.Parent.ForgeLevel)
 local ForgeTypes = require(script.Parent.Parent.ForgeTypes)
 
 local function target(item: ItemTypes.ItemInstance, request: ForgeTypes.ForgeRequest): ItemTypes.AffixRoll?
@@ -42,6 +43,16 @@ local UpgradeAffix: ForgeTypes.ForgeOp = {
 	shardCost = function(item, request, ctx)
 		local roll = target(item, request) :: ItemTypes.AffixRoll
 		return { [Materials.shardKey(roll.id)] = ctx.config.shardsPerCraft }
+	end,
+
+	-- Subir T3 → T4 acrescenta a diferença entre os pontos dos dois tiers.
+	forgePoints = function(item, request, ctx)
+		local roll = target(item, request)
+		if not roll then
+			return 0
+		end
+		local points = ForgeLevel.tierPoints(roll.tier + 1, ctx.config) - ForgeLevel.tierPoints(roll.tier, ctx.config)
+		return math.max(0, points)
 	end,
 
 	apply = function(item, request, rng, _ctx)

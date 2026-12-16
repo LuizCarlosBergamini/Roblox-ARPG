@@ -9,6 +9,7 @@ local ItemFactory = require(script.Parent.Parent.Items.ItemFactory)
 local ItemTypes = require(script.Parent.Parent.Items.ItemTypes)
 local Materials = require(script.Parent.Parent.Items.Materials)
 local ForgeConfig = require(script.Parent.Data.ForgeConfig)
+local ForgeLevel = require(script.Parent.ForgeLevel)
 local ForgeOps = require(script.Parent.ForgeOps)
 local ForgeTypes = require(script.Parent.ForgeTypes)
 
@@ -21,14 +22,31 @@ export type CompatibleShard = {
 	count: number, -- quantos o jogador tem (0 = mostra, mas não dá para usar)
 }
 
+-- Sem nível de personagem (prévias e testes): o limite de nível de forja não se aplica. O servidor
+-- NUNCA usa este contexto; usa `contextFor(nível do jogador)`.
 local DEFAULT_CONTEXT: ForgeTypes.ForgeContext = table.freeze({
 	defs = ItemFactory.DEFAULT_DEFS,
 	config = ForgeConfig,
+	characterLevel = math.huge,
 })
 
 local ForgeRules = {}
 
 ForgeRules.DEFAULT_CONTEXT = DEFAULT_CONTEXT
+
+-- Contexto da forja de um personagem do nível dado (dados reais).
+function ForgeRules.contextFor(characterLevel: number): ForgeTypes.ForgeContext
+	return {
+		defs = ItemFactory.DEFAULT_DEFS,
+		config = ForgeConfig,
+		characterLevel = characterLevel,
+	}
+end
+
+-- Nível de forja do item (soma dos pontos de tier dos affixes).
+function ForgeRules.forgeLevel(item: Item, config: ForgeTypes.ForgeConfig?): number
+	return ForgeLevel.of(item, config or ForgeConfig)
+end
 
 local function opOf(request: ForgeTypes.ForgeRequest): ForgeTypes.ForgeOp?
 	return ForgeOps[request.op]
@@ -59,10 +77,30 @@ function ForgeRules.validate(
 	if not ok then
 		return false, code :: ForgeTypes.ForgeError?
 	end
+	-- Só crafts que ACRESCENTAM pontos são barrados; item já acima do nível segue usável.
+	local needed = ForgeRules.levelNeeded(item, request, c)
+	if needed and needed > c.characterLevel then
+		return false, "ForgeLevelTooHigh"
+	end
 	if not Materials.has(materials, op.shardCost(item, request, c)) then
 		return false, "NotEnoughShards"
 	end
 	return true, nil
+end
+
+-- Nível de personagem que este craft exige: o nível de forja que o item teria depois. nil = o craft
+-- não acrescenta pontos (adicionar no T1, desmanchar) e portanto nunca é barrado pelo nível.
+function ForgeRules.levelNeeded(item: Item, request: ForgeTypes.ForgeRequest, ctx: ForgeTypes.ForgeContext?): number?
+	local c = ctx or DEFAULT_CONTEXT
+	local op = opOf(request)
+	if not op then
+		return nil
+	end
+	local added = op.forgePoints(item, request, c)
+	if added <= 0 then
+		return nil
+	end
+	return ForgeLevel.of(item, c.config) + added
 end
 
 -- Custo de potencial que o pedido pode ter (prévia "gasta 1–3"), já limitado ao potencial que

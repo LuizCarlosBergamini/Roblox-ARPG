@@ -28,11 +28,15 @@ export type ForgeError =
 	| "InvalidAffixIndex"
 	| "MaxTier"
 	| "NothingToSalvage"
+	| "ForgeLevelTooHigh"
 
 export type CostRange = { min: number, max: number }
 
 export type ForgeConfig = {
 	costByTargetTier: { CostRange },
+	-- Pontos de nível de forja de um affix em cada tier (índice = tier). O item vale a soma deles
+	-- (ForgeLevel); a forja não deixa a soma passar do nível do personagem.
+	tierPoints: { number },
 	maxForgeTier: number,
 	shardsPerCraft: number,
 	maxForgeRarity: ItemTypes.RarityId,
@@ -43,6 +47,8 @@ export type ForgeConfig = {
 export type ForgeContext = {
 	defs: ItemTypes.ItemDefs,
 	config: ForgeConfig,
+	-- Nível de quem forja (o servidor lê do ProgressionService). Limita o nível de forja do item.
+	characterLevel: number,
 }
 
 -- Uma operação da forja. `usesPotential`: precisa de potencial > 0 e o gasta.
@@ -56,6 +62,8 @@ export type ForgeOp = {
 	-- Tier alvo do craft (escolhe a faixa de custo); nil = op sem custo de potencial.
 	targetTier: (item: ItemTypes.ItemInstance, request: ForgeRequest, ctx: ForgeContext) -> number?,
 	shardCost: (item: ItemTypes.ItemInstance, request: ForgeRequest, ctx: ForgeContext) -> Materials.Amounts,
+	-- Pontos de nível de forja que o craft ACRESCENTA ao item (0 = não sobe; pedido inválido = 0).
+	forgePoints: (item: ItemTypes.ItemInstance, request: ForgeRequest, ctx: ForgeContext) -> number,
 	apply: (
 		item: ItemTypes.ItemInstance,
 		request: ForgeRequest,
@@ -86,6 +94,7 @@ local ERRORS: { ForgeError } = table.freeze({
 	"InvalidAffixIndex",
 	"MaxTier",
 	"NothingToSalvage",
+	"ForgeLevelTooHigh",
 } :: { ForgeError })
 
 return table.freeze({

@@ -58,13 +58,14 @@ local CONFIG: ForgeTypes.ForgeConfig = {
 		{ min = 4, max = 4 },
 		{ min = 5, max = 9 },
 	},
+	tierPoints = { 0, 2, 5, 9, 14, 20, 27 },
 	maxForgeTier = 5,
 	shardsPerCraft = 1,
 	maxForgeRarity = "Rare",
 	salvageMinShards = 1,
 }
 
-local CTX: ForgeTypes.ForgeContext = { defs = DEFS, config = CONFIG }
+local CTX: ForgeTypes.ForgeContext = { defs = DEFS, config = CONFIG, characterLevel = math.huge }
 
 local function item(rarity: string, affixes: { ItemTypes.AffixRoll }, potential: number?): ItemTypes.ItemInstance
 	return {
@@ -277,6 +278,101 @@ return function(t: any)
 				{ id = "S2", tier = 1, roll = 0 },
 			})
 			expect.deepEqual(ForgeRules.compatibleShards(full, shards("P3"), CTX), {})
+		end)
+	end)
+
+	-- Nível de forja = soma dos pontos de tier (CONFIG.tierPoints: T1 0, T2 2, T3 5, T4 9, T5 14).
+	t.describe("forge level", function()
+		local function at(level: number): ForgeTypes.ForgeContext
+			return { defs = DEFS, config = CONFIG, characterLevel = level }
+		end
+
+		t.test("the forge level of an item is the sum of its tier points", function()
+			expect.equal(ForgeRules.forgeLevel(item("Normal", {}), CONFIG), 0)
+			local rare = item("Rare", {
+				{ id = "P1", tier = 1, roll = 0.5 },
+				{ id = "P2", tier = 3, roll = 0.5 },
+				{ id = "S1", tier = 5, roll = 0.5 },
+			})
+			expect.equal(ForgeRules.forgeLevel(rare, CONFIG), 0 + 5 + 14)
+		end)
+
+		-- Quatro affixes T5 valem 56 (o exemplo do plano).
+		t.test("four tier 5 affixes need character level 56", function()
+			local full = item("Rare", {
+				{ id = "P1", tier = 5, roll = 0.5 },
+				{ id = "P2", tier = 5, roll = 0.5 },
+				{ id = "S1", tier = 5, roll = 0.5 },
+				{ id = "S2", tier = 5, roll = 0.5 },
+			})
+			expect.equal(ForgeRules.forgeLevel(full, CONFIG), 56)
+		end)
+
+		t.test("tiers past the table use the last entry; tier 0 the first", function()
+			expect.equal(ForgeRules.forgeLevel(item("Rare", { { id = "P1", tier = 99, roll = 0 } }), CONFIG), 27)
+			expect.equal(ForgeRules.forgeLevel(item("Rare", { { id = "P1", tier = 0, roll = 0 } }), CONFIG), 0)
+		end)
+
+		-- Subir T1 -> T2 custa 2 pontos: com 1 de nível de personagem não dá; com 2 dá (borda inclusa).
+		t.test("an upgrade that would pass the character level is refused, the edge is allowed", function()
+			local magic = item("Magic", { { id = "P1", tier = 1, roll = 0.5 } })
+			local shard = shards("P1")
+			local ok, code = ForgeRules.validate(magic, upgrade(1), shard, at(1))
+			expect.falsy(ok)
+			expect.equal(code, "ForgeLevelTooHigh")
+			expect.truthy((ForgeRules.validate(magic, upgrade(1), shard, at(2))))
+			expect.truthy((ForgeRules.validate(magic, upgrade(1), shard, at(30))))
+		end)
+
+		-- A soma conta todos os affixes: T3 + T3 (10) sobe para T3 + T4 (14).
+		t.test("the whole item counts, not only the affix being upgraded", function()
+			local rare = item("Rare", {
+				{ id = "P1", tier = 3, roll = 0.5 },
+				{ id = "S1", tier = 3, roll = 0.5 },
+			})
+			expect.equal(ForgeRules.levelNeeded(rare, upgrade(1), at(99)), 14)
+			expect.equal(select(2, ForgeRules.validate(rare, upgrade(1), shards("P1"), at(13))), "ForgeLevelTooHigh")
+			expect.truthy((ForgeRules.validate(rare, upgrade(1), shards("P1"), at(14))))
+		end)
+
+		-- Item que já passa do nível (nível do personagem caiu ou item dropou assim) não sobe mais.
+		t.test("an item already above the level cannot be upgraded", function()
+			local strong = item("Magic", { { id = "P1", tier = 4, roll = 0.5 } })
+			expect.equal(select(2, ForgeRules.validate(strong, upgrade(1), shards("P1"), at(5))), "ForgeLevelTooHigh")
+		end)
+
+		-- Adicionar entra no T1 (0 pontos) e desmanchar tira pontos: nunca barrados pelo nível, nem
+		-- em item acima do limite ("continua funcionando").
+		t.test("adding at tier 1 and salvaging are never blocked by level", function()
+			local strong = item("Magic", { { id = "P1", tier = 4, roll = 0.5 } })
+			expect.equal(ForgeRules.levelNeeded(strong, add("S1"), at(1)), nil)
+			expect.truthy((ForgeRules.validate(strong, add("S1"), shards("S1"), at(1))))
+			expect.equal(ForgeRules.levelNeeded(strong, { op = "Salvage" }, at(1)), nil)
+			expect.truthy((ForgeRules.validate(strong, { op = "Salvage" }, {}, at(1))))
+		end)
+
+		t.test("levelNeeded is nil for an unknown op or an invalid index", function()
+			local magic = item("Magic", { { id = "P1", tier = 1, roll = 0.5 } })
+			expect.equal(ForgeRules.levelNeeded(magic, { op = "Nope" }, at(5)), nil)
+			expect.equal(ForgeRules.levelNeeded(magic, upgrade(9), at(5)), nil)
+		end)
+
+		-- apply respeita o limite e não gasta nada ao recusar.
+		t.test("apply refuses a level-blocked craft without spending anything", function()
+			local magic = item("Magic", { { id = "P1", tier = 1, roll = 0.5 } })
+			local materials = shards("P1")
+			local ok, result = ForgeRules.apply(magic, upgrade(1), materials, Random.new(1), at(1))
+			expect.falsy(ok)
+			expect.equal(result, "ForgeLevelTooHigh")
+			expect.equal(materials[Materials.shardKey("P1")], 5)
+			local allowed = outcomeOf(ForgeRules.apply(magic, upgrade(1), materials, Random.new(1), at(2)))
+			expect.equal((allowed.item :: ItemTypes.ItemInstance).affixes[1].tier, 2)
+		end)
+
+		-- O servidor usa o contexto do nível do jogador; o padrão (sem nível) é só para prévia.
+		t.test("contextFor carries the character level, the default context has no limit", function()
+			expect.equal(ForgeRules.contextFor(7).characterLevel, 7)
+			expect.equal(ForgeRules.DEFAULT_CONTEXT.characterLevel, math.huge)
 		end)
 	end)
 end

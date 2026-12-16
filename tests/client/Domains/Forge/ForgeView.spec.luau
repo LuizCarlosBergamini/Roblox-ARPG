@@ -50,11 +50,13 @@ local CTX: ForgeTypes.ForgeContext = {
 			{ min = 4, max = 5 },
 			{ min = 5, max = 6 },
 		},
+		tierPoints = { 0, 2, 5, 9, 14, 20, 27 },
 		maxForgeTier = 5,
 		shardsPerCraft = 1,
 		maxForgeRarity = "Rare",
 		salvageMinShards = 1,
 	},
+	characterLevel = math.huge,
 }
 
 local function item(rolls: { ItemTypes.AffixRoll }, potential: number?): ItemTypes.ItemInstance
@@ -264,6 +266,61 @@ return function(t: any)
 			expect.equal(select(2, ForgeView.resolveItem(state(), "w")), "ItemEquipped")
 			expect.equal(select(2, ForgeView.resolveItem(state(), "zz")), "UnknownItem")
 			expect.equal(ForgeView.resolveItem(state(), nil), nil)
+		end)
+	end)
+
+	t.describe("forge level", function()
+		local function at(level: number): ForgeTypes.ForgeContext
+			return { defs = CTX.defs, config = CTX.config, characterLevel = level }
+		end
+
+		t.test("the model shows the item's forge level and the character cap", function()
+			local model = ForgeView.build(item({ { id = "P1", tier = 3, roll = 0.5 } }), {}, nil, at(12))
+			expect.equal(model.forgeLevel, 5)
+			expect.equal(model.levelCap, 12)
+		end)
+
+		t.test("without a character level there is no cap to show", function()
+			local model = ForgeView.build(item({ { id = "P1", tier = 3, roll = 0.5 } }), {}, nil, CTX)
+			expect.equal(model.levelCap, nil)
+		end)
+
+		-- A linha de subir fica apagada (ainda clicável) e diz que nível exige.
+		t.test("a level-blocked upgrade row says which level it needs", function()
+			local model = ForgeView.build(
+				item({ { id = "P1", tier = 3, roll = 0.5 } }),
+				{ [Materials.shardKey("P1")] = 3 },
+				nil,
+				at(5)
+			)
+			local row = model.rows[1]
+			expect.equal(row.action, "Upgrade")
+			expect.equal(row.blocked, "ForgeLevelTooHigh")
+			expect.equal(row.levelNeeded, 9)
+		end)
+
+		t.test("an upgrade within the level has no level block", function()
+			local model = ForgeView.build(
+				item({ { id = "P1", tier = 3, roll = 0.5 } }),
+				{ [Materials.shardKey("P1")] = 3 },
+				nil,
+				at(9)
+			)
+			expect.equal(model.rows[1].blocked, nil)
+			expect.equal(model.rows[1].levelNeeded, nil)
+		end)
+
+		-- Escolher a linha bloqueada: o botão Forjar não libera e a prévia diz o nível.
+		t.test("choosing a level-blocked upgrade cannot forge and reports the level", function()
+			local model = ForgeView.build(
+				item({ { id = "P1", tier = 3, roll = 0.5 } }),
+				{ [Materials.shardKey("P1")] = 3 },
+				{ kind = "Upgrade", affixIndex = 1 },
+				at(5)
+			)
+			expect.falsy(model.canForge)
+			expect.equal(model.forgeError, "ForgeLevelTooHigh")
+			expect.equal(model.levelNeeded, 9)
 		end)
 	end)
 end
