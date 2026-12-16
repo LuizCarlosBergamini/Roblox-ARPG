@@ -8,8 +8,20 @@ local CELL_3: DropTarget.Place = { kind = "Cell", cell = 3 }
 local CELL_7: DropTarget.Place = { kind = "Cell", cell = 7 }
 local WEAPON: DropTarget.Place = { kind = "Slot", slot = "Weapon" }
 
-local function input(hovered: DropTarget.Place?, selected: DropTarget.Place?, dragging: boolean, shift: boolean)
-	return { hovered = hovered, selected = selected, dragging = dragging, compareHeld = shift }
+local function input(
+	hovered: DropTarget.Place?,
+	selected: DropTarget.Place?,
+	dragging: boolean,
+	shift: boolean,
+	pin: boolean?
+)
+	return {
+		hovered = hovered,
+		selected = selected,
+		dragging = dragging,
+		compareHeld = shift,
+		pinCompare = pin ~= false,
+	}
 end
 
 return function(t: any)
@@ -41,6 +53,42 @@ return function(t: any)
 	-- Sem hover (mouse fora, ou celular): o selecionado, sempre com comparação.
 	t.test("selection alone always compares", function()
 		expect.deepEqual(TooltipFocus.resolve(input(nil, WEAPON, false, false)), { place = WEAPON, compare = true })
+	end)
+
+	-- Forja aberta: clicar o item o põe na forja, então a seleção não fixa a comparação.
+	t.test("with the forge open, selection does not pin the comparison", function()
+		expect.deepEqual(
+			TooltipFocus.resolve(input(CELL_3, CELL_3, false, false, false)),
+			{ place = CELL_3, compare = false }
+		)
+		expect.deepEqual(
+			TooltipFocus.resolve(input(nil, CELL_3, false, false, false)),
+			{ place = CELL_3, compare = false }
+		)
+	end)
+
+	t.test("with the forge open, Shift or a long press still compare", function()
+		expect.deepEqual(
+			TooltipFocus.resolve(input(CELL_3, CELL_3, false, true, false)),
+			{ place = CELL_3, compare = true }
+		)
+		expect.deepEqual(
+			TooltipFocus.resolve(input(nil, CELL_3, false, true, false)),
+			{ place = CELL_3, compare = true }
+		)
+	end)
+
+	-- Toque longo: dedo parado pelo tempo todo, sem arrastar e sem ter disparado antes.
+	t.test("long press is due at the threshold, not before", function()
+		expect.falsy(TooltipFocus.longPressDue(0.39, 0.4, false, false))
+		expect.truthy(TooltipFocus.longPressDue(0.4, 0.4, false, false))
+		expect.truthy(TooltipFocus.longPressDue(1, 0.4, false, false))
+	end)
+
+	t.test("long press never fires while dragging or twice", function()
+		expect.falsy(TooltipFocus.longPressDue(1, 0.4, true, false))
+		expect.falsy(TooltipFocus.longPressDue(1, 0.4, false, true))
+		expect.falsy(TooltipFocus.longPressDue(0, 0.4, false, false))
 	end)
 
 	t.test("dragging ignores hover", function()
