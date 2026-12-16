@@ -15,6 +15,8 @@ export type PackDef = {
 	rareChance: number,
 	-- Nível dos monstros = AreaDef.level + levelOffset.
 	levelOffset: number,
+	-- Chance de um monstro RARO do pacote ganhar um mod elemental (Flamejante/Congelante/Eletrizado).
+	elementalChance: number,
 }
 
 export type AreaBoss = {

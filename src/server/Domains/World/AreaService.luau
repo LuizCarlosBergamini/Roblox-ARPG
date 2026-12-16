@@ -119,6 +119,7 @@ local function spawnPacks(area: Area)
 			local id = monsterService.spawn(monsterId, cframe, {
 				level = def.level + pack.levelOffset,
 				rareChance = pack.rareChance,
+				elementalChance = pack.elementalChance,
 			})
 			if id then
 				area.monsters[id] = packId

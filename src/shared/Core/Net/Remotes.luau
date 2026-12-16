@@ -52,6 +52,10 @@ export type DodgePayload = { direction: Vector3, t: number? }
 -- `t` (o servidor julga os golpes de monstro contra ela, StrikeJudgeRules).
 export type PlayerPosePayload = { t: number, position: Vector3 }
 export type PerfectDodgePayload = {}
+-- Efeito elemental (Burn/Chill/Shock) começou ou acabou num combatente (jogador ou monstro): o
+-- cliente desenha o VFX nele e, se for o próprio, o ícone da HUD. `magnitude` = força (Burn: dano/s).
+export type AilmentAppliedPayload = { targetId: number, kind: string, duration: number, magnitude: number }
+export type AilmentEndedPayload = { targetId: number, kind: string }
 
 -- `aimOffset` (opcional): ponto mirado relativo ao personagem (o servidor limita ao alcance).
 -- Usado por quem mira num ponto (Passo Relâmpago, clones do Eco Fantasma).
@@ -320,6 +324,18 @@ local events = {
 		},
 		rateLimit = { count = 4, window = 1 },
 	}) :: Event<DodgePayload>,
+
+	-- Visual/HUD: um efeito elemental entrou (ou renovou) em `targetId`. Só para quem está perto.
+	AilmentApplied = define("AilmentApplied", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<AilmentAppliedPayload>,
+
+	-- Visual/HUD: o efeito acabou (ou o alvo morreu).
+	AilmentEnded = define("AilmentEnded", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<AilmentEndedPayload>,
 
 	-- Pose do jogador (~20 Hz), não-confiável: perder uma só deixa um buraco que a próxima cobre.
 	-- O servidor limita o tempo (PoseRules) e confere a posição contra o personagem dele.

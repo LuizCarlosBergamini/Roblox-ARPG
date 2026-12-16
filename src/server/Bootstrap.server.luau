@@ -28,6 +28,7 @@ Lifecycle.run({
 	Domains.Player.PlayerDataService,
 	Domains.Movement.MovementService,
 	Domains.Combat.CombatService,
+	Domains.Combat.AilmentService,
 	Domains.Techniques.TechniqueService,
 	Domains.World.MonsterService,
 	Domains.Progression.ProgressionService,

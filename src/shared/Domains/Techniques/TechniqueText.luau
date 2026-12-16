@@ -4,6 +4,8 @@
 -- de strings (CLAUDE.md §3). Servidor e cliente leem o mesmo texto.
 local Types = require(script.Parent.Parent.Parent.Core.Types)
 local Strings = require(script.Parent.Parent.Parent.Core.Strings.Strings)
+local AilmentRules = require(script.Parent.Parent.Combat.AilmentRules)
+local Ailments = require(script.Parent.Parent.Combat.Data.Ailments)
 local ItemText = require(script.Parent.Parent.Items.ItemText)
 local TechniquePreview = require(script.Parent.TechniquePreview)
 local TechniqueTypes = require(script.Parent.TechniqueTypes)
@@ -43,6 +45,25 @@ function TechniqueText.info(tags: { Types.Tag }, damageType: Types.DamageType): 
 	end
 	table.insert(parts, TechniqueText.damageTypeName(damageType))
 	return table.concat(parts, " · ")
+end
+
+-- Linha do efeito elemental que um golpe deste tipo de dano causa (nil = Físico/Sombra: nenhum).
+function TechniqueText.ailmentLine(damageType: string): string?
+	local kind = AilmentRules.kindFor(damageType)
+	if not kind then
+		return nil
+	end
+	local def = Ailments.defs[kind]
+	return Strings.format(`tooltip.ailment.{kind}`, {
+		percent = percent(def.magnitude),
+		seconds = format(def.duration),
+	})
+end
+
+-- Nome do efeito que o tipo de dano causa (nil = nenhum).
+function TechniqueText.ailmentName(damageType: string): string?
+	local kind = AilmentRules.kindFor(damageType)
+	return if kind then Strings.get(Ailments.defs[kind].displayNameKey) else nil
 end
 
 -- Linha de um modificador de suporte. Stat desconhecido vira "Stat: valor" (nunca quebra a UI).
@@ -111,6 +132,14 @@ function TechniqueText.technique(def: TechniqueTypes.TechniqueDef, preview: Tech
 			lines,
 			Strings.format("tooltip.crit", { chance = percent(preview.critChance), damage = whole(critDamage) })
 		)
+	end
+
+	-- Golpe elemental também causa o efeito do elemento (Queimadura, Resfriamento, Choque).
+	if preview.hitCount > 0 or preview.charge then
+		local ailment = TechniqueText.ailmentLine(preview.damageType)
+		if ailment then
+			table.insert(lines, ailment)
+		end
 	end
 
 	local kind = preview.kind
@@ -243,6 +272,10 @@ function TechniqueText.supportEffect(techniqueName: string, effect: TechniquePre
 			parts,
 			Strings.format("tooltip.effect.type", { type = TechniqueText.damageTypeName(after.damageType) })
 		)
+		local ailment = TechniqueText.ailmentName(after.damageType)
+		if ailment and (damageBefore > 0 or damageAfter > 0) then
+			table.insert(parts, Strings.format("tooltip.effect.ailment", { name = ailment }))
+		end
 	end
 	local beforeEcho, afterEcho = before.echo, after.echo
 	if beforeEcho and afterEcho and beforeEcho.count ~= afterEcho.count then

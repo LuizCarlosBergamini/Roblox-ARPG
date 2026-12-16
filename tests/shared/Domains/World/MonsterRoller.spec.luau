@@ -71,4 +71,87 @@ return function(t: any)
 		end
 		expect.truthy(rares > 300 and rares < 500)
 	end)
+
+	t.describe("elemental mods", function()
+		-- Os mods elementais saem do pool comum: sem chance elemental, nunca aparecem.
+		t.test("without an elemental chance, no elemental mod is ever rolled", function()
+			for seed = 1, 200 do
+				for _, id in MonsterRoller.rollMods(Random.new(seed), 4) do
+					expect.falsy(table.find(MonsterRoller.ELEMENTAL_IDS, id))
+				end
+			end
+		end)
+
+		t.test("with chance 1 every roll has exactly one elemental mod", function()
+			for seed = 1, 100 do
+				local mods = MonsterRoller.rollMods(Random.new(seed), 2, 1)
+				local elemental = 0
+				for _, id in mods do
+					if table.find(MonsterRoller.ELEMENTAL_IDS, id) then
+						elemental += 1
+					end
+				end
+				expect.equal(elemental, 1)
+				expect.equal(#mods, 2)
+			end
+		end)
+
+		-- No máximo um, mesmo pedindo todas as vagas.
+		t.test("never more than one elemental mod, and no repeats", function()
+			for seed = 1, 100 do
+				local mods = MonsterRoller.rollMods(Random.new(seed), 99, 1)
+				local seen: { [string]: boolean } = {}
+				local elemental = 0
+				for _, id in mods do
+					expect.falsy(seen[id])
+					seen[id] = true
+					if table.find(MonsterRoller.ELEMENTAL_IDS, id) then
+						elemental += 1
+					end
+				end
+				expect.equal(elemental, 1)
+			end
+		end)
+
+		t.test("the chance is respected on average and 0 never rolls one", function()
+			local hits = 0
+			for seed = 1, 1000 do
+				for _, id in MonsterRoller.rollMods(Random.new(seed), 2, 0.5) do
+					if table.find(MonsterRoller.ELEMENTAL_IDS, id) then
+						hits += 1
+					end
+				end
+				for _, id in MonsterRoller.rollMods(Random.new(seed), 2, 0) do
+					expect.falsy(table.find(MonsterRoller.ELEMENTAL_IDS, id))
+				end
+			end
+			expect.truthy(hits > 400 and hits < 600)
+		end)
+
+		t.test("zero slots roll nothing even with chance 1; every elemental can come up", function()
+			expect.equal(#MonsterRoller.rollMods(Random.new(1), 0, 1), 0)
+			local seen: { [string]: boolean } = {}
+			for seed = 1, 200 do
+				for _, id in MonsterRoller.rollMods(Random.new(seed), 1, 1) do
+					seen[id] = true
+				end
+			end
+			for _, id in MonsterRoller.ELEMENTAL_IDS do
+				expect.truthy(seen[id])
+			end
+		end)
+
+		t.test("a rare monster takes the elemental chance of its area; a normal one never has a mod", function()
+			local roll = MonsterRoller.roll(Random.new(3), NORMAL_DEF, 1, 1)
+			expect.equal(roll.rarity, MonsterRarity.RARE)
+			local elemental = 0
+			for _, id in roll.mods do
+				if table.find(MonsterRoller.ELEMENTAL_IDS, id) then
+					elemental += 1
+				end
+			end
+			expect.equal(elemental, 1)
+			expect.equal(#MonsterRoller.roll(Random.new(3), NORMAL_DEF, 0, 1).mods, 0)
+		end)
+	end)
 end

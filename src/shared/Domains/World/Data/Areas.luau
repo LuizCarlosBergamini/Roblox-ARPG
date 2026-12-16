@@ -10,6 +10,8 @@ local WorldTypes = require(script.Parent.Parent.WorldTypes)
 -- Chance de cada monstro nascer raro. Pacotes opcionais (fora do caminho principal) pagam o desvio.
 local RARE_CHANCE = 0.2
 local OPTIONAL_RARE_CHANCE = 0.35
+-- Chance de um raro ter um mod elemental: rara no pátio, comum no bambuzal e no santuário.
+local ELEMENTAL_CHANCE = { Area1 = 0.1, Area2 = 0.35, Area3 = 0.5 }
 
 local defs: { [string]: WorldTypes.AreaDef } = {
 	Area1 = {
@@ -20,26 +22,31 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 			Entry = { -- P1
 				monsters = { { id = "Grunt", count = 3 } },
 				rareChance = RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area1,
 				levelOffset = 0,
 			},
 			Courtyard = { -- P2
 				monsters = { { id = "Grunt", count = 2 }, { id = "Spitter", count = 2 } },
 				rareChance = RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area1,
 				levelOffset = 0,
 			},
 			Swarm = { -- P3
 				monsters = { { id = "Skitter", count = 5 } },
 				rareChance = RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area1,
 				levelOffset = 1,
 			},
 			NorthRuin = { -- P4
 				monsters = { { id = "Grunt", count = 2 }, { id = "Spitter", count = 1 } },
 				rareChance = OPTIONAL_RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area1,
 				levelOffset = 1,
 			},
 			SouthRuin = { -- P5
 				monsters = { { id = "Skitter", count = 4 } },
 				rareChance = OPTIONAL_RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area1,
 				levelOffset = 1,
 			},
 		},
@@ -54,26 +61,31 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 			Trailhead = { -- P6
 				monsters = { { id = "Grunt", count = 3 }, { id = "Spitter", count = 1 } },
 				rareChance = RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area2,
 				levelOffset = 0,
 			},
 			Thicket = { -- P7
 				monsters = { { id = "Skitter", count = 5 } },
 				rareChance = RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area2,
 				levelOffset = 0,
 			},
 			Crossing = { -- P8
 				monsters = { { id = "Grunt", count = 2 }, { id = "Spitter", count = 2 } },
 				rareChance = RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area2,
 				levelOffset = 1,
 			},
 			LoopPath = { -- P9
 				monsters = { { id = "Grunt", count = 2 }, { id = "Skitter", count = 2 } },
 				rareChance = OPTIONAL_RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area2,
 				levelOffset = 1,
 			},
 			HiddenClearing = { -- P10
 				monsters = { { id = "Grunt", count = 1 }, { id = "Spitter", count = 3 } },
 				rareChance = OPTIONAL_RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area2,
 				levelOffset = 1,
 			},
 		},
@@ -88,26 +100,31 @@ local defs: { [string]: WorldTypes.AreaDef } = {
 			FirstTurn = { -- P11
 				monsters = { { id = "Grunt", count = 3 }, { id = "Spitter", count = 2 } },
 				rareChance = RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area3,
 				levelOffset = 0,
 			},
 			SecondTurn = { -- P12
 				monsters = { { id = "Skitter", count = 4 }, { id = "Spitter", count = 1 } },
 				rareChance = RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area3,
 				levelOffset = 0,
 			},
 			Gatekeepers = { -- P13
 				monsters = { { id = "Grunt", count = 2 }, { id = "Spitter", count = 2 } },
 				rareChance = RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area3,
 				levelOffset = 1,
 			},
 			EastLedge = { -- P14
 				monsters = { { id = "Grunt", count = 3 } },
 				rareChance = OPTIONAL_RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area3,
 				levelOffset = 1,
 			},
 			WestLedge = { -- P15
 				monsters = { { id = "Grunt", count = 2 }, { id = "Skitter", count = 2 } },
 				rareChance = OPTIONAL_RARE_CHANCE,
+				elementalChance = ELEMENTAL_CHANCE.Area3,
 				levelOffset = 1,
 			},
 		},

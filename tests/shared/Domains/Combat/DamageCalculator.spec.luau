@@ -116,4 +116,39 @@ return function(t: any)
 		expect.near(preview.crit, nonCrit.amount * Constants.BASE_CRIT_MULTIPLIER)
 		expect.near(preview.critChance, Constants.BASE_CRIT_CHANCE + 0.15)
 	end)
+
+	-- Choque: o alvo recebe mais dano, depois do crítico e antes da mitigação.
+	t.describe("target damage more (Shock)", function()
+		t.test("multiplies the final damage", function()
+			local plain = DamageCalculator.compute(hit({ NEVER_CRIT }), Random.new(1))
+			local shocked = DamageCalculator.compute(hit({ NEVER_CRIT }, { targetDamageMore = 0.15 }), Random.new(1))
+			expect.near(shocked.amount, plain.amount * 1.15)
+		end)
+
+		t.test("multiplies the crit and then the mitigation applies", function()
+			local result = DamageCalculator.compute(
+				hit({ ALWAYS_CRIT }, { targetDamageMore = 0.5, mitigation = 0.5 }),
+				Random.new(1)
+			)
+			expect.near(result.amount, 10 * Constants.BASE_CRIT_MULTIPLIER * 1.5 * 0.5)
+		end)
+
+		-- É "mais": soma-se ao dano depois da mitigação, nunca vira mitigação negativa.
+		t.test("is not undone by mitigation and cannot go below zero", function()
+			local mitigated = DamageCalculator.compute(
+				hit({ NEVER_CRIT }, { mitigation = 0.5, targetDamageMore = 0.15 }),
+				Random.new(1)
+			)
+			expect.near(mitigated.amount, 10 * 1.15 * 0.5)
+			local negative = DamageCalculator.compute(hit({ NEVER_CRIT }, { targetDamageMore = -0.5 }), Random.new(1))
+			expect.near(negative.amount, 10)
+		end)
+
+		t.test("nil means no Shock and the preview is unaffected", function()
+			local noCrit = DamageCalculator.preview(hit({ NEVER_CRIT }))
+			expect.near(noCrit.nonCrit, 10)
+			local explicit = DamageCalculator.compute(hit({ NEVER_CRIT }, { targetDamageMore = 0 }), Random.new(1))
+			expect.near(explicit.amount, 10)
+		end)
+	end)
 end

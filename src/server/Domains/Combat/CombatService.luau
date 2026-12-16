@@ -18,6 +18,7 @@ local NetModule = require(ReplicatedStorage.Shared.Core.Net.Net)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Signal = require(ReplicatedStorage.Shared.Core.Signal)
 local Types = require(ReplicatedStorage.Shared.Core.Types)
+local AilmentRules = require(ReplicatedStorage.Shared.Domains.Combat.AilmentRules)
 local CombatRules = require(ReplicatedStorage.Shared.Domains.Combat.CombatRules)
 local DamageCalculator = require(ReplicatedStorage.Shared.Domains.Combat.DamageCalculator)
 local DefenseRules = require(ReplicatedStorage.Shared.Domains.Combat.DefenseRules)
@@ -58,6 +59,9 @@ export type Combatant = {
 	alive: boolean,
 	-- Quem acertou este combatente e quando (UserId → instante; XpRules decide quem ganha XP).
 	contributors: XpRules.Contributors,
+	-- Efeitos elementais ativos (Burn/Chill/Shock; AilmentRules). Quem os aplica e remove é o
+	-- AilmentService; aqui só o Choque é lido, para o dano recebido.
+	ailments: AilmentRules.State,
 }
 
 export type HitSpec = {
@@ -96,6 +100,9 @@ local CombatService = {
 	-- (player) — os Modifiers do jogador mudaram (nível; itens/passivas depois). Quem deriva
 	-- stats do stack do jogador (ex.: energia máxima no TechniqueService) recalcula.
 	playerStatsChanged = Signal.new() :: Signal.Signal<Player, string>,
+	-- (atacante, alvo, tipo de dano, dano causado) — um golpe causou dano e o alvo seguiu vivo. O
+	-- AilmentService aplica os efeitos elementais aqui (sem dependência circular).
+	hitLanded = Signal.new() :: Signal.Signal<Combatant, Combatant, Types.DamageType, number>,
 }
 
 local net: NetModule.Net
@@ -180,6 +187,7 @@ local function newCombatant(info: CombatantInfo, getPosition: () -> Vector3, get
 		player = info.player,
 		alive = true,
 		contributors = {},
+		ailments = AilmentRules.newState(),
 	}
 end
 
@@ -293,6 +301,40 @@ function CombatService.rosterVersion(): number
 	return roster.version
 end
 
+-- Aplica `amount` de dano JÁ calculado: vida, réplica, número na tela e morte. Devolve se morreu.
+-- `attacker` pode ser nil (a fonte já saiu do jogo): a morte segue valendo, sem killer.
+local function applyDamage(
+	attacker: Combatant?,
+	target: Combatant,
+	amount: number,
+	isCrit: boolean,
+	damageType: Types.DamageType
+): boolean
+	local newHealth, died = CombatRules.applyDamage(target.health, amount)
+	target.health = newHealth
+	if died then
+		-- Antes do syncHealth: zerar a vida do Humanoid dispara Humanoid.Died, que não pode
+		-- contar esta morte de novo (onCharacterAdded).
+		target.alive = false
+	end
+	syncHealth(target)
+
+	local position = target.getPosition()
+	net.fireNear(position, Remotes.events.DamageDealt, {
+		targetId = target.id,
+		position = position,
+		amount = amount,
+		isCrit = isCrit,
+		damageType = damageType,
+	})
+
+	if died then
+		roster:remove(target)
+		CombatService.died:fire(target, attacker)
+	end
+	return died
+end
+
 -- Roubo de vida: o jogador que causou o dano cura na hora (golpes dos clones do Eco Fantasma
 -- usam o combatente do lançador, então também contam). Teto por janela em SustainRules.
 local function applyLeech(player: Player, attacker: Combatant, hit: HitSpec, damage: number)
@@ -332,6 +374,7 @@ function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitS
 		tags = hit.tags,
 		attackerStack = hit.stack or attacker.stack,
 		mitigation = DefenseRules.mitigation(target.stack, hit.damageType, target.mitigation),
+		targetDamageMore = AilmentRules.shockMore(target.ailments, os.clock()),
 	}, rng)
 
 	local attackerPlayer = attacker.player
@@ -340,29 +383,31 @@ function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitS
 		applyLeech(attackerPlayer, attacker, hit, result.amount)
 	end
 
-	local newHealth, died = CombatRules.applyDamage(target.health, result.amount)
-	target.health = newHealth
-	if died then
-		-- Antes do syncHealth: zerar a vida do Humanoid dispara Humanoid.Died, que não pode
-		-- contar esta morte de novo (onCharacterAdded).
-		target.alive = false
-	end
-	syncHealth(target)
-
-	local position = target.getPosition()
-	net.fireNear(position, Remotes.events.DamageDealt, {
-		targetId = target.id,
-		position = position,
-		amount = result.amount,
-		isCrit = result.isCrit,
-		damageType = hit.damageType,
-	})
-
-	if died then
-		roster:remove(target)
-		CombatService.died:fire(target, attacker)
+	local died = applyDamage(attacker, target, result.amount, result.isCrit, hit.damageType)
+	if not died then
+		CombatService.hitLanded:fire(attacker, target, hit.damageType, result.amount)
 	end
 	return result.amount
+end
+
+-- Dano contínuo (queimadura) já calculado: sem crítico, esquiva, roubo de vida nem novos efeitos
+-- elementais. Credita a quem causou (XP/loot) e a morte conta para ele, se ainda existir. Devolve o
+-- dano aplicado (0 se o alvo já caiu).
+function CombatService.dealDot(
+	source: Combatant?,
+	target: Combatant,
+	amount: number,
+	damageType: Types.DamageType
+): number
+	if amount <= 0 or not target.alive then
+		return 0
+	end
+	local sourcePlayer = source and source.player
+	if sourcePlayer then
+		XpRules.recordHit(target.contributors, sourcePlayer.UserId, os.clock())
+	end
+	applyDamage(source, target, amount, false, damageType)
+	return amount
 end
 
 -- Posição do alvo no instante `time` do relógio do servidor, para julgar um golpe: jogador pela

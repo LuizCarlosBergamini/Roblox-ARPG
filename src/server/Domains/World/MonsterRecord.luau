@@ -11,6 +11,7 @@ local MonsterAttacks = require(ReplicatedStorage.Shared.Domains.World.MonsterAtt
 local MonsterScaling = require(ReplicatedStorage.Shared.Domains.World.MonsterScaling)
 local MonsterSnapshot = require(ReplicatedStorage.Shared.Domains.World.MonsterSnapshot)
 local PositionHistory = require(ReplicatedStorage.Shared.Domains.Combat.PositionHistory)
+local SpeedRules = require(ReplicatedStorage.Shared.Domains.Movement.SpeedRules)
 local CombatService = require(script.Parent.Parent.Combat.CombatService)
 
 export type MonsterRecord = {
@@ -22,6 +23,8 @@ export type MonsterRecord = {
 	-- Derivados do stack do combatente (nível + raridade + mods), calculados no spawn.
 	stats: MonsterScaling.MonsterStats,
 	combatant: CombatService.Combatant,
+	-- Lentidões por fonte (Resfriamento...); a velocidade real é stats.moveSpeed × o produto.
+	speedMultipliers: SpeedRules.Multipliers,
 	position: Vector3, -- centro (rootHeight acima do chão)
 	yaw: number,
 	home: Vector3,
