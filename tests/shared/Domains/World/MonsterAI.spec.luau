@@ -200,6 +200,43 @@ return function(t: any)
 			expect.equal(state.phase, "Idle")
 		end)
 
+		-- Perdeu o alvo perto de casa (dentro da coleira): espera o tempo e volta andando.
+		t.test("returns home after losing the target for RETURN_HOME_DELAY", function()
+			local DELAY = MonsterConfig.RETURN_HOME_DELAY
+			local state = MonsterAI.newState(0)
+			-- Persegue, depois perde o alvo (longe de casa mas dentro da coleira).
+			expect.equal(MonsterAI.step(state, away(30, 32), DEF, 0).kind, "MoveTo")
+			expect.equal(MonsterAI.step(state, away(30), DEF, 1).kind, "Idle")
+			-- A espera conta da hora em que perdeu o alvo (t = 1), com borda incluída.
+			expect.equal(MonsterAI.step(state, away(30), DEF, 1 + DELAY - 0.01).kind, "Idle")
+			local action = MonsterAI.step(state, away(30), DEF, 1 + DELAY)
+			expect.equal(action.kind, "ReturnHome")
+			expect.equal(action.position, Vector3.zero)
+		end)
+
+		-- No caminho de volta um alvo novo é aceito (a fase não virou Return).
+		t.test("a target that appears on the way home is chased again", function()
+			local state = MonsterAI.newState(0)
+			MonsterAI.step(state, away(30), DEF, 0)
+			expect.equal(MonsterAI.step(state, away(30), DEF, MonsterConfig.RETURN_HOME_DELAY).kind, "ReturnHome")
+			expect.equal(MonsterAI.step(state, away(30, 32), DEF, MonsterConfig.RETURN_HOME_DELAY + 0.1).kind, "MoveTo")
+			expect.equal(state.phase, "Chase")
+		end)
+
+		-- Já em casa (dentro do raio de chegada) fica parado, por mais tempo que passe.
+		t.test("a monster already home stays idle forever", function()
+			local state = MonsterAI.newState(0)
+			expect.equal(MonsterAI.step(state, away(ARRIVE), DEF, 1000).kind, "Idle")
+			expect.equal(MonsterAI.step(state, away(0), DEF, 2000).kind, "Idle")
+		end)
+
+		-- Voltar só vale com casa conhecida.
+		t.test("without a home it just idles", function()
+			local perception = away(30)
+			perception.homePosition = nil
+			expect.equal(MonsterAI.step(MonsterAI.newState(0), perception, DEF, 1000).kind, "Idle")
+		end)
+
 		-- Sem casa (nil): sem coleira.
 		t.test("no home means no leash", function()
 			local perception = away(LEASH * 3, LEASH * 3 + 10)

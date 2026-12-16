@@ -2,7 +2,8 @@
 -- IA pura de monstro: Idle → Chase → Windup → (Strike) → Recover → Chase/Idle.
 -- O golpe é travado no início do aviso (origem, direção e ponto): sair da área avisada evita o
 -- golpe. Só persegue quem chega a até `aggroRange` ou o acertou há pouco (canTarget). Longe demais
--- de casa (coleira), desiste e volta (Return) sem aceitar alvo até chegar. Sem linha de visão até
+-- de casa (coleira), desiste e volta (Return) sem aceitar alvo até chegar. Sem alvo há
+-- RETURN_HOME_DELAY e fora de casa, também volta, mas aceitando um alvo novo no caminho. Sem linha de visão até
 -- o alvo, não ataca e pede um caminho (PathTo).
 -- Escolha do ataque (MonsterDef.attacks, em ordem de prioridade): o primeiro pronto (recarga) e
 -- no alcance. Ranged mantém `preferredRange` (foge se o alvo chega perto e não pode atacar).
@@ -268,6 +269,15 @@ function MonsterAI.step(state: AIState, perception: Perception, def: Monsters.Mo
 			setPhase(state, "Idle", now)
 		end
 		state.targetId = nil
+		-- Parado fora de casa sem alvo há um tempo: volta. A fase continua Idle, então um alvo novo
+		-- no caminho é aceito na hora (diferente da fuga da coleira, a fase Return).
+		if
+			home
+			and now - state.phaseStart >= MonsterConfig.RETURN_HOME_DELAY
+			and MonsterScheduler.beyondLeash(perception.selfPosition, home, MonsterConfig.HOME_ARRIVE_RADIUS)
+		then
+			return { kind = "ReturnHome", position = home }
+		end
 		return { kind = "Idle" }
 	end
 
