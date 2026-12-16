@@ -9,7 +9,7 @@ Bugs still to fix and checks still to run are in [`known-issues.md`](known-issue
 | Phase | What | Status | Where |
 | --- | --- | --- | --- |
 | 1 | Bug fixes | **Done** | PR #23, merged |
-| 2 | Tooltips and support compatibility | To do | |
+| 2 | Tooltips and support compatibility | **In review** | PR #27 (logic), tooltip UI PR (see below) |
 | 3 | Map research, layout and style guide | **Done** | `docs/maps/`, `docs/art/` |
 | 4 | Pack respawn and XP, potion, forge level | To do | |
 | 5 | Burn, Chill and Shock | To do | |
