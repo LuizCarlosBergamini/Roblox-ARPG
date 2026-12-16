@@ -156,10 +156,7 @@ local function drawCard(container: Instance, kind: UnlockRules.UnlockKind, id: s
 	local host = tooltips
 	if host then
 		local tooltipId = `{kind}:{id}`
-		TooltipHost.bind(host, card, tooltipId)
-		find(card, "TapTarget", "GuiButton").Activated:Connect(function()
-			TooltipHost.tap(host, tooltipId)
-		end)
+		TooltipHost.bind(host, card, tooltipId, find(card, "TapTarget", "GuiButton"))
 	end
 
 	local button = find(card, "ActionButton", "TextButton") :: TextButton

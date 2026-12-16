@@ -2,7 +2,8 @@
 -- Tooltip dos painéis de técnicas (SupportPanel, UnlockPanel, HUD). Um host por tela: clona o
 -- molde `Templates.Tooltip` (feito no Studio, §16) uma vez, mostra o conteúdo do id escolhido ao
 -- lado do cartão e o posiciona com TooltipLayout (mesma conta do tooltip dos itens).
---   • quem decide o id é TooltipPin (hover mostra, clique/toque fixa);
+--   • quem decide o id é TooltipPin (PC: hover mostra; celular: segurar o dedo no cartão mostra
+--     enquanto segura, tocar rápido não abre tooltip — TooltipConfig);
 --   • os painéis destroem e recriam os cartões a cada redesenho, então o host guarda só ids: cada
 --     redesenho chama `beginRedraw`, `bind` em cada cartão novo e `endRedraw`, que mostra de novo
 --     (conteúdo atualizado) ou solta o que sumiu;
@@ -10,6 +11,7 @@
 local UserInputService = game:GetService("UserInputService")
 
 local TooltipLayout = require(script.Parent.Parent.Items.TooltipLayout)
+local TooltipConfig = require(script.Parent.TooltipConfig)
 local TooltipPin = require(script.Parent.TooltipPin)
 
 export type Content = {
@@ -27,6 +29,8 @@ export type Host = {
 	tooltip: GuiObject?,
 	shownId: string?,
 	sizeConnection: RBXScriptConnection?,
+	pressInput: InputObject?, -- o toque que está segurando um cartão (nil = nenhum)
+	lastHold: string?, -- cartão do último toque longo (guarda do clique que chega ao soltar)
 }
 
 local TooltipHost = {
@@ -57,7 +61,7 @@ function TooltipHost.new(gui: ScreenGui, describe: (id: string) -> Content?): Ho
 	else
 		warn(`[TooltipHost] {gui.Name}.Templates.Tooltip não encontrado; sem tooltips nesta tela`)
 	end
-	return {
+	local host: Host = {
 		gui = gui,
 		describe = describe,
 		state = TooltipPin.new(),
@@ -65,7 +69,20 @@ function TooltipHost.new(gui: ScreenGui, describe: (id: string) -> Content?): Ho
 		tooltip = tooltip,
 		shownId = nil,
 		sizeConnection = nil,
+		pressInput = nil,
+		lastHold = nil,
 	}
+	-- Soltar o dedo (em qualquer lugar, mesmo com o cartão já apagado pelo redesenho) ou perder o
+	-- foco da janela encerra o toque longo.
+	UserInputService.InputEnded:Connect(function(input: InputObject)
+		if input == host.pressInput then
+			TooltipHost.endHold(host)
+		end
+	end)
+	UserInputService.WindowFocusReleased:Connect(function()
+		TooltipHost.endHold(host)
+	end)
+	return host
 end
 
 local function isTouchInput(): boolean
@@ -137,10 +154,56 @@ function TooltipHost.beginRedraw(host: Host)
 	table.clear(host.anchors)
 end
 
--- Liga hover (PC) ao cartão `anchor` e o registra com o id. O clique/toque que fixa é do chamador
--- (`togglePin`), porque cada cartão já tem o seu botão.
-function TooltipHost.bind(host: Host, anchor: GuiObject, id: string)
+function TooltipHost.endHold(host: Host)
+	host.pressInput = nil
+	if host.state.held then
+		host.state = TooltipPin.release(host.state)
+		TooltipHost.refresh(host)
+		task.delay(TooltipConfig.CLICK_GUARD, function()
+			host.lastHold = nil
+		end)
+	end
+end
+
+-- O Activated que acabou de chegar é o fim de um toque longo (e não deve escolher nada)?
+function TooltipHost.consumeHold(host: Host, id: string): boolean
+	return host.lastHold == id
+end
+
+-- Toque que começa em `target`: se o dedo ficar parado HOLD_TIME, mostra o tooltip de `id`.
+local function bindHold(host: Host, target: GuiObject, id: string)
+	target.InputBegan:Connect(function(input: InputObject)
+		if input.UserInputType ~= Enum.UserInputType.Touch or host.pressInput then
+			return
+		end
+		host.pressInput = input
+		local start = Vector2.new(input.Position.X, input.Position.Y)
+		task.delay(TooltipConfig.HOLD_TIME, function()
+			if host.pressInput ~= input then
+				return -- soltou antes
+			end
+			local moved = (Vector2.new(input.Position.X, input.Position.Y) - start).Magnitude
+			if
+				TooltipPin.holdDue(
+					TooltipConfig.HOLD_TIME,
+					TooltipConfig.HOLD_TIME,
+					moved,
+					TooltipConfig.MOVE_TOLERANCE
+				)
+			then
+				host.lastHold = id
+				host.state = TooltipPin.hold(host.state, id)
+				TooltipHost.refresh(host)
+			end
+		end)
+	end)
+end
+
+-- Liga o tooltip ao cartão `anchor` com o id: hover (PC) e toque longo (celular). `touchTarget` é o
+-- botão que recebe o toque quando não é o próprio cartão (o TapTarget por cima dele).
+function TooltipHost.bind(host: Host, anchor: GuiObject, id: string, touchTarget: GuiObject?)
 	host.anchors[id] = anchor
+	bindHold(host, touchTarget or anchor, id)
 	anchor.MouseEnter:Connect(function()
 		if isTouchInput() then
 			return
@@ -152,19 +215,6 @@ function TooltipHost.bind(host: Host, anchor: GuiObject, id: string)
 		host.state = TooltipPin.leave(host.state, id)
 		TooltipHost.refresh(host)
 	end)
-end
-
-function TooltipHost.togglePin(host: Host, id: string)
-	host.state = TooltipPin.toggle(host.state, id)
-	TooltipHost.refresh(host)
-end
-
--- Toque/clique num alvo de toque. Só o toque fixa: no PC o hover já mostra, e fixar com o clique
--- deixaria o tooltip preso ao sair do cartão (clicar no cartão do suporte serve para escolhê-lo).
-function TooltipHost.tap(host: Host, id: string)
-	if isTouchInput() then
-		TooltipHost.togglePin(host, id)
-	end
 end
 
 -- Fim do redesenho: solta o que sumiu e mostra de novo o que ficou (números atualizados).
