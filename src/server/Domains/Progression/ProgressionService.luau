@@ -129,8 +129,10 @@ local function onMonsterDied(death: MonsterDeath)
 	local contributors = combat.contributorsOf(death.combatant)
 	for _, userId in XpRules.recipients(contributors, positions, death.position, os.clock()) do
 		local player = Players:GetPlayerByUserId(userId)
-		if player then
-			ProgressionService.grantXp(player, amount)
+		local level = player and ProgressionService.levelOf(player)
+		if player and level then
+			-- Monstro bem abaixo do nível de quem matou rende muito menos (XpRules.levelGapMultiplier).
+			ProgressionService.grantXp(player, XpRules.scaledXp(amount, level, death.level))
 		end
 	end
 end

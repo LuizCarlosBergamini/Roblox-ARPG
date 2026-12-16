@@ -235,4 +235,76 @@ return function(t: any)
 			expect.deepEqual(AreaRules.packRoster({}), {})
 		end)
 	end)
+
+	t.describe("pack respawn", function()
+		-- Pacote recém-criado: com vivos, sem relógio de limpeza.
+		t.test("a fresh pack has living monsters and no clear time", function()
+			local pack = AreaRules.newPack(3)
+			expect.equal(pack.alive, 3)
+			expect.equal(pack.clearedAt, nil)
+			expect.falsy(AreaRules.packReady(pack, 1000, 180, false))
+		end)
+
+		-- Só o último a morrer marca o instante de limpeza.
+		t.test("the last death marks when the pack was cleared", function()
+			local pack = AreaRules.newPack(2)
+			AreaRules.packKilled(pack, 10)
+			expect.equal(pack.alive, 1)
+			expect.equal(pack.clearedAt, nil)
+			AreaRules.packKilled(pack, 25)
+			expect.equal(pack.alive, 0)
+			expect.equal(pack.clearedAt, 25)
+		end)
+
+		-- Mortes a mais (ex.: o despawn do reinício) não quebram a conta nem mexem no relógio.
+		t.test("extra deaths on an empty pack change nothing", function()
+			local pack = AreaRules.newPack(1)
+			AreaRules.packKilled(pack, 5)
+			AreaRules.packKilled(pack, 99)
+			expect.equal(pack.alive, 0)
+			expect.equal(pack.clearedAt, 5)
+		end)
+
+		-- O atraso conta da limpeza; exatamente no limite já vale, um pouco antes não.
+		t.test("ready only after the delay, edge included", function()
+			local pack = AreaRules.newPack(1)
+			AreaRules.packKilled(pack, 100)
+			expect.falsy(AreaRules.packReady(pack, 279.9, 180, false))
+			expect.truthy(AreaRules.packReady(pack, 280, 180, false))
+			expect.truthy(AreaRules.packReady(pack, 500, 180, false))
+		end)
+
+		-- Gente por perto adia sem perder o relógio: assim que sair, renasce.
+		t.test("a player nearby only postpones the respawn", function()
+			local pack = AreaRules.newPack(1)
+			AreaRules.packKilled(pack, 0)
+			expect.falsy(AreaRules.packReady(pack, 1000, 180, true))
+			expect.truthy(AreaRules.packReady(pack, 1000, 180, false))
+		end)
+
+		-- Pacote recriado zera o relógio e nunca fica pronto enquanto tem vivos.
+		t.test("a respawned pack is not ready until it is cleared again", function()
+			local pack = AreaRules.newPack(2)
+			AreaRules.packKilled(pack, 0)
+			AreaRules.packKilled(pack, 1)
+			AreaRules.packSpawned(pack, 2)
+			expect.equal(pack.clearedAt, nil)
+			expect.falsy(AreaRules.packReady(pack, 10000, 180, false))
+		end)
+
+		-- Spawn sem nenhum monstro criado (falha do serviço) não vira "limpo": evita laço de respawn.
+		t.test("a spawn that created nothing never becomes ready", function()
+			local pack = AreaRules.newPack(0)
+			AreaRules.packSpawned(pack, 0)
+			expect.falsy(AreaRules.packReady(pack, 10000, 180, false))
+		end)
+
+		t.test("anyoneNear uses the XZ plane and an inclusive radius", function()
+			local center = Vector3.new(0, 5, 0)
+			expect.truthy(AreaRules.anyoneNear(center, { Vector3.new(90, 100, 0) }, 90))
+			expect.falsy(AreaRules.anyoneNear(center, { Vector3.new(90.1, 0, 0) }, 90))
+			expect.truthy(AreaRules.anyoneNear(center, { Vector3.new(500, 0, 0), Vector3.new(3, 0, 4) }, 5))
+			expect.falsy(AreaRules.anyoneNear(center, {}, 90))
+		end)
+	end)
 end
