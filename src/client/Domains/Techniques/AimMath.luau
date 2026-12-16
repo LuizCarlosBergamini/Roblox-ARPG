@@ -79,4 +79,16 @@ function AimMath.stickToWorld(stick: Vector2, cameraYaw: number): Vector3
 	return AimMath.flatUnit(world) or forward
 end
 
+-- O que fazer ao encerrar uma mira por toque. Carga: sempre solta (o servidor encerra a carga, mesmo
+-- cancelada). Instantânea: lança ao soltar o dedo; cancelada (morreu, voltou do app, janela sem
+-- foco) não lança nada.
+export type AimEnd = "Release" | "Cast" | "None"
+
+function AimMath.aimEnd(charging: boolean, cancelled: boolean): AimEnd
+	if charging then
+		return "Release"
+	end
+	return if cancelled then "None" else "Cast"
+end
+
 return AimMath

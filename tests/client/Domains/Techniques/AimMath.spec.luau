@@ -112,4 +112,13 @@ return function(t: any)
 			expect.near(direction.Y, 0)
 		end)
 	end)
+
+	-- Ao encerrar a mira: carga sempre solta; instantânea só lança se não foi cancelada.
+	-- Perder o foco da janela com o dedo no botão cancela: a mira não pode ficar presa.
+	t.test("aimEnd releases charges, casts on release and drops cancelled instant casts", function()
+		expect.equal(AimMath.aimEnd(true, false), "Release")
+		expect.equal(AimMath.aimEnd(true, true), "Release")
+		expect.equal(AimMath.aimEnd(false, false), "Cast")
+		expect.equal(AimMath.aimEnd(false, true), "None")
+	end)
 end
