@@ -25,6 +25,8 @@ local ClientDomains = StarterPlayer.StarterPlayerScripts.Client.Domains
 local CameraConfig = require(ClientDomains.Camera.CameraConfig)
 local MovementController = require(ClientDomains.Movement.MovementController)
 local InputController = require(ClientDomains.Input.InputController)
+local AilmentController = require(ClientDomains.Combat.AilmentController)
+local Ailments = require(ReplicatedStorage.Shared.Domains.Combat.Data.Ailments)
 local TouchAimController = require(ClientDomains.Input.TouchAimController)
 local HUDController = require(ClientDomains.HUD.HUDController)
 local CombatFeedbackController = require(ClientDomains.Combat.CombatFeedbackController)
@@ -425,6 +427,29 @@ return function(t: any)
 		end
 	end)
 
+	-- Efeitos elementais: um template de VFX por efeito (um Attachment com partículas, clonado no corpo do
+	-- alvo) e a fileira de ícones da HUD com um ícone por efeito.
+	t.test("every ailment has a VFX template and a HUD icon", function()
+		for _, kind in Ailments.KINDS do
+			local template = vfx(AilmentController.vfxName(kind))
+			if not template:IsA("Attachment") then
+				error(`{template:GetFullName()} deveria ser um Attachment (o código o prende no corpo do alvo)`)
+			end
+			local emitter = template:FindFirstChildWhichIsA("ParticleEmitter", true)
+			if not emitter then
+				error(`{template:GetFullName()} precisa de um ParticleEmitter`)
+			end
+		end
+		local hud = StarterGui:FindFirstChild("HUD") :: Instance
+		local row = expectChild(hud, AilmentController.ICONS, "GuiObject")
+		for _, kind in Ailments.KINDS do
+			local icon = expectChild(row, kind, "GuiObject")
+			for partName, className in AilmentController.ICON_PARTS do
+				expectChild(icon, partName, className)
+			end
+		end
+	end)
+
 	-- Cada botão de toque esperado existe em StarterGui.MobileControls, com StringKey válida,
 	-- mais o joystick de mira.
 	t.test("MobileControls has every touch button and the aim stick", function()
@@ -478,7 +503,7 @@ return function(t: any)
 			end
 		end
 		local hud = StarterGui:FindFirstChild("HUD") :: Instance
-		for _, name in { "HealthBar", "EnergyBar", "XpBar" } do
+		for _, name in { "HealthBar", "EnergyBar", "XpBar", AilmentController.ICONS } do
 			local bar = hud:FindFirstChild(name, true) :: GuiObject
 			add(bar, bar:GetAttribute("TouchPosition") :: any)
 		end
