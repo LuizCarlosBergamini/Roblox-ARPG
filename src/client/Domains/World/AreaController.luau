@@ -3,6 +3,8 @@
 --   • portão de mão única: Workspace.<AreaId>.BossGate fica sólido SÓ neste cliente quando o
 --     jogador local é participante (a física do personagem é do cliente); durante a luta o portão
 --     muda de transparência para todos (Attributes LockedTransparency/OpenTransparency, §16);
+--   • nome da área: StarterGui.AreaBanner por `Duration` s ao ativar o primeiro checkpoint de uma
+--     área (RespawnRules.announcesArea);
 --   • faixa de vitória: StarterGui.Banner (Label com Attribute StringKey) por `Duration` s;
 --   • previsão de acerto: de fora da arena o chefe não leva dano (canHitMonster);
 --   • checkpoints (Workspace.<AreaId>.Checkpoints/<Part>): o ativo do jogador local fica com a
@@ -10,6 +12,7 @@
 -- O servidor garante a regra de qualquer jeito (participante fora da arena volta para dentro).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
@@ -28,6 +31,11 @@ local AreaController = {
 	CHECKPOINTS_NAME = "Checkpoints",
 	BANNER_NAME = "Banner",
 	BANNER_LABEL = "Label",
+	AREA_BANNER_NAME = "AreaBanner", -- faixa com o nome da área (Label: mesmo nome de BANNER_LABEL)
+	AREA_BANNER_SPEC = table.freeze({
+		Duration = { default = 3, min = 0.5, max = 30 }, -- tempo total na tela (s)
+		FadeTime = { default = 0.4, min = 0, max = 5 }, -- entrada e saída (s)
+	} :: Attributes.Spec),
 	GATE_SPEC = table.freeze({
 		LockedTransparency = { default = 0.2, min = 0, max = 1 },
 		OpenTransparency = { default = 0.8, min = 0, max = 1 },
@@ -51,6 +59,7 @@ local latest: { [string]: Remotes.BossFightPayload } = {}
 -- Checkpoint ativo do jogador local (nil = nenhum).
 local activeCheckpoint: RespawnRules.ActiveCheckpoint? = nil
 local bannerToken = 0
+local areaBannerToken = 0
 
 local function applyGate(gate: BasePart, payload: Remotes.BossFightPayload)
 	local values = Attributes.read(gate, AreaController.GATE_SPEC)
@@ -133,6 +142,36 @@ local function showBanner()
 	end)
 end
 
+-- Faixa com o nome da área ao entrar nela: aparece e some com fade, sem bloquear a tela.
+local function showAreaName(areaId: string)
+	local gui = player:WaitForChild("PlayerGui"):FindFirstChild(AreaController.AREA_BANNER_NAME)
+	if not gui or not gui:IsA("ScreenGui") then
+		return
+	end
+	local label = gui:FindFirstChild(AreaController.BANNER_LABEL, true)
+	if not label or not label:IsA("TextLabel") then
+		return
+	end
+	local values = Attributes.read(gui, AreaController.AREA_BANNER_SPEC)
+	label.Text = Strings.get(`area.{areaId}.name`)
+	areaBannerToken += 1
+	local token = areaBannerToken
+	label.TextTransparency = 1
+	gui.Enabled = true
+	local fade = math.min(values.FadeTime, values.Duration / 2)
+	TweenService:Create(label, TweenInfo.new(fade), { TextTransparency = 0 }):Play()
+	task.delay(values.Duration - fade, function()
+		if token == areaBannerToken then
+			TweenService:Create(label, TweenInfo.new(fade), { TextTransparency = 1 }):Play()
+		end
+	end)
+	task.delay(values.Duration, function()
+		if token == areaBannerToken then
+			gui.Enabled = false
+		end
+	end)
+end
+
 local function onBossFight(payload: Remotes.BossFightPayload)
 	local previous = latest[payload.areaId]
 	latest[payload.areaId] = payload
@@ -170,6 +209,9 @@ end
 
 local function onCheckpointReached(payload: Remotes.CheckpointReachedPayload)
 	local previous = activeCheckpoint
+	if RespawnRules.announcesArea(previous, payload) then
+		showAreaName(payload.areaId)
+	end
 	activeCheckpoint = RespawnRules.nextActive(previous, payload)
 	watchArea(payload.areaId)
 	applyCheckpoints(payload.areaId)
