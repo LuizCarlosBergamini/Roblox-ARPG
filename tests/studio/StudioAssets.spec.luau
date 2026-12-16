@@ -207,6 +207,18 @@ return function(t: any)
 		end
 	end)
 
+	-- O inventário fica encaixado ao lado da forja e seus tooltips (comparação) podem passar por cima
+	-- dela: ele precisa ficar na frente, senão a forja (mesma ordem) cobre o tooltip.
+	t.test("InventoryPanel is drawn above ForgePanel", function()
+		local inventory = StarterGui:FindFirstChild("InventoryPanel")
+		local forge = StarterGui:FindFirstChild("ForgePanel")
+		expect.truthy(inventory and inventory:IsA("ScreenGui"))
+		expect.truthy(forge and forge:IsA("ScreenGui"))
+		if (inventory :: ScreenGui).DisplayOrder <= (forge :: ScreenGui).DisplayOrder then
+			error("InventoryPanel.DisplayOrder precisa ser maior que o de ForgePanel (tooltip acima da forja)")
+		end
+	end)
+
 	-- Tela de inventário: peças, moldes escondidos, Attributes e StringKeys válidas; os ícones
 	-- de slot (Config.ItemIcons, um por iconKey de EquipmentSlots) e as cores por raridade
 	-- (Config.Loot, as mesmas do rótulo no chão) existem.
