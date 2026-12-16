@@ -15,6 +15,7 @@ local TweenService = game:GetService("TweenService")
 
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
+local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
 local Constants = require(ReplicatedStorage.Shared.Core.Constants)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local FlashDedupe = require(ReplicatedStorage.Shared.Domains.Combat.FlashDedupe)
@@ -35,6 +36,7 @@ local CombatFeedbackController = {
 		IceColor = { default = Color3.fromRGB(120, 210, 255) },
 		LightningColor = { default = Color3.fromRGB(255, 240, 90) },
 		ShadowColor = { default = Color3.fromRGB(190, 110, 255) },
+		ImmuneColor = { default = Color3.fromRGB(170, 170, 170) }, -- texto "Imune"
 	} :: Attributes.Spec),
 	HIT_FLASH_SPEC = table.freeze({
 		Duration = { default = 0.12, min = 0 },
@@ -68,20 +70,21 @@ local function anchorAt(position: Vector3): Attachment
 	return attachment
 end
 
-local function showDamageNumber(payload: Remotes.DamageDealtPayload)
+-- Número flutuante em `position`: dano (cor do tipo, "!" e tamanho maior no crítico) ou "Imune".
+local function showFloatingText(position: Vector3, text: string, colorName: string, isCrit: boolean)
 	local template = VfxTemplates.get("DamageNumber")
 	if not template or not template:IsA("BillboardGui") then
 		return
 	end
 	local values = Attributes.read(template, CombatFeedbackController.DAMAGE_NUMBER_SPEC)
 	local billboard = template:Clone()
-	local anchor = anchorAt(payload.position + Vector3.new(0, 2, 0))
+	local anchor = anchorAt(position + Vector3.new(0, 2, 0))
 	billboard.Adornee = anchor
 	local label = billboard:FindFirstChild("Label")
 	if label and label:IsA("TextLabel") then
-		label.Text = tostring(math.floor(payload.amount + 0.5)) .. (if payload.isCrit then "!" else "")
-		label.TextColor3 = values[`{payload.damageType}Color`] or values.PhysicalColor
-		if payload.isCrit then
+		label.Text = text .. (if isCrit then "!" else "")
+		label.TextColor3 = values[colorName] or values.PhysicalColor
+		if isCrit then
 			billboard.Size = UDim2.new(
 				billboard.Size.X.Scale * values.CritScale,
 				billboard.Size.X.Offset * values.CritScale,
@@ -100,6 +103,15 @@ local function showDamageNumber(payload: Remotes.DamageDealtPayload)
 		billboard:Destroy()
 		anchor:Destroy()
 	end)
+end
+
+local function showDamageNumber(payload: Remotes.DamageDealtPayload)
+	showFloatingText(
+		payload.position,
+		tostring(math.floor(payload.amount + 0.5)),
+		`{payload.damageType}Color`,
+		payload.isCrit
+	)
 end
 
 local function flash(model: Model)
@@ -275,6 +287,10 @@ function CombatFeedbackController:init(context)
 		if model then
 			flash(model)
 		end
+	end)
+	-- Golpe recusado pela regra do alvo (chefe fora da arena): só o texto, sem piscar nem dano.
+	ctx.net.onClient(Remotes.events.HitImmune, function(payload: Remotes.HitImmunePayload)
+		showFloatingText(payload.position, Strings.get("combat.immune"), "ImmuneColor", false)
 	end)
 	ctx.net.onClient(Remotes.events.MonsterTelegraph, showTelegraph)
 end

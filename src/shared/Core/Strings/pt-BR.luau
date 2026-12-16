@@ -101,6 +101,7 @@ local strings: { [string]: string } = {
 	["death.respawn.Checkpoint"] = "Renascer no checkpoint",
 	["death.respawn.ArenaEntrance"] = "Renascer na entrada da arena",
 
+	["combat.immune"] = "Imune",
 	["hud.health"] = "Vida",
 	["hud.energy"] = "Energia",
 	["hud.notEnoughEnergy"] = "Energia insuficiente!",

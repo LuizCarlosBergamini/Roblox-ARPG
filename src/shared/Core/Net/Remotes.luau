@@ -172,6 +172,8 @@ export type EchoEndedPayload = { casterId: number, techniqueId: string }
 -- `at` (opcional): instante do servidor em que terminou; projéteis de monstro somem quando o
 -- relógio dos monstros alcança `at` (sem ele, somem ao chegar o evento).
 export type ProjectileEndedPayload = { id: number, position: Vector3, at: number? }
+-- Golpe recusado pela regra do alvo (chefe fora da arena): o cliente mostra "Imune".
+export type HitImmunePayload = { targetId: number, position: Vector3 }
 export type DamageDealtPayload = {
 	targetId: number, -- Attribute CombatantId do Model atingido
 	position: Vector3,
@@ -521,6 +523,12 @@ local events = {
 		direction = "ToClient",
 		reliable = false,
 	}) :: Event<DamageDealtPayload>,
+
+	-- Visual: o golpe não valeu (alvo imune naquele momento). Só para jogadores perto.
+	HitImmune = define("HitImmune", {
+		direction = "ToClient",
+		reliable = false,
+	}) :: Event<HitImmunePayload>,
 
 	-- Visual: aviso do golpe de um monstro (disco/faixas). Só para jogadores perto (Net.fireNear).
 	MonsterTelegraph = define("MonsterTelegraph", {
