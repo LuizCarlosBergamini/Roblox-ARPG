@@ -182,12 +182,46 @@ return function(t: any)
 			expect.equal(state.targetId, nil)
 		end)
 
-		-- Voltando, ignora alvos mesmo dentro do aggro até chegar em casa.
-		t.test("ignores targets while returning until it gets home", function()
+		-- Voltando, ignora alvos enquanto o monstro ainda está além da coleira, mesmo dentro do aggro.
+		t.test("ignores targets while returning from beyond the leash", function()
 			local state = MonsterAI.newState(0)
 			MonsterAI.step(state, away(LEASH + 1, LEASH + 10), DEF, 0)
-			expect.equal(MonsterAI.step(state, away(20, 22), DEF, 1).kind, "ReturnHome")
-			-- Em casa (borda incluída): volta a aceitar alvo no mesmo passo.
+			expect.equal(MonsterAI.step(state, away(LEASH + 5, LEASH + 7), DEF, 1).kind, "ReturnHome")
+			expect.equal(state.phase, "Return")
+		end)
+
+		-- Dentro da coleira de novo, um jogador ao alcance (também dentro dela) volta a ser perseguido
+		-- no caminho de casa; ao perdê-lo, o monstro retoma a volta.
+		t.test("a player in range inside the leash is chased again on the way home", function()
+			local state = MonsterAI.newState(0)
+			MonsterAI.step(state, away(LEASH + 1, LEASH + 10), DEF, 0)
+			local action = MonsterAI.step(state, away(20, 22), DEF, 1)
+			expect.equal(action.kind, "BeginWindup")
+			expect.equal(state.targetId, 7)
+			-- Perdeu o alvo de novo (fora do aggro): depois do delay volta para casa.
+			expect.equal(MonsterAI.step(state, away(20), DEF, 20).kind, "Idle")
+			expect.equal(MonsterAI.step(state, away(20), DEF, 20 + MonsterConfig.RETURN_HOME_DELAY).kind, "ReturnHome")
+		end)
+
+		-- O jogador também precisa estar dentro da coleira: senão o monstro seria arrastado para longe.
+		t.test("a player beyond the leash is still ignored on the way home", function()
+			local state = MonsterAI.newState(0)
+			MonsterAI.step(state, away(LEASH + 1, LEASH + 10), DEF, 0)
+			-- Monstro dentro da coleira (60), jogador a 15 dele mas fora dela (75).
+			expect.equal(MonsterAI.step(state, away(LEASH - 10, LEASH + 5), DEF, 1).kind, "ReturnHome")
+		end)
+
+		-- Bordas da coleira: monstro ou jogador exatamente nela ainda valem (a regra é "além de").
+		t.test("the leash edge itself still counts as inside", function()
+			local state = MonsterAI.newState(0)
+			MonsterAI.step(state, away(LEASH + 1, LEASH + 10), DEF, 0)
+			expect.equal(MonsterAI.step(state, away(LEASH, LEASH - 20), DEF, 1).kind, "MoveTo")
+		end)
+
+		-- Chegar em casa (borda incluída) volta a aceitar alvo no mesmo passo.
+		t.test("arriving home accepts a target in the same step", function()
+			local state = MonsterAI.newState(0)
+			MonsterAI.step(state, away(LEASH + 1, LEASH + 10), DEF, 0)
 			local home = MonsterAI.step(state, away(ARRIVE, ARRIVE + 3), DEF, 2)
 			expect.equal(home.kind, "BeginWindup")
 		end)
@@ -198,6 +232,43 @@ return function(t: any)
 			MonsterAI.step(state, away(LEASH + 1), DEF, 0)
 			expect.equal(MonsterAI.step(state, away(0), DEF, 1).kind, "Idle")
 			expect.equal(state.phase, "Idle")
+		end)
+
+		-- Perdeu o alvo perto de casa (dentro da coleira): espera o tempo e volta andando.
+		t.test("returns home after losing the target for RETURN_HOME_DELAY", function()
+			local DELAY = MonsterConfig.RETURN_HOME_DELAY
+			local state = MonsterAI.newState(0)
+			-- Persegue, depois perde o alvo (longe de casa mas dentro da coleira).
+			expect.equal(MonsterAI.step(state, away(30, 32), DEF, 0).kind, "MoveTo")
+			expect.equal(MonsterAI.step(state, away(30), DEF, 1).kind, "Idle")
+			-- A espera conta da hora em que perdeu o alvo (t = 1), com borda incluída.
+			expect.equal(MonsterAI.step(state, away(30), DEF, 1 + DELAY - 0.01).kind, "Idle")
+			local action = MonsterAI.step(state, away(30), DEF, 1 + DELAY)
+			expect.equal(action.kind, "ReturnHome")
+			expect.equal(action.position, Vector3.zero)
+		end)
+
+		-- No caminho de volta um alvo novo é aceito (a fase não virou Return).
+		t.test("a target that appears on the way home is chased again", function()
+			local state = MonsterAI.newState(0)
+			MonsterAI.step(state, away(30), DEF, 0)
+			expect.equal(MonsterAI.step(state, away(30), DEF, MonsterConfig.RETURN_HOME_DELAY).kind, "ReturnHome")
+			expect.equal(MonsterAI.step(state, away(30, 32), DEF, MonsterConfig.RETURN_HOME_DELAY + 0.1).kind, "MoveTo")
+			expect.equal(state.phase, "Chase")
+		end)
+
+		-- Já em casa (dentro do raio de chegada) fica parado, por mais tempo que passe.
+		t.test("a monster already home stays idle forever", function()
+			local state = MonsterAI.newState(0)
+			expect.equal(MonsterAI.step(state, away(ARRIVE), DEF, 1000).kind, "Idle")
+			expect.equal(MonsterAI.step(state, away(0), DEF, 2000).kind, "Idle")
+		end)
+
+		-- Voltar só vale com casa conhecida.
+		t.test("without a home it just idles", function()
+			local perception = away(30)
+			perception.homePosition = nil
+			expect.equal(MonsterAI.step(MonsterAI.newState(0), perception, DEF, 1000).kind, "Idle")
 		end)
 
 		-- Sem casa (nil): sem coleira.

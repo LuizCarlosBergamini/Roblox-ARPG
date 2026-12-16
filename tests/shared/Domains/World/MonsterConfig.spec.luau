@@ -63,6 +63,7 @@ return function(t: any)
 	-- Raios coerentes: casa < coleira; parar dentro do alcance (fração ≤ 1).
 	t.test("radii and fractions are coherent", function()
 		expect.truthy(C.HOME_ARRIVE_RADIUS < C.LEASH_RADIUS)
+		expect.truthy(C.RETURN_HOME_DELAY > 0)
 		expect.truthy(C.ATTACK_STOP_FRACTION <= 1)
 		expect.truthy(C.PATH_WAYPOINT_REACH < C.SPATIAL_CELL)
 		-- Quem vê o monstro recebe também os avisos dele (fireNear usa o raio de VFX).
