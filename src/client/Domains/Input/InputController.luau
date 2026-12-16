@@ -42,6 +42,11 @@ local SUPPORT_PANEL_KEY = Enum.KeyCode.K
 local UNLOCK_PANEL_KEY = Enum.KeyCode.L
 local INVENTORY_PANEL_KEY = Enum.KeyCode.I
 local FORGE_PANEL_KEY = Enum.KeyCode.G
+-- Rolamento. Shift fica livre de propósito: o inventário o usa para comparar itens.
+local DODGE_KEYS: { Enum.KeyCode } = {
+	Enum.KeyCode.Space,
+	Enum.KeyCode.ButtonB,
+}
 -- Poção de vida (a tecla 1 do PC; no controle, o direcional para baixo).
 local POTION_KEY = Enum.KeyCode.One
 local POTION_GAMEPAD = Enum.KeyCode.DPadDown
@@ -66,6 +71,7 @@ local InputController = {
 	name = "InputController",
 	TOUCH_BUTTONS = TOUCH_BUTTONS,
 	TECHNIQUE_KEYS = TECHNIQUE_KEYS,
+	DODGE_KEYS = DODGE_KEYS,
 	POTION_KEY = POTION_KEY,
 	-- (action, value, direction?):
 	--   Dodge → 1; Zoom → +1 aproxima, −1 afasta;
@@ -190,9 +196,7 @@ function InputController:start()
 		onDodgeAction,
 		false, -- botão de toque vem do Studio (MobileControls), não do ContextActionService
 		Enum.ContextActionPriority.High.Value,
-		Enum.KeyCode.Space,
-		Enum.KeyCode.LeftShift,
-		Enum.KeyCode.ButtonB
+		table.unpack(DODGE_KEYS)
 	)
 
 	local techniqueInputs: { Enum.KeyCode } = table.clone(TECHNIQUE_KEYS)
