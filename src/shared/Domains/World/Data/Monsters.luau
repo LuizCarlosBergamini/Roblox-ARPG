@@ -66,7 +66,7 @@ export type MonsterDef = {
 	attacks: { MonsterAttack },
 	preferredRange: number?, -- Ranged: distância que tenta manter
 	boss: BossConfig?, -- Boss: rotação e fúria
-	xpReward: number, -- XP base no nível 1 (escala e raridade entram na fase de XP)
+	xpReward: number, -- XP base no nível 1 (escala por nível: XpRewards.monsterXpGrowth; raridade: xpMultiplier)
 }
 
 local Monsters: { [string]: MonsterDef } = {
@@ -96,7 +96,7 @@ local Monsters: { [string]: MonsterDef } = {
 				tags = { "Melee", "Area" },
 			},
 		},
-		xpReward = 10,
+		xpReward = 8,
 	},
 
 	-- À distância: mantém distância e cospe um projétil lento (dá para desviar andando ou rolando).
@@ -129,7 +129,7 @@ local Monsters: { [string]: MonsterDef } = {
 			},
 		},
 		preferredRange = 22,
-		xpReward = 12,
+		xpReward = 10,
 	},
 
 	-- Rápido e frágil: anda em grupo e dá um bote curto em linha.
@@ -162,7 +162,7 @@ local Monsters: { [string]: MonsterDef } = {
 				tags = { "Melee" },
 			},
 		},
-		xpReward = 7,
+		xpReward = 6,
 	},
 
 	-- Chefe: pancada em área, investida em linha e anel de projéteis. Em fúria (≤ 50% de vida)
@@ -230,7 +230,7 @@ local Monsters: { [string]: MonsterDef } = {
 			rotation = { "Slam", "Charge", "Nova" },
 			enragedRotation = { "Slam", "Charge", "Slam", "Nova" },
 		},
-		xpReward = 250,
+		xpReward = 170,
 	},
 }
 

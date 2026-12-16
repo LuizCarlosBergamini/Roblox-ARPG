@@ -72,13 +72,23 @@ type Fight = {
 	bossDead: boolean,
 }
 
+-- Um marcador de pacote no mapa e o estado dele (quantos vivos, quando foi limpo).
+type PackRuntime = {
+	marker: BasePart,
+	packId: string,
+	def: WorldTypes.PackDef,
+	radius: number,
+	state: AreaRules.PackState,
+}
+
 type Area = {
 	def: WorldTypes.AreaDef,
 	folder: Instance,
 	entrance: BasePart,
 	checkpoints: { RespawnRules.Checkpoint },
 	checkpointParts: { [string]: BasePart },
-	monsters: { [number]: string }, -- monstros vivos dos pacotes: id → packId
+	packs: { PackRuntime },
+	monsters: { [number]: PackRuntime }, -- monstros vivos dos pacotes: id → pacote
 	fight: Fight?, -- nil = área sem chefe
 }
 
@@ -95,7 +105,8 @@ local reached: { [number]: { area: Area, id: string } } = {}
 -- UserId → luta de chefe em que o jogador estava quando morreu (até renascer).
 local fallen: { [number]: Fight } = {}
 
-local function spawnPacks(area: Area)
+-- Lê os marcadores de Workspace.<Area>.Packs (uma vez, no setup).
+local function collectPacks(area: Area)
 	local packs = area.folder:FindFirstChild(AreaService.PARTS.Packs)
 	if not packs then
 		return
@@ -112,16 +123,54 @@ local function spawnPacks(area: Area)
 			warn(`[AreaService] {marker:GetFullName()}: pacote desconhecido "{packId}" em {def.id}`)
 			continue
 		end
-		local roster = AreaRules.packRoster(pack.monsters)
-		local positions = AreaRules.formation(marker.Position, #roster, values.Radius)
-		for index, monsterId in roster do
-			local cframe = CFrame.new(positions[index]) * marker.CFrame.Rotation
-			local id = monsterService.spawn(monsterId, cframe, {
-				level = def.level + pack.levelOffset,
-				rareChance = pack.rareChance,
-			})
-			if id then
-				area.monsters[id] = packId
+		table.insert(
+			area.packs,
+			{ marker = marker, packId = packId, def = pack, radius = values.Radius, state = AreaRules.newPack(0) }
+		)
+	end
+end
+
+-- Cria os monstros de um pacote no marcador dele (spawn inicial, reinício da área e renascimento).
+local function spawnPack(area: Area, pack: PackRuntime)
+	local roster = AreaRules.packRoster(pack.def.monsters)
+	local positions = AreaRules.formation(pack.marker.Position, #roster, pack.radius)
+	local spawned = 0
+	for index, monsterId in roster do
+		local cframe = CFrame.new(positions[index]) * pack.marker.CFrame.Rotation
+		local id = monsterService.spawn(monsterId, cframe, {
+			level = area.def.level + pack.def.levelOffset,
+			rareChance = pack.def.rareChance,
+		})
+		if id then
+			area.monsters[id] = pack
+			spawned += 1
+		end
+	end
+	AreaRules.packSpawned(pack.state, spawned)
+end
+
+local function spawnPacks(area: Area)
+	for _, pack in area.packs do
+		spawnPack(area, pack)
+	end
+end
+
+-- Pacote inteiro morto há tempo e sem jogador perto: renasce (AreaRules.packReady).
+local function respawnPacks(area: Area, positions: { [Player]: Vector3 }, now: number)
+	local near: { Vector3 } = {}
+	local listed = false
+	for _, pack in area.packs do
+		local def = pack.def
+		if AreaRules.packReady(pack.state, now, def.respawnDelay, false) then
+			-- A lista de posições só é montada quando algum pacote já venceu o relógio.
+			if not listed then
+				listed = true
+				for _, position in positions do
+					table.insert(near, position)
+				end
+			end
+			if not AreaRules.anyoneNear(pack.marker.Position, near, def.respawnClearRadius) then
+				spawnPack(area, pack)
 			end
 		end
 	end
@@ -324,6 +373,7 @@ local function onHeartbeat(dt: number)
 	local positions = livePositions()
 	for _, area in areas do
 		touchCheckpoints(area, positions)
+		respawnPacks(area, positions, now)
 		if area.fight then
 			stepFight(area, area.fight, positions, now)
 		end
@@ -388,9 +438,11 @@ local function setupArea(def: WorldTypes.AreaDef): Area?
 		entrance = entrance,
 		checkpoints = checkpoints,
 		checkpointParts = checkpointParts,
+		packs = {},
 		monsters = {},
 		fight = fight,
 	}
+	collectPacks(area)
 	spawnPacks(area)
 	if fight then
 		applyBossPortal(area, fight)
@@ -486,7 +538,11 @@ function AreaService:start()
 
 	monsterService.removed:connect(function(id: number)
 		for _, area in areas do
-			area.monsters[id] = nil
+			local pack = area.monsters[id]
+			if pack then
+				area.monsters[id] = nil
+				AreaRules.packKilled(pack.state, os.clock())
+			end
 		end
 	end)
 	combat.died:connect(function(combatant)
