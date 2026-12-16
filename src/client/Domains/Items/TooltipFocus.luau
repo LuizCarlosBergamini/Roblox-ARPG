@@ -36,6 +36,14 @@ function TooltipFocus.resolve(input: Input): Focus?
 	return nil
 end
 
+-- A comparação por segurar está ligada? Shift apertado (PC) ou um toque longo em andamento: o dedo
+-- que disparou o toque longo ainda está no item e não virou arrastar. Derivado do estado do toque a
+-- cada desenho (nunca guardado), para um arrastar depois do toque longo desligá-la na hora e nada
+-- ficar preso depois de soltar.
+function TooltipFocus.compareActive(shiftDown: boolean, press: { longPressed: boolean, dragging: boolean }?): boolean
+	return shiftDown or (press ~= nil and press.longPressed and not press.dragging)
+end
+
 -- Toque longo: o dedo ficou parado `threshold` segundos num item, sem virar arrastar e sem já ter
 -- disparado. `elapsed` vem de quem chama (relógio injetado).
 function TooltipFocus.longPressDue(elapsed: number, threshold: number, dragging: boolean, fired: boolean): boolean
