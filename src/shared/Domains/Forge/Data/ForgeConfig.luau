@@ -13,6 +13,9 @@ local ForgeConfig: ForgeTypes.ForgeConfig = {
 		table.freeze({ min = 3, max = 7 }),
 		table.freeze({ min = 4, max = 9 }),
 	}),
+	-- Pontos de nível de forja por tier do affix (T1..T7; T6-T7 só de drop). Quatro affixes T5 valem
+	-- 56: só um personagem de nível 56 os mantém, então a forja não pula a progressão.
+	tierPoints = table.freeze({ 0, 2, 5, 9, 14, 20, 27 }),
 	-- Maior tier que a forja alcança (tiers 6–7 são só de drop, §10).
 	maxForgeTier = 5,
 	-- Shards do affix gastos por adicionar ou subir.
