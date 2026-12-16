@@ -185,10 +185,7 @@ local function drawTechniques(container: Instance)
 			local host = tooltips
 			if host then
 				local id = `technique:{techniqueSlot}`
-				TooltipHost.bind(host, row, id)
-				find(row, "TapTarget", "GuiButton").Activated:Connect(function()
-					TooltipHost.tap(host, id)
-				end)
+				TooltipHost.bind(host, row, id, find(row, "TapTarget", "GuiButton"))
 			end
 			local slots = find(row, "Slots", "GuiObject")
 			for supportSlot = 1, #instance.supportSlots do
@@ -249,9 +246,9 @@ local function drawSupports(container: Instance)
 			end
 			if card:IsA("GuiButton") then
 				card.Activated:Connect(function()
-					-- No toque, escolher também fixa o tooltip; o redesenho o mostra de novo.
-					if host then
-						TooltipHost.tap(host, `support:{supportId}`)
+					-- Soltar o dedo depois de um toque longo (que só mostrou o tooltip) não escolhe.
+					if host and TooltipHost.consumeHold(host, `support:{supportId}`) then
+						return
 					end
 					selected = if selected == supportId then nil else supportId
 					redraw()

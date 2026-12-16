@@ -26,7 +26,11 @@ O que ainda falta corrigir e testar. O que já foi feito e as próximas fases es
 
 ### Celular: correções já feitas (marcar quando testar)
 
-- [ ] **Tooltips de técnicas (PR #35):** tocar numa técnica nos painéis de suportes (K) e de desbloqueio (L) mostra o tooltip com números; tocar num slot da barra da HUD também. O tooltip cabe na tela deitada e some ao tocar fora.
+- [ ] **Tooltips de técnicas e suportes (toque longo):** segurar o dedo ~0,4 s num cartão dos painéis de suportes (K) e de desbloqueio (L) mostra o tooltip com números enquanto segura; soltar esconde.
+  - [ ] Toque rápido num suporte só o escolhe: nenhum tooltip aparece e o botão de adicionar na técnica fica livre.
+  - [ ] Segurar o dedo num suporte e soltar não o escolhe (nem gasta/devolve ponto no painel L).
+  - [ ] Colocar o suporte numa técnica não deixa tooltip na tela.
+  - [ ] Arrastar o dedo para rolar a lista não abre tooltip; o tooltip cabe na tela deitada.
 - [ ] **Rolamento (PR #36):** o botão de rolar do `MobileControls` continua rolando (a troca Shift → Espaço só mexe no teclado).
 - [ ] **Comparar com toque longo (PR #37):**
   - [ ] Inventário sozinho: segurar o dedo ~0,4 s num item da mochila mostra o tooltip com a comparação; soltar esconde e não seleciona o item.
