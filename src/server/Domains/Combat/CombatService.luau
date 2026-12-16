@@ -22,6 +22,8 @@ local AilmentRules = require(ReplicatedStorage.Shared.Domains.Combat.AilmentRule
 local CombatRules = require(ReplicatedStorage.Shared.Domains.Combat.CombatRules)
 local DamageCalculator = require(ReplicatedStorage.Shared.Domains.Combat.DamageCalculator)
 local DefenseRules = require(ReplicatedStorage.Shared.Domains.Combat.DefenseRules)
+local ImmuneConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.ImmuneConfig)
+local ImmuneRules = require(ReplicatedStorage.Shared.Domains.Combat.ImmuneRules)
 local ModifierStack = require(ReplicatedStorage.Shared.Domains.Combat.ModifierStack)
 local PositionHistory = require(ReplicatedStorage.Shared.Domains.Combat.PositionHistory)
 local RewindConfig = require(ReplicatedStorage.Shared.Domains.Combat.Data.RewindConfig)
@@ -129,6 +131,8 @@ local roster = TeamIndex.new() :: TeamIndex.TeamIndex<Combatant>
 local pendingHits: { PendingHit } = {}
 -- Regra extra de quem pode ferir cada combatente (id → regra); sem regra, só os times decidem.
 local damageGates: { [number]: DamageGate } = {}
+-- Último aviso "Imune" por atacante e alvo (ImmuneRules).
+local lastImmuneAt: { [number]: { [number]: number } } = {}
 
 -- Personagens espelham a vida no Humanoid e em Attributes; combatentes virtuais não têm
 -- Instance (o MonsterReplicator lê `health` direto para os snapshots).
@@ -246,6 +250,10 @@ function CombatService.unregister(combatant: Combatant)
 	roster:remove(combatant)
 	byId[combatant.id] = nil
 	damageGates[combatant.id] = nil
+	lastImmuneAt[combatant.id] = nil
+	for _, byTarget in lastImmuneAt do
+		byTarget[combatant.id] = nil
+	end
 	local model = combatant.model
 	if model and byModel[model] == combatant then
 		byModel[model] = nil
@@ -369,12 +377,35 @@ function CombatService.heal(combatant: Combatant, amount: number): number
 	return healed
 end
 
+-- "Imune" para quem atirou: o golpe passou pelos times mas a regra do alvo o recusou. Visual, no
+-- máximo um por par atacante/alvo a cada ImmuneConfig.NOTIFY_COOLDOWN.
+local function announceImmune(attacker: Combatant, target: Combatant)
+	if not attacker.player then
+		return
+	end
+	local byTarget = lastImmuneAt[attacker.id] or {}
+	lastImmuneAt[attacker.id] = byTarget
+	local now = os.clock()
+	if not ImmuneRules.shouldNotify(byTarget[target.id], now, ImmuneConfig.NOTIFY_COOLDOWN) then
+		return
+	end
+	byTarget[target.id] = now
+	local position = target.getPosition()
+	net.fireNear(position, Remotes.events.HitImmune, { targetId = target.id, position = position })
+end
+
 -- Aplica um golpe. Devolve o dano causado (0 se esquivado ou se o atacante não pode ferir o alvo,
--- canDamage: aí o golpe não existiu, sem XP, roubo de vida, número nem aggro). `strikeAt` (relógio do
+-- canDamage: aí o golpe não existiu, sem XP, roubo de vida, número nem aggro; só o aviso "Imune"
+-- quando a regra do alvo o recusa). `strikeAt` (relógio do
 -- servidor): quando o golpe aconteceu na tela de quem foi atingido; a esquiva perfeita compara o
 -- rolamento do jogador com ele. Sem `strikeAt`, vale agora.
 function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitSpec, strikeAt: number?): number
-	if not target.alive or not CombatService.canDamage(attacker, target) then
+	if not target.alive or not CombatRules.canHit(attacker.team, target.team) then
+		return 0
+	end
+	local gate = damageGates[target.id]
+	if gate and not gate(attacker) then
+		announceImmune(attacker, target)
 		return 0
 	end
 	local player = target.player
