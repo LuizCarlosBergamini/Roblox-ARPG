@@ -30,6 +30,7 @@ Lifecycle.run({
 	Domains.World.RespawnController,
 	Domains.World.InteractionController,
 	Domains.Combat.CombatFeedbackController,
+	Domains.Combat.AilmentController,
 	Domains.HUD.HUDController,
 }, { net = Net })
 
