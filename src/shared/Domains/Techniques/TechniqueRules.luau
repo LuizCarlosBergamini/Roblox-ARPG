@@ -177,4 +177,10 @@ function TechniqueRules.effectStat(
 	return stack:evaluate({ stat }, tags, base)
 end
 
+-- Raio de um golpe em área (studs), com AreaOfEffect. Quem julga o dano manda ESTE número ao cliente,
+-- para o anel desenhado ter o mesmo tamanho da área que acerta.
+function TechniqueRules.areaRadius(stack: ModifierStack.ModifierStack, tags: { Types.Tag }, base: number): number
+	return math.max(0, TechniqueRules.effectStat(stack, tags, "AreaOfEffect", base))
+end
+
 return TechniqueRules

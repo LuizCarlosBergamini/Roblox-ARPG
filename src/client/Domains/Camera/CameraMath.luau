@@ -32,8 +32,17 @@ function CameraMath.offset(pitchDegrees: number, yawDegrees: number, distance: n
 	return Vector3.new(horizontal * math.sin(yaw), distance * math.sin(pitch), horizontal * math.cos(yaw))
 end
 
-function CameraMath.cameraCFrame(target: Vector3, cfg: CameraConfig, distance: number): CFrame
-	return CFrame.lookAt(target + CameraMath.offset(cfg.pitch, cfg.yaw, distance), target)
+-- `shake`: deslocamento no plano da tela (ImpactRules.shakeOffset). Só desliza, nunca gira: o que está
+-- sob o cursor continua sendo o que a técnica mira.
+function CameraMath.cameraCFrame(target: Vector3, cfg: CameraConfig, distance: number, shake: Vector3?): CFrame
+	local steady = CFrame.lookAt(target + CameraMath.offset(cfg.pitch, cfg.yaw, distance), target)
+	return if shake then steady * CFrame.new(shake) else steady
+end
+
+-- Quanto o tremor tirou do lugar, no mundo, uma câmera com essa rotação. Quem transforma o cursor em
+-- ponto do mundo desconta isto, senão o tremor empurraria a mira.
+function CameraMath.shakeShift(cframe: CFrame, shake: Vector3): Vector3
+	return cframe:VectorToWorldSpace(shake)
 end
 
 return CameraMath

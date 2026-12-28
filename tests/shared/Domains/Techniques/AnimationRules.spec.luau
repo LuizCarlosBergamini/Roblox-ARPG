@@ -60,6 +60,26 @@ return function(t: any)
 		end)
 	end)
 
+	t.describe("hold (hitstop)", function()
+		t.test("waits for the hit pose, holds on it, and is dropped in the recovery", function()
+			local length = 0.5
+			local recovery = length * AnimationRules.RECOVERY
+			expect.equal(AnimationRules.holdPhase(length, 0), "Wait")
+			expect.equal(AnimationRules.holdPhase(length, AnimationRules.HIT_POSE - 0.001), "Wait")
+			expect.equal(AnimationRules.holdPhase(length, AnimationRules.HIT_POSE), "Hold")
+			expect.equal(AnimationRules.holdPhase(length, recovery), "Hold")
+			expect.equal(AnimationRules.holdPhase(length, recovery + 0.001), "Late")
+		end)
+		t.test("waits while the clip is still loading", function()
+			expect.equal(AnimationRules.holdPhase(0, 0), "Wait")
+			expect.equal(AnimationRules.holdPhase(0, 0.3), "Wait")
+		end)
+		-- O clipe mais curto que golpeia (SlashA/B, 0,37 s) ainda tem espaço para a congelada.
+		t.test("the shortest strike clip has room for the hold", function()
+			expect.truthy(0.37 * AnimationRules.RECOVERY - AnimationRules.HIT_POSE >= 0.1)
+		end)
+	end)
+
 	t.describe("data", function()
 		t.test("every technique has its clips and no unknown technique is listed", function()
 			for id, def in Techniques do

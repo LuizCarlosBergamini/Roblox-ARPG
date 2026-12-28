@@ -311,12 +311,14 @@ end
 
 -- Aplica `amount` de dano JÁ calculado: vida, réplica, número na tela e morte. Devolve se morreu.
 -- `attacker` pode ser nil (a fonte já saiu do jogo): a morte segue valendo, sem killer.
+-- `isHit`: foi um golpe, e não dano contínuo (só golpe leva `attackerId` na réplica).
 local function applyDamage(
 	attacker: Combatant?,
 	target: Combatant,
 	amount: number,
 	isCrit: boolean,
-	damageType: Types.DamageType
+	damageType: Types.DamageType,
+	isHit: boolean
 ): boolean
 	local newHealth, died = CombatRules.applyDamage(target.health, amount)
 	target.health = newHealth
@@ -334,6 +336,8 @@ local function applyDamage(
 		amount = amount,
 		isCrit = isCrit,
 		damageType = damageType,
+		attackerId = if isHit and attacker then attacker.id else nil,
+		targetMaxHealth = target.maxHealth,
 	})
 
 	if died then
@@ -428,7 +432,7 @@ function CombatService.dealHit(attacker: Combatant, target: Combatant, hit: HitS
 		applyLeech(attackerPlayer, attacker, hit, result.amount)
 	end
 
-	local died = applyDamage(attacker, target, result.amount, result.isCrit, hit.damageType)
+	local died = applyDamage(attacker, target, result.amount, result.isCrit, hit.damageType, true)
 	if not died then
 		CombatService.hitLanded:fire(attacker, target, hit.damageType, result.amount)
 	end
@@ -451,7 +455,7 @@ function CombatService.dealDot(
 	if sourcePlayer then
 		XpRules.recordHit(target.contributors, sourcePlayer.UserId, os.clock())
 	end
-	applyDamage(source, target, amount, false, damageType)
+	applyDamage(source, target, amount, false, damageType, false)
 	return amount
 end
 

@@ -181,6 +181,21 @@ return function(t: any)
 			expect.equal(TechniqueRules.effectStat(stack, { "Projectile" }, "ProjectileCount", 1), 3)
 			expect.equal(TechniqueRules.effectStat(stack, { "Area" }, "AreaOfEffect", 4), 6)
 		end)
+
+		-- Bug: o anel do Passo Cintilante ficava no raio base com Área Ampliada. O servidor manda este
+		-- raio ao cliente.
+		t.test("areaRadius grows with area modifiers and never goes below zero", function()
+			local wider = ModifierStack.new({
+				{ stat = "AreaOfEffect", kind = "Increased", value = 0.5, source = "test" } :: any,
+			})
+			expect.equal(TechniqueRules.areaRadius(ModifierStack.new(), { "Area" }, 6), 6)
+			expect.equal(TechniqueRules.areaRadius(wider, { "Area" }, 6), 9)
+			expect.equal(TechniqueRules.areaRadius(wider, { "Area" }, 0), 0)
+			local gone = ModifierStack.new({
+				{ stat = "AreaOfEffect", kind = "More", value = -2, source = "test" } :: any,
+			})
+			expect.equal(TechniqueRules.areaRadius(gone, { "Area" }, 6), 0)
+		end)
 	end)
 	t.describe("supports and attack speed", function()
 		-- costMultiplier multiplica o custo; nil = ×1; negativo vira 0.

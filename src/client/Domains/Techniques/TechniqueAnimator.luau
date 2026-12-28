@@ -28,8 +28,17 @@ local LEGS_FADE = 0.1 -- pernas do clipe ↔ caminhada
 local LEGS_OFF = 0.001
 
 type Clip = { body: AnimationTrack, legs: AnimationTrack?, fadeIn: number, fadeOut: number }
--- `nextClip`: entra sozinho quando este estiver acabando (ChargeStart → ChargeLoop).
-type Current = { clip: Clip, castId: number?, legsOn: boolean, nextClip: (() -> ())? }
+type Hold = { seconds: number, speed: number }
+type Current = {
+	clip: Clip,
+	castId: number?,
+	legsOn: boolean,
+	nextClip: (() -> ())?, -- entra sozinho quando este estiver acabando (ChargeStart → ChargeLoop)
+	speed: number, -- AnimationRules.playbackSpeed; a congelada volta para ela, não para 1
+	strikes: boolean, -- tem pose de impacto: pode congelar (a carga e o Dash não)
+	hold: Hold?, -- congelada pedida, esperando a pose do impacto
+	heldUntil: number?, -- congelado até este os.clock()
+}
 
 -- Faixas do personagem atual ("<Técnica>.<Clipe>" → faixas); refeitas a cada personagem.
 local loadedFor: Animator? = nil
@@ -102,7 +111,44 @@ local function standing(humanoid: Humanoid, root: BasePart): boolean
 	)
 end
 
--- A cada quadro enquanto um clipe toca: liga/desliga as pernas quando o jogador para/anda.
+local function setSpeed(clip: Clip, speed: number)
+	clip.body:AdjustSpeed(speed)
+	if clip.legs then
+		clip.legs:AdjustSpeed(speed)
+	end
+end
+
+local function endHold(playing: Current)
+	if playing.heldUntil then
+		playing.heldUntil = nil
+		setSpeed(playing.clip, playing.speed)
+	end
+end
+
+local function updateHold(playing: Current)
+	local now = os.clock()
+	if playing.heldUntil then
+		if now >= playing.heldUntil then
+			endHold(playing)
+		end
+		return
+	end
+	local hold = playing.hold
+	if not hold or not playing.strikes then
+		return
+	end
+	local phase = AnimationRules.holdPhase(playing.clip.body.Length, playing.clip.body.TimePosition)
+	if phase == "Wait" then
+		return
+	end
+	playing.hold = nil
+	if phase == "Hold" then
+		playing.heldUntil = now + hold.seconds
+		setSpeed(playing.clip, hold.speed)
+	end
+end
+
+-- A cada quadro enquanto um clipe toca: começa/acaba a congelada e liga/desliga as pernas quando o jogador para/anda.
 local function update()
 	local playing = current
 	local nextClip = playing and playing.nextClip
@@ -121,6 +167,7 @@ local function update()
 		end
 		return
 	end
+	updateHold(playing)
 	local legs = playing.clip.legs
 	local humanoid, root = body()
 	if not legs or not humanoid or not root then
@@ -133,7 +180,7 @@ local function update()
 	end
 end
 
-local function play(techniqueId: string, name: string, castId: number?, cooldown: number?): Clip?
+local function play(techniqueId: string, name: string, strikes: boolean, castId: number?, cooldown: number?): Clip?
 	local humanoid, root, animator = body()
 	if not humanoid or not root or not animator then
 		return nil
@@ -143,6 +190,9 @@ local function play(techniqueId: string, name: string, castId: number?, cooldown
 		return nil
 	end
 	local previous = current
+	if previous then
+		endHold(previous)
+	end
 	if previous and previous.clip ~= clip then
 		-- O novo entra por cima; o antigo sai no mesmo tempo.
 		previous.clip.body:Stop(clip.fadeIn)
@@ -158,7 +208,16 @@ local function play(techniqueId: string, name: string, castId: number?, cooldown
 		clip.legs:Play(clip.fadeIn, if legsOn then 1 else LEGS_OFF, speed)
 		clip.legs.TimePosition = 0
 	end
-	current = { clip = clip, castId = castId, legsOn = legsOn, nextClip = nil }
+	current = {
+		clip = clip,
+		castId = castId,
+		legsOn = legsOn,
+		nextClip = nil,
+		speed = speed,
+		strikes = strikes,
+		hold = nil,
+		heldUntil = nil,
+	}
 	if not connection then
 		connection = RunService.RenderStepped:Connect(update)
 	end
@@ -170,6 +229,7 @@ function TechniqueAnimator.stop()
 	local playing = current
 	current = nil
 	if playing then
+		endHold(playing)
 		playing.clip.body:Stop(playing.clip.fadeOut)
 		if playing.clip.legs then
 			playing.clip.legs:Stop(playing.clip.fadeOut)
@@ -185,7 +245,8 @@ function TechniqueAnimator.cast(techniqueId: string, castId: number, cooldown: n
 	end
 	local variant = AnimationRules.pickVariant(lastVariant[techniqueId], #clips.cast)
 	lastVariant[techniqueId] = variant
-	play(techniqueId, clips.cast[variant], castId, cooldown)
+	-- Com `strike`, o golpe é o clipe seguinte; este só leva até ele.
+	play(techniqueId, clips.cast[variant], clips.strike == nil, castId, cooldown)
 end
 
 -- O servidor recusou o lançamento: só para se ainda é o clipe dele que está tocando.
@@ -201,9 +262,9 @@ function TechniqueAnimator.chargeStarted(techniqueId: string)
 	if not clips or not clips.chargeStart or not loop then
 		return
 	end
-	if play(techniqueId, clips.chargeStart) and current then
+	if play(techniqueId, clips.chargeStart, false) and current then
 		current.nextClip = function()
-			play(techniqueId, loop)
+			play(techniqueId, loop, false)
 		end
 	end
 end
@@ -212,7 +273,20 @@ end
 function TechniqueAnimator.struck(techniqueId: string)
 	local clips = TechniqueAnimations[techniqueId]
 	if clips and clips.strike then
-		play(techniqueId, clips.strike)
+		-- O dano (evento não confiável) pode chegar antes desta confirmação: a congelada pedida durante
+		-- o Dash passa para o golpe.
+		local hold = current and current.hold
+		if play(techniqueId, clips.strike, true) and current then
+			current.hold = hold
+		end
+	end
+end
+
+-- Congela por um instante o golpe que está tocando (ImpactFeel), na pose do impacto. Só a animação: o
+-- personagem continua andando. Sem golpe tocando, não faz nada; congelado, não soma outra.
+function TechniqueAnimator.hold(seconds: number, speed: number)
+	if current and not current.heldUntil and seconds > 0 then
+		current.hold = { seconds = seconds, speed = speed }
 	end
 end
 

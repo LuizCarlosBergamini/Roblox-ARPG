@@ -168,6 +168,7 @@ export type FlickerStruckPayload = {
 	from: Vector3,
 	to: Vector3,
 	lookAt: Vector3, -- ponto do alvo, na altura de `to` (para onde quem chegou fica virado)
+	splashRadius: number, -- raio que o servidor usou na explosão (com Área Ampliada): o anel do VFX
 	damageType: string, -- já convertido pelos suportes (cor do efeito)
 }
 export type EchoSummonedPayload = {
@@ -189,6 +190,10 @@ export type DamageDealtPayload = {
 	amount: number,
 	isCrit: boolean,
 	damageType: string,
+	-- Quem golpeou (id de combatente; os clones do Eco contam como o dono). nil = dano contínuo
+	-- (queimadura): não é um golpe, então não tem peso na tela (ImpactFeel).
+	attackerId: number?,
+	targetMaxHealth: number,
 }
 -- Aviso do golpe (World/MonsterAttacks.telegraph). `shape`:
 --   • "Circle": disco de raio `radius` centrado em `position`;

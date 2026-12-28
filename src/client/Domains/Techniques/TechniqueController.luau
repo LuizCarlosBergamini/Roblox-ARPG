@@ -74,10 +74,12 @@ local TechniqueController = {
 }
 
 local ctx: Lifecycle.Context
+type CameraController = typeof(require(script.Parent.Parent.Camera.CameraController))
 type InputController = typeof(require(script.Parent.Parent.Input.InputController))
 type MovementController = typeof(require(script.Parent.Parent.Movement.MovementController))
 type InventoryController = typeof(require(script.Parent.Parent.Items.InventoryController))
 type ProgressionController = typeof(require(script.Parent.Parent.Progression.ProgressionController))
+local cameraController: CameraController
 local input: InputController
 local movement: MovementController
 -- Resolvidos no start (a barra pode chegar antes).
@@ -218,7 +220,7 @@ local function resolveAim(
 		local camera = workspace.CurrentCamera
 		local mouse = UserInputService:GetMouseLocation()
 		local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
-		local point = AimMath.groundPoint(ray.Origin, ray.Direction, from.Y)
+		local point = AimMath.groundPoint(cameraController.aimOrigin(ray.Origin), ray.Direction, from.Y)
 		return AimMath.aimDirection(from, point, look), point and (point - from)
 	end
 	return AimMath.aimDirection(from, nil, look), nil
@@ -545,6 +547,7 @@ function TechniqueController:init(context)
 end
 
 function TechniqueController:start()
+	cameraController = ctx.get("CameraController")
 	input = ctx.get("InputController")
 	movement = ctx.get("MovementController")
 	local inventoryController: InventoryController = ctx.get("InventoryController")

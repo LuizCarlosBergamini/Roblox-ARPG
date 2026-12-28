@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
+local ImpactRules = require(ReplicatedStorage.Shared.Domains.Combat.ImpactRules)
 local CameraConfig = require(script.Parent.CameraConfig)
 local CameraMath = require(script.Parent.CameraMath)
 
@@ -17,6 +18,32 @@ local CameraController = {
 local ctx: Lifecycle.Context
 local cfg: CameraConfig.CameraConfig
 local distance: number
+local shake: { amplitude: number, duration: number, startedAt: number }? = nil
+-- Deslocamento do tremor no quadro desenhado agora (mundo).
+local shakeShift = Vector3.zero
+
+-- Tremor curto (studs, segundos). Um novo substitui o que ainda estiver tremendo: nunca soma.
+function CameraController.shake(amplitude: number, duration: number)
+	shake = { amplitude = amplitude, duration = duration, startedAt = os.clock() }
+end
+
+-- Origem de um raio tirado da câmera, sem o tremor: a mira aponta para onde apontaria parada.
+function CameraController.aimOrigin(origin: Vector3): Vector3
+	return origin - shakeShift
+end
+
+local function shakeOffset(): Vector3?
+	local active = shake
+	if not active then
+		return nil
+	end
+	local elapsed = os.clock() - active.startedAt
+	if elapsed >= active.duration then
+		shake = nil
+		return nil
+	end
+	return ImpactRules.shakeOffset(active.amplitude, elapsed, active.duration)
+end
 
 local function reload(configInstance: Instance)
 	local newCfg, problems = CameraConfig.fromAttributes(configInstance:GetAttributes())
@@ -44,7 +71,10 @@ local function update()
 	local character = Players.LocalPlayer.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if root then
-		camera.CFrame = CameraMath.cameraCFrame(root.Position, cfg, distance)
+		local offset = shakeOffset()
+		local cframe = CameraMath.cameraCFrame(root.Position, cfg, distance, offset)
+		camera.CFrame = cframe
+		shakeShift = if offset then CameraMath.shakeShift(cframe, offset) else Vector3.zero
 	end
 end
 

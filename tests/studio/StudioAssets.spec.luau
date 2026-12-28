@@ -32,6 +32,7 @@ local TooltipHost = require(ClientDomains.Techniques.TooltipHost)
 local TouchAimController = require(ClientDomains.Input.TouchAimController)
 local HUDController = require(ClientDomains.HUD.HUDController)
 local CombatFeedbackController = require(ClientDomains.Combat.CombatFeedbackController)
+local ImpactConfig = require(ClientDomains.Combat.ImpactConfig)
 local AnimationRules = require(ReplicatedStorage.Shared.Domains.Techniques.AnimationRules)
 local TechniqueAnimator = require(ClientDomains.Techniques.TechniqueAnimator)
 local GaleSlashVFX = require(ClientDomains.Techniques.VFX.GaleSlash)
@@ -107,6 +108,15 @@ return function(t: any)
 		if #problems > 0 then
 			error(table.concat(problems, "; "))
 		end
+	end)
+
+	-- Peso dos golpes (congelada e tremor): a config existe e todos os Attributes são válidos.
+	t.test("ReplicatedStorage.Config.ImpactFeel exists with valid attributes", function()
+		local impact = find(ReplicatedStorage, { "Config", "ImpactFeel" })
+		if not impact then
+			error("falta ReplicatedStorage.Config.ImpactFeel")
+		end
+		expectNoProblems(impact :: Instance, ImpactConfig.SPEC)
 	end)
 
 	-- Template da esquiva perfeita: Highlight "Flash" + BillboardGui "Text" com TextLabel "Label".

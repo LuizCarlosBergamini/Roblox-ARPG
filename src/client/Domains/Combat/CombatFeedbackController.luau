@@ -24,6 +24,7 @@ local MonsterAttacks = require(ReplicatedStorage.Shared.Domains.World.MonsterAtt
 local TelegraphTiming = require(ReplicatedStorage.Shared.Domains.World.TelegraphTiming)
 local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
 local VfxTemplates = require(script.Parent.Parent.Parent.Core.VfxTemplates)
+local ImpactFeel = require(script.Parent.ImpactFeel)
 
 local CombatFeedbackController = {
 	name = "CombatFeedbackController",
@@ -234,6 +235,12 @@ local function showTelegraph(payload: Remotes.MonsterTelegraphPayload)
 	end
 end
 
+local function myCombatantId(): number?
+	local character = Players.LocalPlayer.Character
+	local id = character and character:GetAttribute("CombatantId")
+	return if type(id) == "number" then id else nil
+end
+
 -- O próprio personagem foi acertado na tela por um golpe de monstro (previsão): flash na hora; o
 -- DamageDealt do servidor traz o número e não pisca de novo.
 function CombatFeedbackController.predictLocalHit()
@@ -243,8 +250,8 @@ function CombatFeedbackController.predictLocalHit()
 	end
 	local now = os.clock()
 	FlashDedupe.prune(predictedFlashes, now, RewindConfig.PREDICTED_FLASH_WINDOW)
-	local combatantId = character:GetAttribute("CombatantId")
-	if type(combatantId) == "number" then
+	local combatantId = myCombatantId()
+	if combatantId then
 		FlashDedupe.mark(predictedFlashes, combatantId, now)
 	end
 	flash(character)
@@ -277,6 +284,10 @@ function CombatFeedbackController:init(context)
 	ctx = context
 	ctx.net.onClient(Remotes.events.DamageDealt, function(payload: Remotes.DamageDealtPayload)
 		showDamageNumber(payload)
+		-- Só os MEUS golpes pesam na minha tela.
+		if payload.attackerId ~= nil and payload.attackerId == myCombatantId() then
+			ImpactFeel.landed(payload.amount, payload.targetMaxHealth, payload.isCrit)
+		end
 		local now = os.clock()
 		FlashDedupe.prune(predictedFlashes, now, RewindConfig.PREDICTED_FLASH_WINDOW)
 		-- Se a previsão já piscou este alvo, o acerto não pisca duas vezes; o número vem do servidor.
@@ -312,6 +323,9 @@ function CombatFeedbackController:start()
 			flash(model)
 		end
 	end)
+	-- Por último: espera a config do Studio.
+	local camera = ctx.get("CameraController") :: typeof(require(script.Parent.Parent.Camera.CameraController))
+	ImpactFeel.start(camera.shake)
 end
 
 return CombatFeedbackController

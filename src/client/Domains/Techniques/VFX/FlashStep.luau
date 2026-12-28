@@ -12,7 +12,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local ElementPalette = require(ReplicatedStorage.Shared.Domains.Combat.Data.ElementPalette)
-local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
 local Core = script.Parent.Parent.Parent.Parent.Core
 local PaintedEffect = require(Core.PaintedEffect)
 local VfxRules = require(Core.VfxRules)
@@ -139,7 +138,7 @@ function FlashStep.flickerStruck(payload: Remotes.FlickerStruckPayload)
 	local along = if distance > 0.1
 		then CFrame.lookAt(start.Position, landing.Position) * CFrame.Angles(0, math.pi, 0)
 		else nil
-	local radius = Techniques.FlashStep.effect.splashRadius or 5
+	local radius = payload.splashRadius
 	local frames = VfxRules.FPS / values.TimeScale
 
 	local function step(effect: PaintedEffect.Effect, elapsed: number)
