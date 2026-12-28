@@ -33,6 +33,7 @@ local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
 local AimMath = require(script.Parent.AimMath)
 local OwnCastPredictor = require(script.Parent.OwnCastPredictor)
+local TechniqueAnimator = require(script.Parent.TechniqueAnimator)
 
 -- Módulos de VFX por técnica (client/Domains/Techniques/VFX/<id>). Cada um define só o que usa:
 -- cast, projectileFired, projectileEnded, chargeStarted, chargeEnded, beamFired,
@@ -296,6 +297,8 @@ local function predictCast(slot: number, root: BasePart, direction: Vector3): (n
 	local resolved = TechniqueController.resolve(slot)
 	if resolved then
 		OwnCastPredictor.play(castId, resolved, origin, direction, myCombatantId())
+		local cooldown = TechniqueRules.effectiveCooldown(resolved.def, resolved.stack, resolved.tags)
+		TechniqueAnimator.cast(resolved.def.id, castId, cooldown)
 	end
 	return castId, origin
 end
@@ -303,7 +306,7 @@ end
 -- Orbe da carga na hora (o ChargeStarted do servidor para mim é ignorado enquanto ela vale).
 local localChargeUntil = 0
 local lastChargeId = 0
-local function startLocalCharge(def: TechniqueTypes.TechniqueDef)
+local function startLocalCharge(slot: number, def: TechniqueTypes.TechniqueDef)
 	local myId = myCombatantId()
 	local charge = def.charge
 	if not myId or not charge then
@@ -311,11 +314,19 @@ local function startLocalCharge(def: TechniqueTypes.TechniqueDef)
 	end
 	chargeTechnique[myId] = def.id
 	localChargeUntil = os.clock() + PredictionConfig.ttl
-	local payload: Remotes.ChargeStartedPayload = { casterId = myId, techniqueId = def.id, fullTime = charge.fullTime }
+	local resolved = TechniqueController.resolve(slot)
+	local payload: Remotes.ChargeStartedPayload = {
+		casterId = myId,
+		techniqueId = def.id,
+		fullTime = charge.fullTime,
+		damageType = if resolved then resolved.damageType else def.damageType,
+	}
 	callVFX(def.id, "chargeStarted", payload)
+	TechniqueAnimator.chargeStarted(def.id)
 end
 
 local function endLocalCharge()
+	TechniqueAnimator.stop()
 	local myId = myCombatantId()
 	local techniqueId = myId and chargeTechnique[myId]
 	if myId and techniqueId then
@@ -339,7 +350,7 @@ local function tryUse(slot: number, dragged: Vector3?, fromTouch: boolean)
 		lastChargeId = PredictionRules.nextChargeId(lastChargeId, PredictionConfig)
 		TechniqueController.charging = { slot = slot, startedAt = os.clock(), chargeId = lastChargeId }
 		TechniqueController.changed:fire()
-		startLocalCharge(def)
+		startLocalCharge(slot, def)
 		ctx.net.fireServer(Remotes.events.TechniqueChargeStart, { slot = slot, chargeId = lastChargeId })
 		return
 	end
@@ -450,6 +461,7 @@ function TechniqueController:init(context)
 		end
 		if payload.castId then
 			OwnCastPredictor.cancel(payload.castId)
+			TechniqueAnimator.cancel(payload.castId)
 		end
 		TechniqueController.rejected:fire(payload.slot, payload.reason)
 		TechniqueController.changed:fire()
@@ -518,6 +530,9 @@ function TechniqueController:init(context)
 
 	net.onClient(Remotes.events.FlickerStruck, function(payload: Remotes.FlickerStruckPayload)
 		callVFX(payload.techniqueId, "flickerStruck", payload)
+		if payload.casterId == myCombatantId() and not payload.echoIndex then
+			TechniqueAnimator.struck(payload.techniqueId)
+		end
 	end)
 
 	net.onClient(Remotes.events.EchoSummoned, function(payload: Remotes.EchoSummonedPayload)
@@ -545,6 +560,10 @@ function TechniqueController:start()
 			release(value, direction, fromTouch == true)
 		end
 	end)
+	for techniqueId in VFX do
+		callVFX(techniqueId, "preload", nil)
+	end
+	TechniqueAnimator.preload()
 	-- Rolar cancela a carga: quem decide é o servidor (avisa com ChargeEnded; se esse evento
 	-- se perder, soltar a tecla recebe "NotCharging" e a previsão é desfeita).
 end

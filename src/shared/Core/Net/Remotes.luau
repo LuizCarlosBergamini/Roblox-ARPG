@@ -120,6 +120,7 @@ export type TechniqueCastPayload = {
 	direction: Vector3,
 	areaScale: number, -- multiplicador de AreaOfEffect (Área Ampliada) para o VFX acompanhar
 	castId: number?, -- lançamento do próprio jogador (o dono já desenhou; PredictionRules)
+	damageType: string, -- já convertido pelos suportes (cor do efeito)
 }
 export type ProjectileFiredPayload = {
 	id: number,
@@ -139,8 +140,14 @@ export type ProjectileFiredPayload = {
 	-- Quem lançou e o id do lançamento (projétil de jogador): o dono reconhece o que já desenhou.
 	casterId: number?,
 	castId: number?,
+	damageType: string, -- já convertido pelos suportes (cor do efeito)
 }
-export type ChargeStartedPayload = { casterId: number, techniqueId: string, fullTime: number }
+export type ChargeStartedPayload = {
+	casterId: number,
+	techniqueId: string,
+	fullTime: number,
+	damageType: string, -- já convertido pelos suportes (cor do efeito)
+}
 export type ChargeEndedPayload = { casterId: number, chargeId: number? }
 export type BeamFiredPayload = {
 	casterId: number,
@@ -152,6 +159,7 @@ export type BeamFiredPayload = {
 	duration: number,
 	sweepDegrees: number,
 	castId: number?,
+	damageType: string, -- já convertido pelos suportes (cor do efeito)
 }
 export type FlickerStruckPayload = {
 	casterId: number,
@@ -160,6 +168,7 @@ export type FlickerStruckPayload = {
 	from: Vector3,
 	to: Vector3,
 	lookAt: Vector3, -- ponto do alvo, na altura de `to` (para onde quem chegou fica virado)
+	damageType: string, -- já convertido pelos suportes (cor do efeito)
 }
 export type EchoSummonedPayload = {
 	casterId: number,

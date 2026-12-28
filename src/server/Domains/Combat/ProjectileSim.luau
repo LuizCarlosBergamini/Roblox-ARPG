@@ -235,6 +235,7 @@ function ProjectileSim.launch(
 		radius = if params.launchedAt then params.radius else nil,
 		casterId = caster.id,
 		castId = params.castId,
+		damageType = hit.damageType,
 	})
 	return nextId
 end

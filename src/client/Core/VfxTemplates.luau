@@ -22,6 +22,13 @@ function VfxTemplates.get(name: string): Instance?
 	return template
 end
 
+-- Efeito pintado Assets.VFX.<Nome>.<efeito>, ou nil se faltar (o StudioAssets.spec acusa).
+function VfxTemplates.painted(name: string, effect: string): Model?
+	local folder = VfxTemplates.get(name)
+	local template = folder and folder:FindFirstChild(effect)
+	return if template and template:IsA("Model") then template else nil
+end
+
 -- Peça de VFX: ancorada e sem colisão/consulta/toque (nunca atrapalha a física nem raycasts).
 function VfxTemplates.prepare(root: Instance)
 	local parts: { Instance } = root:GetDescendants()

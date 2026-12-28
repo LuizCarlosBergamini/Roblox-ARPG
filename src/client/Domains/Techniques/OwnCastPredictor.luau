@@ -212,6 +212,7 @@ local function playProjectiles(
 			orbitDuration = orbit and orbit.duration,
 			casterId = myId,
 			castId = castId,
+			damageType = resolved.damageType,
 		}
 		callVfx(def.id, "projectileFired", payload)
 	end
@@ -253,6 +254,7 @@ local function playBeams(
 					duration = shape.duration,
 					sweepDegrees = sweep,
 					castId = castId,
+					damageType = resolved.damageType,
 				}
 				callVfx(def.id, "beamFired", payload)
 			end
@@ -281,6 +283,7 @@ function OwnCastPredictor.play(
 		direction = direction,
 		areaScale = math.max(0, TechniqueRules.effectStat(resolved.stack, resolved.tags, "AreaOfEffect", 1)),
 		castId = castId,
+		damageType = resolved.damageType,
 	}
 	callVfx(def.id, "cast", cast)
 	local kind = def.effect.kind
