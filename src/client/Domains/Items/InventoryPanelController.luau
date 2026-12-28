@@ -750,11 +750,10 @@ local function onPointerEnded(input: InputObject)
 	local position = Vector2.new(input.Position.X, input.Position.Y)
 	if current.dragging then
 		finishDrag(position)
-	elseif current.longPressed then
+	elseif not current.longPressed and not current.receiver then
+		-- Toque/clique sem arrastar: seleciona (de novo no mesmo item = desmarca).
 		-- Toque longo só compara: soltar não seleciona nem manda o item para a forja. (Nada a
 		-- desligar: a comparação é derivada de `press`, que stopDrag zera logo abaixo.)
-	elseif not current.receiver then
-		-- Toque/clique sem arrastar: seleciona (de novo no mesmo item = desmarca).
 		local item = itemAt(current.place)
 		selectedUid = if item and item.uid ~= selectedUid then item.uid else nil
 		if item then
