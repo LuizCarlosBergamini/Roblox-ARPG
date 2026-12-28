@@ -118,7 +118,7 @@ return function(t: any)
 				TechniquePreview.compute(def, instanceWith("CelestialCannon", { "DoubleCharge" }), Supports, nil)
 			local text = TechniqueText.technique(def, preview)
 			local body = joined(text.lines)
-			expect.equal(text.name, "Canhão Celeste")
+			expect.equal(text.name, "Onda Celeste")
 			expect.truthy(string.find(body, "por acerto, conforme a carga", 1, true))
 			expect.truthy(string.find(body, "antes das defesas do inimigo", 1, true))
 			expect.truthy(string.find(body, "2 acertos por uso", 1, true))
@@ -208,8 +208,8 @@ return function(t: any)
 			local def = Techniques.CelestialCannon
 			local effect =
 				TechniquePreview.supportEffect(def, instanceWith("CelestialCannon"), "DoubleCharge", Supports, nil)
-			local line = TechniqueText.supportEffect("Canhão Celeste", effect :: any)
-			expect.truthy(string.find(line, "Canhão Celeste: ", 1, true))
+			local line = TechniqueText.supportEffect("Onda Celeste", effect :: any)
+			expect.truthy(string.find(line, "Onda Celeste: ", 1, true))
 			expect.truthy(string.find(line, " → ", 1, true))
 			expect.truthy(string.find(line, "2 × ", 1, true))
 			expect.truthy(string.find(line, "se todos acertarem", 1, true))
@@ -219,7 +219,7 @@ return function(t: any)
 		t.test("a conversion shows the new damage type", function()
 			local def = Techniques.GaleSlash
 			local effect = TechniquePreview.supportEffect(def, instanceWith("GaleSlash"), "FireSeal", Supports, nil)
-			local line = TechniqueText.supportEffect("Corte Vendaval", effect :: any)
+			local line = TechniqueText.supportEffect("Lua Cortante", effect :: any)
 			expect.truthy(string.find(line, "dano vira Fogo", 1, true))
 		end)
 
@@ -234,8 +234,8 @@ return function(t: any)
 		t.test("same damage but a bigger area shows cost and radius, without a 30 → 30", function()
 			local def = Techniques.SpiralCore
 			local effect = TechniquePreview.supportEffect(def, instanceWith("SpiralCore"), "WidenedArea", Supports, nil)
-			local line = TechniqueText.supportEffect("Núcleo Espiral", effect :: any)
-			expect.truthy(string.find(line, "Núcleo Espiral: custo ", 1, true))
+			local line = TechniqueText.supportEffect("Esfera Turbilhão", effect :: any)
+			expect.truthy(string.find(line, "Esfera Turbilhão: custo ", 1, true))
 			expect.truthy(string.find(line, "raio 7 → 10.5", 1, true))
 			expect.falsy(string.find(line, "30 → 30", 1, true))
 		end)
@@ -245,8 +245,8 @@ return function(t: any)
 			local effect =
 				TechniquePreview.supportEffect(def, instanceWith("SpiralCore"), "DoubleCharge", Supports, nil)
 			expect.equal(
-				TechniqueText.supportEffect("Núcleo Espiral", effect :: any),
-				"Núcleo Espiral: sem mudança nos números"
+				TechniqueText.supportEffect("Esfera Turbilhão", effect :: any),
+				"Esfera Turbilhão: sem mudança nos números"
 			)
 		end)
 	end)
@@ -285,7 +285,7 @@ return function(t: any)
 		t.test("a conversion support says it now causes the effect", function()
 			local def = Techniques.GaleSlash
 			local effect = TechniquePreview.supportEffect(def, instanceWith("GaleSlash"), "FireSeal", Supports, nil)
-			local line = TechniqueText.supportEffect("Corte Vendaval", effect :: any)
+			local line = TechniqueText.supportEffect("Lua Cortante", effect :: any)
 			expect.truthy(string.find(line, "dano vira Fogo", 1, true))
 			expect.truthy(string.find(line, "passa a causar Queimadura", 1, true))
 		end)

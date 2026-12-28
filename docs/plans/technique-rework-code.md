@@ -6,7 +6,8 @@ pt-BR display names change.
 
 ## Start here: where this stands (2026-12-28)
 
-**The looks are done, the gameplay is not started.** All 5 techniques have their animation and painted effect, approved
+**The looks are done. Section 1 (shared infrastructure) is done and was tested in Studio (Act1); what is still unchecked is listed in 1.6.
+The gameplay of sections 2 to 6 is not started.** All 5 techniques have their animation and painted effect, approved
 by the user and merged into `main` ([PR 47](https://github.com/LuizCarlosBergamini/Roblox-ARPG/pull/47), branch
 `feat/technique-vfx`). No number in `Data/` changed and no technique behaves differently.
 
@@ -15,12 +16,12 @@ by the user and merged into `main` ([PR 47](https://github.com/LuizCarlosBergami
 | 1.1 Animations on the buttons | **Done.** 18 clips uploaded and connected |
 | 1.2 Element colors, `damageType` in the payloads | **Done** for effects. Damage numbers keep their own colors |
 | 1.3 Painted effects, pool, reduced version for phones | **Done**, with a different design from the first plan |
-| 1.4 Hitstop and camera shake (`ImpactFeel`) | Not started |
-| 1.5 New display names | Not started: the game still says Canhão Celeste, Núcleo Espiral, Eco Fantasma, Passo Relâmpago, Corte Vendaval |
+| 1.4 Hitstop and camera shake (`ImpactFeel`) | **Done**, tested in Studio. Values tuned by the user (1.4) |
+| 1.5 New display names | **Done.** Check that they fit on screen (1.6) |
 | 2 Cannon: beam that widens, charge stages | Looks done, rules not started |
 | 3 Spiral Core: several hits and a final burst | Looks done for **one** hit, rules not started |
 | 4 Echo: smoke. General support `MinionBlast` | Smoke done, support not started |
-| 5 Flash Step | Looks done, except hitstop, the afterimage and a ring size bug with Área Ampliada |
+| 5 Flash Step | Done, except the afterimage (ask first). Hitstop to test in 1.6 |
 | 6 Gale Slash: crescent that grows and pierces | Looks done at a fixed size, rules not started |
 
 Before you start:
@@ -64,7 +65,7 @@ technique id appears in a support. Write it together with `MinionBlast`.
 - `FlickerStruck` also carries `from`, `to`, `lookAt`, `echoIndex`.
 - Phantom Echo clones are not combatants: only an entry in `EchoSystem` (server) and models on the client. They take no
   damage and cannot die alone. All clones of a caster end together, when the time runs out or the caster dies.
-- No hitstop, no camera shake, no knockback, no technique sounds.
+- Hitstop and camera shake exist since section 1.4. No knockback, no technique sounds.
 
 ## 1. Shared infrastructure (do first; the 5 techniques depend on it)
 
@@ -129,22 +130,115 @@ the user's yes. No code reads the markers.
 - Images and shapes come from `art/tools/vfx/export_game.py`. Reuse the uploaded ones; a new upload needs the user's yes.
 - Every effect module needs `preload`, or the first cast draws flat plates.
 
-### 1.4 Impact feel (hitstop + camera shake): NOT STARTED
-- **New module** `client/Domains/Combat/ImpactFeel.luau`, fed by `CombatFeedbackController` (own hits only).
-  Hitstop = briefly slow the local character's playing tracks (cosmetic, never touches movement or
-  server timing). The tracks belong to `TechniqueAnimator`: add a function there (for example `hold(seconds)`) instead of
-  touching them from outside, and restore the speed that `playbackSpeed` chose, not 1. Painted effects do not freeze by
-  themselves: decide if they should. Camera shake = additive offset in `CameraController`.
-- **Pure shared rules** `Combat/ImpactRules.luau`: `hitstopSeconds(damage, maxHealth, isCrit)`, a cooldown
-  between hitstops, a cap, `shakeAmplitude(...)` and shake decay. Config values (durations, amplitudes, a
-  "reduce motion" option for mobile) are Attributes of `ReplicatedStorage.Config.ImpactFeel` (§16).
-- ARTSTYLE: 2 to 3 frames of freeze on big hits and crits; screen shake short.
-- **Tests:** hitstop zero for small hits, capped for huge hits, crit bonus, no stacking inside the cooldown,
-  shake decays to zero.
+### 1.4 Impact feel (hitstop + camera shake): DONE
 
-### 1.5 Strings: NOT STARTED
-- New pt-BR display names (`technique.<Id>.name`, `.desc`; descriptions carry no digits, the spec enforces
-  it). Ids do not change (saves store `techniqueId`; a rename would need a migration).
+When the server confirms a **big or critical hit of mine**, my technique clip freezes for 0.2 s (6 frames) and the camera shakes for 0.3 s (0.6 to 1.5 studs).
+The first values (2 to 3 frames, under half a stud) could not be felt with the camera this far.
+Cosmetic only: damage, movement and server timing do not change.
+
+- **Pure rules:** `shared/Domains/Combat/ImpactRules.luau`, with spec. `strength` (0 to 1, or nil when too light), `hitstopSeconds`,
+  `shakeAmplitude`, `isReady` (cooldown), `shakeScale` (touch, reduced motion), `shakeOffset` (decays to exactly zero).
+- **Config:** `client/Domains/Combat/ImpactConfig.luau`, with spec. Attributes of `ReplicatedStorage.Config.ImpactFeel`, followed live. Without the
+  asset the defaults in its `SPEC` apply, with one warning.
+- **Glue:** `client/Domains/Combat/ImpactFeel.luau` (`start`, `landed`), called by `CombatFeedbackController` on `DamageDealt`. It calls
+  `TechniqueAnimator.hold(seconds, speed)` and `CameraController.shake(amplitude, duration)`.
+- **Network:** `DamageDealtPayload` gained `attackerId?` and `targetMaxHealth`. `attackerId` is nil for damage over time, so a burn never
+  shakes the screen. Echo clones hit as their owner, so their big hits count as mine.
+
+Decisions taken while building it (change any of them if you disagree):
+1. **"Big" = 30% of the target's maximum health.** At level 1 the sphere and the dash freeze on a Grunt and the basic slash does not. On the boss
+   (1500 health) no normal hit is that big, so **there only crits freeze**. To change it, lower `BigHit` in the Attributes.
+2. **It follows the server's confirmation**, not the predicted hit, because only the server knows damage and crit. It arrives with the damage number.
+3. **The freeze waits for the hit pose** (0.1 s into the clip) and is dropped once the recovery starts (70% of the clip). So with a slow connection, or
+   a slash that lands far away, there is shake without freeze. `AnimationRules.holdPhase`.
+4. **Charge clips and `Dash` never freeze.** A freeze asked for during `Dash` moves to `Slash`, because `DamageDealt` can arrive before `FlickerStruck`.
+5. **Painted effects do not freeze:** they show where the real hit is, and one clock moves every player's effects.
+6. **The shake slides the camera, never turns it**, is halved on touch, and is off when the device asks for reduced motion
+   (`GuiService.ReducedMotionEnabled`).
+7. **One impact per 0.35 s**, so an area hit on five monsters counts once. A light hit does not use up the cooldown.
+
+### 1.5 Strings: DONE
+
+| Id (unchanged) | Before | Now |
+| --- | --- | --- |
+| `GaleSlash` | Corte Vendaval | Lua Cortante |
+| `SpiralCore` | Núcleo Espiral | Esfera Turbilhão |
+| `CelestialCannon` | Canhão Celeste | Onda Celeste |
+| `FlashStep` | Passo Relâmpago | Passo Cintilante |
+| `PhantomEcho` | Eco Fantasma | Eco Fantasma (this plan gives it no new name) |
+
+- Only `GaleSlash`'s description changed ("em meia-lua"). The others stay until their rules exist: a description must not promise a widening beam or
+  several hits that the game does not do yet. Each of the sections 2, 3 and 6 updates its own `.desc`.
+- Code comments still use the old names. Change them in the files each section touches.
+
+### 1.6 Section 1: what to do and test in Studio
+
+**Done in Studio (Act1):** the config asset, the specs, and the hand checks of the freeze and shake with scripted casts. **Not checked:** a real
+phone, two real clients, the device's reduced-motion setting, attack-speed gear, and aiming with the mouse during a shake.
+The list below is the original one.
+
+Written without Studio or the Roblox MCP. **Checked outside Studio (2026-12-28):**
+
+- [x] StyLua 2.6.0 clean. selene (0.31.0, the project pins 0.32.0): only the known `InventoryPanelController.luau:753` warning.
+- [x] Strict types: no new error against the code before this change. Checked with the Luau analyzer and the project's Roblox definitions, **not**
+      with `luau-lsp` itself, which could not be downloaded.
+- [x] Specs that do not need the engine: 1310 passed before, 1329 after (19 new), and the same 13 fail before and after. 3 are the known
+      `MonsterAI` leash ones, 10 are known or only need the real engine (`ProjectileRules` rounding, `PhantomEchoVFX`, `MonsterFade`, `StudioAssets`).
+- [x] Animator, `ImpactFeel` and camera run together with simulated tracks: freeze and restore (also at 1.75x attack speed), both message orders of
+      Flash Step, recast and stop during a freeze, cooldown, reduced motion, live Attribute change.
+
+**Set up (MCP, Act1 in Edit, Rojo connected):**
+
+- [ ] `bash scripts/check.sh`, each tool separately (see "Start here", item 4): nothing in the files of this section.
+- [ ] Create the config asset. Run this with `execute_luau`; it reads the defaults from the code, so there is one source:
+
+```lua
+local History = game:GetService("ChangeHistoryService")
+local folder = game:GetService("ReplicatedStorage"):FindFirstChild("Config")
+assert(folder, "ReplicatedStorage.Config not found")
+assert(not folder:FindFirstChild("ImpactFeel"), "ImpactFeel already exists")
+local Client = game:GetService("StarterPlayer").StarterPlayerScripts.Client
+local SPEC = require(Client.Domains.Combat.ImpactConfig).SPEC
+local recording = History:TryBeginRecording("Create Config.ImpactFeel")
+local config = Instance.new("Configuration")
+config.Name = "ImpactFeel"
+for name, spec in SPEC do
+	config:SetAttribute(name, spec.default)
+end
+config.Parent = folder
+if recording then
+	History:FinishRecording(recording, Enum.FinishRecordingOperation.Commit)
+end
+print("created", config:GetFullName())
+```
+
+- [ ] Save the place. **User:** right-click `ReplicatedStorage.Config` → Publish to Package, then open the Hub so it updates.
+
+**Play, automatic:**
+
+- [ ] Expected, from the PR 47 numbers: `1374 passed, 6 failed`, the same 6 known ones. Before the asset exists it is `1373 passed, 7 failed`; the
+      seventh is `ReplicatedStorage.Config.ImpactFeel exists with valid attributes`.
+- [ ] No `[ImpactFeel]` warning in the Output.
+
+**Play, by hand** (unlock the techniques first, see section 8). To see a freeze clearly, set `HitstopMin` and `HitstopMax` to 0.2 for the test:
+
+- [ ] `SpiralCore` on a Grunt: the arm stops for a moment on the extended pose, short shake, then the clip goes on at normal speed.
+- [ ] `SpiralCore` while walking: the character does not stop or slow down, and the feet do not slide.
+- [ ] `GaleSlash` on a Grunt without a crit: nothing. With a crit: shake, and freeze if it lands close.
+- [ ] `FlashStep`: the freeze is on the cut, not on the dash. Try it about ten times.
+- [ ] `CelestialCannon` at full charge: freeze and shake on release. A hit landing while charging must not freeze the charge.
+- [ ] Area hit on several monsters together: one shake, not one per monster.
+- [ ] Burning monster (`FireSeal`): the burn numbers cause no freeze or shake.
+- [ ] A monster hits me: no shake (own hits only).
+- [ ] Boss: only crits. Decide if that feels right (decision 1 above).
+- [ ] Shake and mouse aim: casting during a shake still goes where the cursor points, and the camera ends exactly in place.
+- [ ] Phantom Echo: the clones freeze along with me and recover. Decide if a shake from a clone's own big hit is wanted.
+- [ ] Change `ShakeMax` during Play: it applies at once.
+- [ ] Attack-speed gear: after the freeze the clip returns to its fast speed.
+- [ ] Two clients: the other player's big hits do not shake my camera.
+- [ ] With simulated latency (150 ms): the freeze still looks like part of the hit, not a stutter.
+- [ ] Phone simulator: the shake is about half. With the device's reduced-motion setting on, there is none.
+- [ ] New names fit: HUD bar, mobile buttons, supports (K), unlocks (L) and tooltips. Longest: "Esfera Turbilhão" and "Passo Cintilante".
 
 ## 2. Celestial Cannon -> "Onda Celeste" (id stays `CelestialCannon`)
 
@@ -163,7 +257,7 @@ Goal: bigger charge-up read, beam that widens while firing, clear release.
 - **Network:** `BeamFiredPayload.widthEnd?`; update validation and clients.
 - **Client VFX** (`VFX/CelestialCannon.luau`), what is left: the beam is drawn at one constant width (`payload.width` x the
   `BeamSwell` Attribute), so it must follow `beamWidthAt` every frame; the charge has no steps in between, only "full" (`fullTime`), so
-  stages 2 and 3 need their own look; camera shake on release; sounds.
+  stages 2 and 3 need their own look; camera shake on release (`CameraController.shake` exists; scale it with `ImpactRules.shakeScale`); sounds.
 - **Animation clips:** done. The clip does not know about stages.
 - **Tooltip** (`TechniquePreview`, `TechniqueText`): new line "Largura: X -> Y studs" for beams with `widthEnd`;
   the existing charge range line stays.
@@ -245,12 +339,12 @@ copy the player's clips. **Left:** the support `MinionBlast`, and `CharacterGhos
 Goal: visible afterimage and trail, snappy slash. **Server rule unchanged** (`FlickerStrike`).
 
 **Done:** both clips (`Dash` at the press, `Slash` on `FlickerStruck`, `Dash` fades out if the cast is refused) and the painted effect: trail, double
-arc, impact star, floor ring at the splash radius. Clones jump to the target and strike too. **Left:** hitstop, the afterimage, and one small bug.
+arc, impact star, floor ring at the splash radius. Clones jump to the target and strike too. Hitstop comes from 1.4. **Left:** the afterimage, and the hitstop test in 1.6.
 
 - **Ring size with Área Ampliada (bug):** the server grows the splash with `AreaOfEffect`, but the ring always uses the base `splashRadius`,
   because `FlickerStruck` does not carry the area scale. Add `areaScale` to that payload, as `TechniqueCast` already has.
 - **Afterimage at `from`:** not built. The user approved the effect without it, so ask before adding it.
-- **Hitstop:** via `ImpactFeel` on the splash hit.
+- **Hitstop:** done through `ImpactFeel`, on the main hit or the splash, whichever is big enough first.
 - **Tooltip:** unchanged numbers; check the description string still has no digits.
 - **Tests:** mostly asset contract (`StudioAssets.spec`) and `ImpactRules`; geometry of from/to is already
   covered. If trail length/thickness become formulas, a pure helper with a spec.
@@ -279,7 +373,7 @@ says done.
 ## 7. Studio assets, contract and delivery
 
 - Done: the painted templates in `Assets.VFX.<Id>`, the Animations in `Assets.Animations.<Id>` and their cases in `StudioAssets.spec`.
-- Left: `ReplicatedStorage.Config.ImpactFeel` (Attributes) with its case in the spec, and any template for `MinionBlast` (in one
+- Left: create `ReplicatedStorage.Config.ImpactFeel` in Studio (script in 1.6; its case is already in the spec), and any template for `MinionBlast` (in one
   `ChangeHistoryService` recording, reuse before duplicating).
 - **Animations must be published under the same owner (user or group) as the experience** or they will not
   play in-game. They are: the experience belongs to the user's own account. The ids live in the `Animation` instances in the place, and the
@@ -289,20 +383,19 @@ says done.
 
 ## 8. Order of work for what is left (small commits, each step ends with the three checks + Play)
 
-Done: palette and payloads, animations, painted effects for the 5 techniques.
+Done: palette and payloads, animations, painted effects for the 5 techniques, `ImpactFeel` (1.4) and display names (1.5).
 
-1. 6 Lua Cortante (self-contained rule, tests, tooltip, then scale the crescent).
-2. 1.4 `ImpactFeel` (hitstop needs a function in `TechniqueAnimator`).
+1. The Studio checklist of section 1 (1.6).
+2. 6 Lua Cortante (self-contained rule, tests, tooltip, then scale the crescent).
 3. 4 The general support `MinionBlast`.
 4. 2 Onda Celeste (touches `BeamSim`; the riskiest server change).
 5. 3 Esfera Turbilhao (multi-hit plan, then the effect follows the plan).
-6. 1.5 display names, together with the technique they belong to.
-7. Knockback plan separately.
+6. Knockback plan separately.
 
 No new Blender delivery blocks these steps. `technique-rework-blender.md` is the original art spec: where it and the uploaded clips or templates
 differ (for example its `VFX_<Id>_..._{Glow,Mid,Core}` meshes), the game is right.
 
-**Testing in Play:** a new Play starts at level 1 with only Corte Vendaval, and Studio saves are not kept, so this is not a bug. Give XP from a
+**Testing in Play:** a new Play starts at level 1 with only Lua Cortante, and Studio saves are not kept, so this is not a bug. Give XP from a
 temporary script or spec, then fire the `Unlock` remote for each technique. After a death the player must pick an option on the death screen.
 Remove the temporary script before saving the place.
 

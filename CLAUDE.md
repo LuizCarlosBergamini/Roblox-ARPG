@@ -27,18 +27,18 @@ Objetivo do MVP: **testar se a interação entre as técnicas e os suportes é d
 
 | Técnica (nome provisório) | Arquétipo | Tags | Prioridade |
 | --- | --- | --- | --- |
-| Canhão Celeste (`CelestialCannon`) | Raio de energia carregado | Energy, Channelled, Beam | P0 |
-| Núcleo Espiral (`SpiralCore`) | Esfera giratória na mão | Melee, Area | P0 |
+| Onda Celeste (`CelestialCannon`) | Raio de energia carregado | Energy, Channelled, Beam | P0 |
+| Esfera Turbilhão (`SpiralCore`) | Esfera giratória na mão | Melee, Area | P0 |
 | Eco Fantasma (`PhantomEcho`) | Clones que repetem suas técnicas | Minion, Duration | P0 |
-| Corte Vendaval (`GaleSlash`) | Cortes de espada à distância | Projectile | P0 |
-| Passo Relâmpago (`FlashStep`) | Teleporte com golpe | Movement, Melee | P0 |
+| Lua Cortante (`GaleSlash`) | Cortes de espada à distância | Projectile | P0 |
+| Passo Cintilante (`FlashStep`) | Teleporte com golpe | Movement, Melee | P0 |
 | Postura das Chamas (`FlameStance`) | Respiração elemental | Buff, Conversion | P1 |
 | Guardião Ancestral (`AncestralGuardian`) | Avatar espiritual / armadura de energia | Buff, Defense | P1 |
 | Despertar (`Awakening`) | Transformação de poder | Transformation, Duration | P1 |
 | Território Absoluto (`AbsoluteDomain`) | Zona de domínio | Area, Zone | Pós-MVP (P1 se sobrar tempo) |
 | Corpo de Magma (`MagmaBody`) | Corpo elemental | Keystone passivo | Pós-MVP |
 
-**Suportes do MVP (P0, mínimo 6; meta 10):** Espiral (projéteis/feixes giram e perfuram), Selo Elemental (converte o elemento), Sobrecarga (mais custo, muito mais dano), Carga Dupla (canalizadas disparam duas vezes), Multiplicar (projéteis extras), Área Ampliada. A combinação de referência que **tem que funcionar no MVP**: *Eco Fantasma + Canhão Celeste* = cada clone também dispara o feixe.
+**Suportes do MVP (P0, mínimo 6; meta 10):** Espiral (projéteis/feixes giram e perfuram), Selo Elemental (converte o elemento), Sobrecarga (mais custo, muito mais dano), Carga Dupla (canalizadas disparam duas vezes), Multiplicar (projéteis extras), Área Ampliada. A combinação de referência que **tem que funcionar no MVP**: *Eco Fantasma + Onda Celeste* = cada clone também dispara o feixe.
 
 ### 2.2 Resto do MVP
 
@@ -146,7 +146,7 @@ src/
       Tagged.luau                  # ancestral com uma tag do CollectionService
       PlaceConfig.luau             # o que cada place declara no Workspace: HasMonsters, AllowsTechniques (seção 17)
     Domains/
-      Combat/        DamageCalculator.luau, ModifierStack.luau, TagMatcher.luau, HitShapes.luau, ProjectileRules.luau, CombatRules.luau, TeamIndex.luau (hostis por time em cache), DefenseRules.luau (armadura, resistências), SustainRules.luau (regeneração, roubo de vida), AilmentRules.luau + Data/Ailments.luau (Burn, Chill, Shock), Data/ElementPalette.luau (cor dos efeitos por elemento), PositionHistory.luau + RewindRules.luau + Data/RewindConfig.luau (rewind), StrikeJudgeRules.luau (golpe de monstro julgado pela pose do jogador), FlashDedupe.luau
+      Combat/        DamageCalculator.luau, ModifierStack.luau, TagMatcher.luau, HitShapes.luau, ProjectileRules.luau, CombatRules.luau, TeamIndex.luau (hostis por time em cache), DefenseRules.luau (armadura, resistências), SustainRules.luau (regeneração, roubo de vida), AilmentRules.luau + Data/Ailments.luau (Burn, Chill, Shock), Data/ElementPalette.luau (cor dos efeitos por elemento), ImpactRules.luau (peso do golpe na tela: congelada e tremor), PositionHistory.luau + RewindRules.luau + Data/RewindConfig.luau (rewind), StrikeJudgeRules.luau (golpe de monstro julgado pela pose do jogador), FlashDedupe.luau
       Techniques/    Data/Techniques.luau, Data/Supports.luau, SupportResolver.luau, TechniqueTypes.luau, TechniqueRules.luau, AnimationRules.luau + Data/TechniqueAnimations.luau (quais clipes cada técnica toca), EnergyRules.luau, EffectGeometry.luau, PredictionRules.luau + Data/PredictionConfig.luau (previsão do próprio lançamento)
       Progression/   Data/Classes.luau, Data/Trees/*.luau, TreeRules.luau, PlayerModifiers.luau (modificadores de nível + equipamento, os mesmos no servidor e na previsão do cliente), StatAggregator.luau (ficha de atributos), StatText.luau (linhas da coluna Atributos), XpCurve.luau
       Items/         Data/ItemBases.luau, Data/Affixes.luau, Data/Rarities.luau, Data/EquipmentSlots.luau, ItemTypes.luau, ItemFactory.luau, InventoryRules.luau (grade + equipamento, mesma regra no servidor e no arrastar), ItemText.luau (texto do tooltip), Materials.luau (shards do realm, fora do inventário)
@@ -184,7 +184,7 @@ src/
       Camera/        CameraController.luau, CameraConfig.luau, CameraMath.luau (contas puras)
       Movement/      MovementController.luau (rolamento, predição local), AutoWalk.luau (andar até o item clicado)
       Techniques/    TechniqueController.luau, AimMath.luau (contas puras de mira), OwnCastPredictor.luau (meu lançamento desenhado na hora), TechniqueAnimator.luau (animações das técnicas no meu personagem; o Roblox replica para os outros), VFX/<TechniqueId>.luau
-      Combat/        CombatFeedbackController.luau (números de dano, hit flash)
+      Combat/        CombatFeedbackController.luau (números de dano, hit flash), ImpactFeel.luau + ImpactConfig.luau (congelada e tremor dos meus golpes grandes; Config.ImpactFeel)
       World/         MonsterRenderer.luau (pool de modelos, interpolação, barra de vida, colisor local), MonsterCollision.luau (colisor só fica sólido com o personagem fora dele), InteractionController.luau (ProximityPrompt do NPC da forja e dos portais)
       Items/         InventoryController.luau (espelho do inventário, da ficha e dos materiais), InventoryPanelController.luau (StarterGui.InventoryPanel: grade, equipamento, tooltip com imagem no hover + comparação com Shift (o rolamento é no Espaço), arrastar e soltar), DropTarget.luau (alvo do arrastar + pedido validado), DragPointer.luau (de qual dedo é o evento do arrastar), TooltipFocus.luau (hover mostra, clique fixa), TooltipLayout.luau (posição dos tooltips; `isCompact`: inventário ao lado da forja no celular, sem atributos nem tooltip)
       Loot/          LootController.luau (item no chão só do dono, rótulo clicável; shard coletado sozinho ao passar perto), PickupFeed.luau (lista de coletas à esquerda: agrupa o mesmo shard, máximo de linhas)

@@ -3,6 +3,7 @@
 local StarterPlayer = game:GetService("StarterPlayer")
 local CameraFolder = StarterPlayer.StarterPlayerScripts.Client.Domains.Camera
 local CameraMath = require(CameraFolder.CameraMath)
+local AimMath = require(StarterPlayer.StarterPlayerScripts.Client.Domains.Techniques.AimMath)
 
 local CFG = {
 	pitch = 55,
@@ -60,5 +61,34 @@ return function(t: any)
 		expect.near((cframe.Position - expectedPosition).Magnitude, 0, 1e-4)
 		local toTarget = (target - cframe.Position).Unit
 		expect.near(cframe.LookVector:Dot(toTarget), 1, 1e-4)
+	end)
+
+	-- O tremor desliza a câmera no plano da tela: mesma rotação, mesma distância até o plano do alvo.
+	t.test("shake slides the camera without turning it", function()
+		local target = Vector3.new(10, 3, -5)
+		local steady = CameraMath.cameraCFrame(target, CFG, CFG.distance)
+		local shaken = CameraMath.cameraCFrame(target, CFG, CFG.distance, Vector3.new(0.3, -0.2, 0))
+		local moved = shaken.Position - steady.Position
+		expect.near(moved:Dot(steady.RightVector), 0.3, 1e-4)
+		expect.near(moved:Dot(steady.UpVector), -0.2, 1e-4)
+		expect.near(moved:Dot(steady.LookVector), 0, 1e-4)
+		expect.near(shaken.LookVector:Dot(steady.LookVector), 1, 1e-4)
+		local zero = CameraMath.cameraCFrame(target, CFG, CFG.distance, Vector3.zero)
+		expect.near((zero.Position - steady.Position).Magnitude, 0, 1e-6)
+	end)
+
+	-- Bug: mirar durante o tremor acertava um ponto do chão deslocado junto com a câmera.
+	t.test("removing the shake shift aims where the steady camera would", function()
+		local target = Vector3.new(10, 3, -5)
+		local shake = Vector3.new(0.8, -0.6, 0)
+		local steady = CameraMath.cameraCFrame(target, CFG, CFG.distance)
+		local shaken = CameraMath.cameraCFrame(target, CFG, CFG.distance, shake)
+		local direction = (target + Vector3.new(6, 0, 2) - steady.Position).Unit
+		local wanted = AimMath.groundPoint(steady.Position, direction, target.Y) :: Vector3
+		local pushed = AimMath.groundPoint(shaken.Position, direction, target.Y) :: Vector3
+		local origin = shaken.Position - CameraMath.shakeShift(shaken, shake)
+		local corrected = AimMath.groundPoint(origin, direction, target.Y) :: Vector3
+		expect.truthy((pushed - wanted).Magnitude > 0.5)
+		expect.near((corrected - wanted).Magnitude, 0, 1e-3)
 	end)
 end
