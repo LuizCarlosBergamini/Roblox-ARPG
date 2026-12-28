@@ -34,8 +34,7 @@ Before you start:
 4. Known red results that are **not** yours, as of PR 47:
    - Play: `1354 passed, 6 failed` (3 `MonsterAI` leash, 1 `ProjectileRules` rounding, 2 missing Studio Attributes: `LongPressTime`
      and `ImmuneColor`).
-   - `scripts/check.sh` and CI stop at a selene warning in `InventoryPanelController.luau:753`. Behind it, luau-lsp has type
-     errors in `ClothSway.luau`. Run the three tools separately to see your own files.
+   - `scripts/check.sh` must end in `OK`: the old selene and type errors were fixed after PR 48, so any error there is yours.
 5. Never tested: a real phone, a second real player, and attack-speed gear in Play (only in the unit test).
 
 Rules that apply to every step (CLAUDE.md): new branch first (from an updated `main`, never delete MVP

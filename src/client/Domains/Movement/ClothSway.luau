@@ -57,6 +57,7 @@ type Chain = {
 	leg: BasePart?,
 	phase: number,
 }
+type ChainDef = { prefix: string, count: number, kind: string, front: boolean, leg: BasePart?, phase: number }
 type Rig = { model: Model, root: BasePart, lowerTorso: BasePart?, chains: { Chain } }
 
 local rigs: { [Model]: Rig } = {}
@@ -77,24 +78,16 @@ local function findPart(model: Model, name: string): BasePart?
 	return nil
 end
 
-local function makeChain(
-	model: Model,
-	prefix: string,
-	count: number,
-	kind: string,
-	front: boolean,
-	leg: BasePart?,
-	phase: number
-): Chain?
+local function makeChain(model: Model, def: ChainDef): Chain?
 	local joints: { Joint } = {}
-	for i = 1, count do
-		local bone = findBone(model, prefix .. "_" .. i)
+	for i = 1, def.count do
+		local bone = findBone(model, def.prefix .. "_" .. i)
 		if not bone then
 			return nil
 		end
 		table.insert(joints, { bone = bone, pitch = 0, pitchVel = 0, roll = 0, rollVel = 0 })
 	end
-	return { joints = joints, kind = kind, front = front, leg = leg, phase = phase }
+	return { joints = joints, kind = def.kind, front = def.front, leg = def.leg, phase = def.phase }
 end
 
 local function setup(model: Model)
@@ -105,17 +98,18 @@ local function setup(model: Model)
 	model:WaitForChild("LowerTorso", 10)
 
 	local chains: { Chain } = {}
-	local defs = {
-		{ "CoatFL", 2, "coat", true, findPart(model, "LeftLowerLeg"), 0.0 },
-		{ "CoatFR", 2, "coat", true, findPart(model, "RightLowerLeg"), 1.3 },
-		{ "CoatBL", 2, "coat", false, findPart(model, "LeftLowerLeg"), 2.1 },
-		{ "CoatBR", 2, "coat", false, findPart(model, "RightLowerLeg"), 3.4 },
-		{ "ScarfL", 3, "scarf", false, nil, 0.0 },
-		{ "ScarfR", 3, "scarf", false, nil, 1.7 },
+	local leftLeg = findPart(model, "LeftLowerLeg")
+	local rightLeg = findPart(model, "RightLowerLeg")
+	local defs: { ChainDef } = {
+		{ prefix = "CoatFL", count = 2, kind = "coat", front = true, leg = leftLeg, phase = 0.0 },
+		{ prefix = "CoatFR", count = 2, kind = "coat", front = true, leg = rightLeg, phase = 1.3 },
+		{ prefix = "CoatBL", count = 2, kind = "coat", front = false, leg = leftLeg, phase = 2.1 },
+		{ prefix = "CoatBR", count = 2, kind = "coat", front = false, leg = rightLeg, phase = 3.4 },
+		{ prefix = "ScarfL", count = 3, kind = "scarf", front = false, leg = nil, phase = 0.0 },
+		{ prefix = "ScarfR", count = 3, kind = "scarf", front = false, leg = nil, phase = 1.7 },
 	}
-	for _, d in defs do
-		local def = d :: { any }
-		local chain = makeChain(model, def[1], def[2], def[3], def[4], def[5], def[6])
+	for _, def in defs do
+		local chain = makeChain(model, def)
 		if chain then
 			table.insert(chains, chain)
 		end
