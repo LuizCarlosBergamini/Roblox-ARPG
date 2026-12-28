@@ -168,6 +168,7 @@ export type FlickerStruckPayload = {
 	from: Vector3,
 	to: Vector3,
 	lookAt: Vector3, -- ponto do alvo, na altura de `to` (para onde quem chegou fica virado)
+	splashRadius: number, -- raio que o servidor usou na explosão (com Área Ampliada): o anel do VFX
 	damageType: string, -- já convertido pelos suportes (cor do efeito)
 }
 export type EchoSummonedPayload = {

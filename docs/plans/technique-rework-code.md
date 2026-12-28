@@ -339,10 +339,8 @@ copy the player's clips. **Left:** the support `MinionBlast`, and `CharacterGhos
 Goal: visible afterimage and trail, snappy slash. **Server rule unchanged** (`FlickerStrike`).
 
 **Done:** both clips (`Dash` at the press, `Slash` on `FlickerStruck`, `Dash` fades out if the cast is refused) and the painted effect: trail, double
-arc, impact star, floor ring at the splash radius. Clones jump to the target and strike too. Hitstop comes from 1.4. **Left:** the afterimage, and the hitstop test in 1.6.
+arc, impact star, floor ring at the splash radius (`FlickerStruck.splashRadius`, so Área Ampliada grows it). Clones jump to the target and strike too. Hitstop comes from 1.4. **Left:** the afterimage, and the hitstop test in 1.6.
 
-- **Ring size with Área Ampliada (bug):** the server grows the splash with `AreaOfEffect`, but the ring always uses the base `splashRadius`,
-  because `FlickerStruck` does not carry the area scale. Add `areaScale` to that payload, as `TechniqueCast` already has.
 - **Afterimage at `from`:** not built. The user approved the effect without it, so ask before adding it.
 - **Hitstop:** done through `ImpactFeel`, on the main hit or the splash, whichever is big enough first.
 - **Tooltip:** unchanged numbers; check the description string still has no digits.

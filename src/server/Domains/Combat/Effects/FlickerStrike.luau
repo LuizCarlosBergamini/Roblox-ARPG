@@ -116,8 +116,7 @@ local function cast(context: EffectTypes.CastContext)
 	local splashStack = ModifierStack.new(context.stack.modifiers)
 	splashStack:add(TechniqueModifiers.flickerSplash(effect.splashDamageMore or 0))
 	local splashHit = EffectTypes.hitSpec(context, splashStack)
-	local radius =
-		math.max(0, TechniqueRules.effectStat(context.stack, def.tags, "AreaOfEffect", effect.splashRadius or 0))
+	local radius = TechniqueRules.areaRadius(context.stack, def.tags, effect.splashRadius or 0)
 	for _, other in CombatService.hostilesOf(caster.team) do
 		if
 			other ~= target
@@ -134,6 +133,7 @@ local function cast(context: EffectTypes.CastContext)
 		from = context.origin,
 		to = destination,
 		lookAt = lookAt,
+		splashRadius = radius,
 		damageType = context.damageType,
 	})
 end
