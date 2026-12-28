@@ -134,6 +134,7 @@ local function cast(context: EffectTypes.CastContext)
 		from = context.origin,
 		to = destination,
 		lookAt = lookAt,
+		damageType = context.damageType,
 	})
 end
 

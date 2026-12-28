@@ -146,8 +146,8 @@ src/
       Tagged.luau                  # ancestral com uma tag do CollectionService
       PlaceConfig.luau             # o que cada place declara no Workspace: HasMonsters, AllowsTechniques (seção 17)
     Domains/
-      Combat/        DamageCalculator.luau, ModifierStack.luau, TagMatcher.luau, HitShapes.luau, ProjectileRules.luau, CombatRules.luau, TeamIndex.luau (hostis por time em cache), DefenseRules.luau (armadura, resistências), SustainRules.luau (regeneração, roubo de vida), AilmentRules.luau + Data/Ailments.luau (Burn, Chill, Shock), PositionHistory.luau + RewindRules.luau + Data/RewindConfig.luau (rewind), StrikeJudgeRules.luau (golpe de monstro julgado pela pose do jogador), FlashDedupe.luau
-      Techniques/    Data/Techniques.luau, Data/Supports.luau, SupportResolver.luau, TechniqueTypes.luau, TechniqueRules.luau, EnergyRules.luau, EffectGeometry.luau, PredictionRules.luau + Data/PredictionConfig.luau (previsão do próprio lançamento)
+      Combat/        DamageCalculator.luau, ModifierStack.luau, TagMatcher.luau, HitShapes.luau, ProjectileRules.luau, CombatRules.luau, TeamIndex.luau (hostis por time em cache), DefenseRules.luau (armadura, resistências), SustainRules.luau (regeneração, roubo de vida), AilmentRules.luau + Data/Ailments.luau (Burn, Chill, Shock), Data/ElementPalette.luau (cor dos efeitos por elemento), PositionHistory.luau + RewindRules.luau + Data/RewindConfig.luau (rewind), StrikeJudgeRules.luau (golpe de monstro julgado pela pose do jogador), FlashDedupe.luau
+      Techniques/    Data/Techniques.luau, Data/Supports.luau, SupportResolver.luau, TechniqueTypes.luau, TechniqueRules.luau, AnimationRules.luau + Data/TechniqueAnimations.luau (quais clipes cada técnica toca), EnergyRules.luau, EffectGeometry.luau, PredictionRules.luau + Data/PredictionConfig.luau (previsão do próprio lançamento)
       Progression/   Data/Classes.luau, Data/Trees/*.luau, TreeRules.luau, PlayerModifiers.luau (modificadores de nível + equipamento, os mesmos no servidor e na previsão do cliente), StatAggregator.luau (ficha de atributos), StatText.luau (linhas da coluna Atributos), XpCurve.luau
       Items/         Data/ItemBases.luau, Data/Affixes.luau, Data/Rarities.luau, Data/EquipmentSlots.luau, ItemTypes.luau, ItemFactory.luau, InventoryRules.luau (grade + equipamento, mesma regra no servidor e no arrastar), ItemText.luau (texto do tooltip), Materials.luau (shards do realm, fora do inventário)
       Forge/         Data/ForgeConfig.luau, ForgeTypes.luau, ForgeRules.luau (validar, prévia de custo, aplicar), ForgeOps/init.luau (registro) + ForgeOps/<Op>.luau (AddAffix, UpgradeAffix, Salvage)
@@ -175,13 +175,15 @@ src/
     Core/
       State.luau                   # espelho local do estado replicado (somente leitura)
       VfxTemplates.luau            # acha templates em ReplicatedStorage.Assets.VFX
+      PaintedEffect.luau           # toca efeitos pintados (traços com estágios + partículas), com pool e versão reduzida no celular
+      VfxRules.luau                # contas puras dos efeitos pintados (estágio no tempo, detalhe, teto do pool)
       MonsterRegistry.luau         # monstros desenhados por este cliente (id → modelo local)
       CharacterBody.luau           # caixa das peças do personagem que colidem (rolamento e colisores dos monstros)
     Domains/
       Input/         InputController.luau (teclado, mouse, gamepad -> ações), TouchAimController.luau (mira por arrasto no mobile), PinchTracker.luau (gesto de pinça → zoom da câmera)
       Camera/        CameraController.luau, CameraConfig.luau, CameraMath.luau (contas puras)
       Movement/      MovementController.luau (rolamento, predição local), AutoWalk.luau (andar até o item clicado)
-      Techniques/    TechniqueController.luau, AimMath.luau (contas puras de mira), OwnCastPredictor.luau (meu lançamento desenhado na hora), VFX/<TechniqueId>.luau
+      Techniques/    TechniqueController.luau, AimMath.luau (contas puras de mira), OwnCastPredictor.luau (meu lançamento desenhado na hora), TechniqueAnimator.luau (animações das técnicas no meu personagem; o Roblox replica para os outros), VFX/<TechniqueId>.luau
       Combat/        CombatFeedbackController.luau (números de dano, hit flash)
       World/         MonsterRenderer.luau (pool de modelos, interpolação, barra de vida, colisor local), MonsterCollision.luau (colisor só fica sólido com o personagem fora dele), InteractionController.luau (ProximityPrompt do NPC da forja e dos portais)
       Items/         InventoryController.luau (espelho do inventário, da ficha e dos materiais), InventoryPanelController.luau (StarterGui.InventoryPanel: grade, equipamento, tooltip com imagem no hover + comparação com Shift (o rolamento é no Espaço), arrastar e soltar), DropTarget.luau (alvo do arrastar + pedido validado), DragPointer.luau (de qual dedo é o evento do arrastar), TooltipFocus.luau (hover mostra, clique fixa), TooltipLayout.luau (posição dos tooltips; `isCompact`: inventário ao lado da forja no celular, sem atributos nem tooltip)
@@ -307,6 +309,7 @@ Código em **inglês**; textos para o jogador em **português**, em tabelas de s
 
 - **Skill `roblox-game` sempre que for escrever código.** Antes de implementar código novo ou alterar código existente (Luau, assets pelo MCP, rede, performance, segurança), invoque a skill `roblox-game` (ferramenta Skill) e siga as boas práticas dela. Se ela divergir deste arquivo, este arquivo vence. Para áreas específicas (profiling, testes, docs da API), carregue também a skill do MCP do Studio correspondente (`list_roblox_skills` → `get_roblox_skill`).
 - **Skill `new-game-skill` sempre que for criar ou alterar uma técnica ou um suporte do jogo** (`Data/Techniques`, `Data/Supports`, novo tipo de efeito). Ela exige o tooltip com os números (TechniquePreview/TechniqueText) na mesma mudança e traz o mapa de arquivos e as informações a levantar antes de codar.
+- **Skill `roblox-character-animation` sempre que for criar, alterar ou exportar uma animação de personagem R15** (clipes das técnicas, idle, andar, reações). Ela traz o método aprovado (poses-chave → aprovação do usuário → intermediários → checagens → teste no Studio), as regras de tempo e de corpo, e os scripts em `art/tools`.
 - Prazo curto: prefira a solução mais simples **que não bloqueie a seção 3**. Não faça polimento antes de o P0 estar jogável.
 - Antes de implementar algo grande, apresente um plano curto e espere confirmação.
 - Mudanças pequenas e testáveis; uma feature por vez seguindo o plano abaixo.
@@ -366,7 +369,9 @@ Objetivo: tudo que é visível ou ajustável por um designer pode ser visto e al
 ```
 ReplicatedStorage.Config/<Nome> (Configuration)   # Attributes de configuração (ex.: Config.Camera)
 ReplicatedStorage.Assets/<Domínio>/...            # templates que o cliente e o servidor clonam (ex.: Assets.VFX.PerfectDodge, Assets.Monsters.Grunt)
+ReplicatedStorage.Assets/Animations/<TechniqueId>/<Clipe>  # Animation publicada (e a parceira <Clipe>_Legs, só quadril e pernas)
 ServerStorage.Assets/...                          # templates só do servidor
+ServerStorage.Assets/AnimationSources/...         # KeyframeSequences editáveis dos clipes (fonte do que é publicado)
 Workspace/<Área>/...                              # objetos posicionados, achados por tag (ex.: Workspace.Arena.MonsterSpawn1, tag "MonsterSpawn")
 StarterGui/<Tela>                                 # UI (ex.: StarterGui.MobileControls)
 ```

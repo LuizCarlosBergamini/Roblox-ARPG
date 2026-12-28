@@ -113,3 +113,15 @@ O que ainda falta corrigir e testar. O que já foi feito e as próximas fases es
 - **O que acontece:** Mesmo ja estando mergeado, as alteracoes de tooltip nas habilidades adicionadas na branch `feat/technique-tooltips-ui`, nao aparecem na main.
 - **Possivel Causa:** Erro no merge conflict.
 - **Correção provável:** Fazer um git diff entre `feat/technique-tooltips-ui` e `main` para achar a possivel diferenca
+## Animações de técnicas dos outros jogadores podem pesar no celular (decisão de design, não é defeito)
+
+- **Decidido:** no retrabalho das técnicas (`docs/plans/technique-rework-code.md`), cada cliente toca a animação de quem lançou, para todos os jogadores (opção A).
+- **Possibilidade futura (opção B):** no celular, tocar só a animação do próprio jogador e mostrar os efeitos dos outros sem o gesto, se a opção A pesar com 4 jogadores, monstros e clones do Eco Fantasma.
+- **Como ficaria:** uma configuração em `ReplicatedStorage.Config` (Attribute) lida pelo `TechniqueAnimator`, ligada pela plataforma do jogador. A regra de decisão (quem anima, por plataforma) fica numa função pura com teste.
+- **Quando:** só se o teste em celular real mostrar queda de FPS.
+
+## Esfera Turbilhão: só o primeiro golpe usa rewind (decisão de design, quando for implementada)
+
+- **O que acontece:** os golpes seguintes ao primeiro são julgados onde o monstro está no servidor naquele instante. O primeiro continua julgado onde o jogador o via.
+- **Efeito:** com latência alta, um golpe tardio pode errar um monstro que o jogador viu dentro da área. Aceito para manter a conta simples.
+- **Mudar se:** testes com jogadores mostrarem que os golpes tardios erram demais.

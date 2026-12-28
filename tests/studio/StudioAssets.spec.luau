@@ -32,6 +32,9 @@ local TooltipHost = require(ClientDomains.Techniques.TooltipHost)
 local TouchAimController = require(ClientDomains.Input.TouchAimController)
 local HUDController = require(ClientDomains.HUD.HUDController)
 local CombatFeedbackController = require(ClientDomains.Combat.CombatFeedbackController)
+local AnimationRules = require(ReplicatedStorage.Shared.Domains.Techniques.AnimationRules)
+local TechniqueAnimator = require(ClientDomains.Techniques.TechniqueAnimator)
+local GaleSlashVFX = require(ClientDomains.Techniques.VFX.GaleSlash)
 local SpiralCoreVFX = require(ClientDomains.Techniques.VFX.SpiralCore)
 local CelestialCannonVFX = require(ClientDomains.Techniques.VFX.CelestialCannon)
 local PhantomEchoVFX = require(ClientDomains.Techniques.VFX.PhantomEcho)
@@ -116,6 +119,40 @@ return function(t: any)
 		expect.truthy(ptBR[inst:GetAttribute("StringKey") :: string])
 	end)
 
+	-- Molde de efeito pintado: traços com ao menos um estágio e âncoras que só soltam partículas
+	-- quando o código manda.
+	local function expectPainted(model: Instance, strokes: { string }, anchors: { string })
+		for _, name in strokes do
+			local stroke = expectChild(model, name, "Model")
+			local stages = 0
+			for _, piece in stroke:GetChildren() do
+				if string.match(piece.Name, "^Stage[123]$") then
+					stages += 1
+				elseif not string.match(piece.Name, "^Core[123]$") then
+					error(`{piece:GetFullName()}: o nome deve ser Stage1-3 ou Core1-3`)
+				end
+				-- Bola lisa (miolo de energia) é a única peça sem pincelada.
+				if not (piece:IsA("Part") and piece.Shape == Enum.PartType.Ball) then
+					if not piece:IsA("MeshPart") then
+						error(`{piece:GetFullName()} deveria ser MeshPart`)
+					end
+					expectChild(piece, "SurfaceAppearance", "SurfaceAppearance")
+				end
+			end
+			expect.truthy(stages > 0)
+		end
+		for _, name in anchors do
+			local anchor = expectChild(model, name, "BasePart") :: BasePart
+			expect.equal(anchor.Transparency, 1)
+			for _, emitter in anchor:GetDescendants() do
+				if emitter:IsA("ParticleEmitter") then
+					expect.falsy(emitter.Enabled)
+					expect.equal(type(emitter:GetAttribute("EmitCount")), "number")
+				end
+			end
+		end
+	end
+
 	-- Toda técnica tem um template de VFX com as peças que o módulo de VFX usa.
 	t.test("every technique has a VFX template with the parts its module uses", function()
 		for id in Techniques do
@@ -144,9 +181,44 @@ return function(t: any)
 		end
 
 		local flash = vfx("FlashStep")
-		expectChild(flash, "Streak", "BasePart")
-		expectChild(flash, "Burst", "BasePart")
 		expectNoProblems(flash, FlashStepVFX.SPEC)
+		local strike = expectChild(flash, "Strike", "Model")
+		expectPainted(strike, FlashStepVFX.STROKES, FlashStepVFX.ANCHORS)
+	end)
+
+	-- Cada clipe de TechniqueAnimations existe nas duas camadas, publicado (AnimationId) e com as
+	-- transições válidas.
+	t.test("every technique clip and its legs layer are published animations", function()
+		local folder = expectChild(expectChild(ReplicatedStorage, "Assets", "Folder"), "Animations", "Folder")
+		for id in Techniques do
+			local clips = expectChild(folder, id, "Folder")
+			for _, name in AnimationRules.clipNames(id) do
+				for _, full in { name, name .. AnimationRules.LEGS_SUFFIX } do
+					local animation = expectChild(clips, full, "Animation") :: Animation
+					if not string.match(animation.AnimationId, "%d+") then
+						error(`{animation:GetFullName()}: AnimationId vazio (publicar o clipe)`)
+					end
+				end
+				expectNoProblems(expectChild(clips, name, "Animation"), TechniqueAnimator.SPEC)
+			end
+		end
+	end)
+
+	-- Efeitos pintados: cada módulo lista os moldes (TEMPLATES) que clona, com traços e âncoras.
+	t.test("every painted effect has the strokes and anchors its module draws", function()
+		expectNoProblems(vfx("GaleSlash"), GaleSlashVFX.SPEC)
+		for id, module in
+			{
+				GaleSlash = GaleSlashVFX,
+				SpiralCore = SpiralCoreVFX,
+				CelestialCannon = CelestialCannonVFX,
+				PhantomEcho = PhantomEchoVFX,
+			} :: { [string]: any }
+		do
+			for name, contract in module.TEMPLATES do
+				expectPainted(expectChild(vfx(id), name, "Model"), contract.strokes, contract.anchors)
+			end
+		end
 	end)
 
 	-- Painel de suportes: peças que o controlador procura, templates com os filhos certos

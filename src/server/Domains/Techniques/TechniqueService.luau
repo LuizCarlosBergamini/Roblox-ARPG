@@ -224,6 +224,7 @@ function TechniqueService.cast(request: CastRequest): (boolean, string?, Support
 		direction = request.direction,
 		areaScale = math.max(0, TechniqueRules.effectStat(resolved.stack, resolved.tags, "AreaOfEffect", 1)),
 		castId = request.castId,
+		damageType = resolved.damageType,
 	})
 	EchoSystem.afterCast(request, resolved)
 	return true, nil, resolved
@@ -440,6 +441,7 @@ local function onChargeStart(player: Player, payload: Remotes.TechniqueChargeSta
 		casterId = caster.id,
 		techniqueId = def.id,
 		fullTime = charge.fullTime,
+		damageType = SupportResolver.resolve(def, state.loadout[slot], Supports).damageType,
 	})
 end
 

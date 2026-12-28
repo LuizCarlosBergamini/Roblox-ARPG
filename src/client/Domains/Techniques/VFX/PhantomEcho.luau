@@ -8,14 +8,21 @@
 -- em código (§16).
 -- Os clones imitam o lançador: tocam as mesmas animações (andar, correr, golpear...) no
 -- mesmo tempo, em vez de deslizarem parados atrás dele.
+-- Traços pintados (guia de arte, seção 6): `Clap`, a onda de quem invoca, e `Puff`, a fumaça que
+-- cobre cada clone quando ele aparece e quando some.
 local PhysicsService = game:GetService("PhysicsService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
+local ElementPalette = require(ReplicatedStorage.Shared.Domains.Combat.Data.ElementPalette)
 local EchoRules = require(ReplicatedStorage.Shared.Domains.Techniques.EchoRules)
-local VfxTemplates = require(script.Parent.Parent.Parent.Parent.Core.VfxTemplates)
+local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
+local Core = script.Parent.Parent.Parent.Parent.Core
+local PaintedEffect = require(Core.PaintedEffect)
+local VfxRules = require(Core.VfxRules)
+local VfxTemplates = require(Core.VfxTemplates)
 
 local PhantomEcho = {
 	-- Grupo de colisão criado no Studio (Collision Groups) que não colide com nenhum outro:
@@ -24,7 +31,13 @@ local PhantomEcho = {
 	SPEC = table.freeze({
 		PartTransparency = { default = 0.55, min = 0, max = 1 }, -- transparência das peças do clone
 		FollowSharpness = { default = 12, min = 0.1 }, -- quão rápido o clone alcança a posição
+		MaxPuffs = { default = 10, min = 1, max = 30 }, -- nuvens de fumaça ao mesmo tempo
 	} :: Attributes.Spec),
+	-- efeito → traços e âncoras do molde (conferido pelo StudioAssets.spec)
+	TEMPLATES = table.freeze({
+		Clap = { strokes = { "Ring", "Wave", "ArcA", "ArcB" }, anchors = { "AtHands" } },
+		Puff = { strokes = { "Ring", "Swirl", "Wisp1", "Wisp2", "Wisp3" }, anchors = { "AtClone" } },
+	} :: { [string]: { strokes: { string }, anchors: { string } } }),
 }
 
 -- Diferença de tempo (s) entre a animação do lançador e a do clone a partir da qual o clone
@@ -48,12 +61,123 @@ type Active = {
 -- casterId → clones visíveis
 local active: { [number]: Active } = {}
 
+-- Tempos em quadros. A palma da animação bate no quadro 3.
+local RING = VfxRules.keys({ { 0, 2, 1, 0.5 }, { 2, 2, 1 }, { 6, 2, 0.6 }, { 9, 0 } })
+local ARC = VfxRules.keys({ { 0, 1, 1, 0.7 }, { 2, 2, 1 }, { 4, 3, 1 }, { 7, 3, 0.5 }, { 9, 0 } })
+local WISP = VfxRules.keys({ { 1, 2, 1, 0.3 }, { 4, 3, 1 }, { 9, 3, 0.5 }, { 12, 0 } })
+local CLAP_FRAME = 3
+local EFFECT_TIME = 0.8 -- segundos, com a fumaça
+local FEET = 3 -- do centro do personagem ao chão (studs)
+
+local function tint(): Color3
+	return ElementPalette.main(Techniques.PhantomEcho.damageType)
+end
+
+local function maxPuffs(): number
+	local folder = VfxTemplates.get("PhantomEcho")
+	return if folder then Attributes.read(folder, PhantomEcho.SPEC).MaxPuffs else 1
+end
+
+function PhantomEcho.preload()
+	for name in PhantomEcho.TEMPLATES do
+		local template = VfxTemplates.painted("PhantomEcho", name)
+		if template then
+			PaintedEffect.preload(template)
+		end
+	end
+end
+
+-- Fumaça que cobre um clone aparecendo ou sumindo em `position` (centro do corpo).
+local function puff(position: Vector3)
+	local template = VfxTemplates.painted("PhantomEcho", "Puff")
+	if not template then
+		return
+	end
+	local floor = CFrame.new(position - Vector3.new(0, FEET - 0.1, 0))
+	local effect = PaintedEffect.play(
+		template,
+		tint(),
+		EFFECT_TIME,
+		maxPuffs(),
+		function(playing: PaintedEffect.Effect, elapsed: number)
+			local t = elapsed * VfxRules.FPS
+			local open = VfxRules.easeOut(t, 7, 3)
+			local ring = 0.8 + 2 * open
+			PaintedEffect.stroke(playing, "Ring", VfxRules.strokeAt(RING, t), floor, Vector3.new(ring, 1, ring))
+			-- Redemoinho em volta do corpo, subindo.
+			local swirl = 0.28 + 0.16 * open
+			PaintedEffect.stroke(
+				playing,
+				"Swirl",
+				VfxRules.strokeAt(ARC, t - 1),
+				floor * CFrame.new(0, 0.4 + 1.6 * open, 0) * CFrame.Angles(0, -3 * open, 0),
+				Vector3.new(swirl, 0.5, swirl)
+			)
+			local camera = workspace.CurrentCamera
+			local toCamera = if camera then -camera.CFrame.LookVector else Vector3.zAxis
+			for index = 1, 3 do
+				local angle = index * 2.1
+				local side = Vector3.new(math.cos(angle), 0, math.sin(angle)) * (0.9 + 0.5 * open)
+				local start = floor.Position + side + Vector3.new(0, 0.5 + 2.4 * open, 0)
+				PaintedEffect.stroke(
+					playing,
+					"Wisp" .. index,
+					VfxRules.strokeAt(WISP, t - index * 0.7),
+					VfxRules.stripFacing(start, Vector3.yAxis + side * 0.15, toCamera),
+					Vector3.new(1, 0.6, 3.2)
+				)
+			end
+		end
+	)
+	PaintedEffect.anchor(effect, "AtClone", CFrame.new(position))
+	PaintedEffect.emit(effect, 1)
+end
+
+-- Onda da palma de quem invoca.
+function PhantomEcho.cast(payload: Remotes.TechniqueCastPayload)
+	local template = VfxTemplates.painted("PhantomEcho", "Clap")
+	if not template then
+		return
+	end
+	local facing = CFrame.lookAlong(payload.origin, payload.direction)
+	local floor = facing * CFrame.new(0, 0.1 - FEET, 0)
+	local hands = facing * CFrame.new(0, 0.6, -1.9)
+	local effect = PaintedEffect.play(
+		template,
+		tint(),
+		EFFECT_TIME,
+		maxPuffs(),
+		function(playing: PaintedEffect.Effect, elapsed: number)
+			local t = elapsed * VfxRules.FPS - CLAP_FRAME
+			local open = VfxRules.easeOut(t, 7, 3)
+			local ring = 1 + 4.5 * open
+			PaintedEffect.stroke(playing, "Ring", VfxRules.strokeAt(RING, t), floor, Vector3.new(ring, 1, ring))
+			local wave = 0.4 + 1.7 * open
+			local upright = hands * CFrame.Angles(math.pi / 2, 0, 0)
+			PaintedEffect.stroke(playing, "Wave", VfxRules.strokeAt(RING, t), upright, Vector3.new(wave, 1, wave))
+			for index, name in { "ArcA", "ArcB" } do
+				local scale = 0.25 + 0.6 * open
+				PaintedEffect.stroke(
+					playing,
+					name,
+					VfxRules.strokeAt(ARC, t - index * 0.5),
+					floor * CFrame.new(0, 0.4, 0) * CFrame.Angles(0, math.pi * (index - 0.5) - 1.4 * open, 0),
+					Vector3.new(scale, 0.4, scale)
+				)
+			end
+		end
+	)
+	PaintedEffect.anchor(effect, "AtHands", hands)
+	PaintedEffect.emit(effect, 1)
+end
+
 local function clear(casterId: number)
 	local entry = active[casterId]
 	if entry then
 		active[casterId] = nil
 		entry.connection:Disconnect()
 		for _, ghost in entry.ghosts do
+			puff(ghost.model:GetPivot().Position)
 			ghost.model:Destroy()
 		end
 	end
@@ -211,6 +335,7 @@ function PhantomEcho.echoSummoned(payload: Remotes.EchoSummonedPayload)
 			model:PivotTo(formationGoal(index))
 			model.Parent = workspace
 			PhantomEcho.anchorLoose(model)
+			puff(model:GetPivot().Position)
 			ghosts[index] = { model = model, animator = findAnimator(model), tracks = {}, pinnedUntil = nil }
 		end
 	end

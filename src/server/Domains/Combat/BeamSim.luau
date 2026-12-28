@@ -58,6 +58,7 @@ local function begin(entry: Live)
 		duration = params.duration,
 		sweepDegrees = params.sweepDegrees,
 		castId = params.castId,
+		damageType = entry.hit.damageType,
 	})
 end
 
