@@ -23,7 +23,7 @@ Art side: [`map-3d-pipeline.md`](map-3d-pipeline.md).
 
 ### Assumptions (say if any is wrong)
 
-- The players who go together are the ones standing on the hub portal pad when it starts, up to 4. There is no late join. A party system can replace the pad later.
+- Until the party system exists, the players standing on the hub portal pad go together, up to 4, with no late join. See section 6.1.
 - Each run gets its own reserved server.
 - Packs do not respawn inside a run.
 - After the boss dies, the return portal stays open and the map does not reset.
@@ -38,7 +38,7 @@ hub portal pad ─▶ reserved server (place "Run") ─▶ wait for the party (1
   ─▶ build ─▶ populate ─▶ wait for the navmesh ─▶ spawn players at the entrance
 ```
 
-The level comes from the server's saved profiles. Teleport data only carries the theme and the expected party, because a client can tamper with it.
+The level comes from the server's saved profiles. The hub writes the run's roster to `MemoryStoreService`, keyed by the reserved server, and the run server reads it there. Teleport data is not trusted, because a client can tamper with it.
 
 Studio cannot teleport, so in Studio the `Run` place generates at once, using the Workspace Attributes `MapSeed`, `MapTheme` and `MapLevel`.
 
@@ -122,10 +122,29 @@ The step from gap 3 to gap 4 is large on purpose.
 | Build | `server/Domains/World/InstanceService.luau` | New: seed, clone templates into `Workspace.Run`, hand the area to `AreaService` |
 | Areas | `AreaService`, `AreaRules` | Accept an area built at runtime; no respawn; new `Locked` phase for the boss until 60% |
 | Client | `AreaController` | Receives the run's boss id and gate state instead of reading `Data/Areas`; shows gate progress |
-| Travel | `TravelService`, `TravelRules` | Portal pad, reserved server, party list |
+| Travel | `TravelService`, `TravelRules` | Reserved server; sends the whole roster in one teleport |
 | Items, XP, loot | `ItemFactory.levelReq`, `XpRules`, `LootService` | Section 5 |
 
 Generated maps use the same parts `AreaService` already looks for (`AreaEntrance`, `Packs`, `Checkpoints`, `BossArena`, `BossGate`, `BossSpawn`, and so on), so combat and boss code stay.
+
+### 6.1 Room for the party system (the next feature)
+
+Map generation only knows a **run roster**, never how the group was formed.
+
+| Piece | Now | With the party system |
+| --- | --- | --- |
+| `server/Domains/Party/PartyService.membersFor(player)` | Players on the portal pad | The player's party, from invites |
+| `shared/Domains/Party/PartyRules` | Size cap (4), no duplicates | Also leader, invite, leave, kick |
+| Roster `{ partyId, leaderId, userIds }` | Built at departure | Same shape, kept between runs |
+| Travel, zone level, scaling, XP, loot | Take the roster | Unchanged |
+
+Rules that keep the later change small:
+
+- Zone level, party health and the XP bonus take the **list of members**, not "everyone in the server".
+- The roster is fixed when the run starts. The reserved server's access code is stored with it, so rejoin or late join can be added without a new flow.
+- The leader field exists from the start (the first player on the pad) although nothing uses it yet.
+
+Left for the party plan: invites and UI, late join and rejoin, what happens when the leader leaves, and whether parties can form across hub servers.
 
 ## 7. Phases
 
@@ -136,7 +155,7 @@ Each phase is its own branch, ends with `bash scripts/check.sh` green, and the s
 | A | Layout and dressing rules, with a text drawing of any seed in Studio | `LayoutRules`: same seed same map; path length, boss reachable, no overlap, loop limit, fallback, 500 seeds keep all rules. `DressingRules`: no tall prop on a camera side or in front of a neighbour, for every rotation |
 | B | `Run` place plays with greybox floor templates and today's 3 monsters | `PopulationRules`: `minLevel` filter, pack counts, offsets, empty entrance, chest rares. `AreaRules`: 60% gate boundaries, no respawn. `StudioAssets`: floor template contract |
 | C | Zone level, party health, rarity, limits for low players | `RunScalingRules`: caps, party of 1 and 4. `XpRules`: solo unchanged; gap 3 and 4 edges; on the real data, for levels 1-100, a party kill at gap 0-3 pays more than solo and at gap 4+ pays less; levelling up mid-run changes the gap. `ItemFactory.levelReq` |
-| D | Hub portal pad, reserved server, chests, return portal | `TravelRules`: party size, missing member timeout. Chest: opens once per player, only after its pack dies |
+| D | Hub portal pad as the first `PartyService`, roster, reserved server, chests, return portal | `PartyRules`: size cap, duplicates, a member who left. `TravelRules`: missing member timeout. Chest: opens once per player, only after its pack dies |
 | E | First theme's art (see the pipeline doc) | `StudioAssets`: every theme template and socket prop exists |
 | F | 3 new monsters and 1 new boss | Data invariants for the new entries |
 
