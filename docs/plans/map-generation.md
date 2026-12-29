@@ -1,0 +1,138 @@
+# Plan: procedurally generated maps
+
+Status: **waiting for approval**. No game code has changed.
+Art side: [`map-3d-pipeline.md`](map-3d-pipeline.md).
+
+## 1. Decisions
+
+| # | Topic | Decision |
+| --- | --- | --- |
+| 1 | Run | One map ending in a boss, 8-12 minutes |
+| 2 | Start | A portal in the hub, where the player picks a theme |
+| 3 | Progression | No map tiers; only character level |
+| 4 | Death | Respawn at a checkpoint |
+| 5 | Map feel | **Open.** The default (outdoor first) was not accepted. The generator below does not depend on it |
+| 6 | Boss gate | Opens after about 60% of the packs are dead |
+| 7 | Events | Chest rooms, with more rare monsters |
+| 8 | Carrying | XP and loot limits for players far below the zone, and equip level from item level |
+| 9 | Party | +50% monster health per extra player; loot stays per player |
+| 10 | Zone level | Highest level in the party, locked when the run starts |
+| 11 | Zone rewards | Rarity odds and rare monster chance grow with zone level, with caps |
+| 12 | Content | 6 monsters, 2 bosses, 1 theme |
+| 13 | Player test | Done |
+
+### Assumptions (say if any is wrong)
+
+- The players who go together are the ones standing on the hub portal pad when it starts, up to 4. There is no late join. A party system can replace the pad later.
+- Each run gets its own reserved server.
+- Packs do not respawn inside a run.
+- After the boss dies, the return portal stays open and the map does not reset.
+- A new place, `Run`, is created for generated maps. `Act1` keeps working until `Run` replaces it.
+- "More rares" in chest rooms means rare monsters. The chest itself also guarantees one Rare item per player.
+
+## 2. Flow
+
+```
+hub portal pad ─▶ reserved server (place "Run") ─▶ wait for the party (15 s at most)
+  ─▶ zone level = highest level in the saved profiles ─▶ seed ─▶ layout ─▶ checks
+  ─▶ build ─▶ populate ─▶ wait for the navmesh ─▶ spawn players at the entrance
+```
+
+The level comes from the server's saved profiles. Teleport data only carries the theme and the expected party, because a client can tamper with it.
+
+Studio cannot teleport, so in Studio the `Run` place generates at once, using the Workspace Attributes `MapSeed`, `MapTheme` and `MapLevel`.
+
+## 3. Layout
+
+A grid of 64-stud cells. Each cell is one room; rooms connect through their sides.
+
+1. **Main path:** a random walk that never crosses itself, 6-8 cells from the entrance to the boss. On a dead end it steps back.
+2. **Boss arena:** takes a free 2 × 2 block at the end (128 studs, enough for the 100-stud arena).
+3. **Branches:** 2-3 side paths of 1-2 cells. 1-2 of them end in a chest room.
+4. **Loop:** with some chance, connect two neighbouring cells that are not connected, so the player does not walk back.
+5. **Checks:** boss and every chest reachable, nothing overlapping, loop does not skip most of the main path. On failure, try the next derived seed; after 20 failures use a straight fallback layout.
+
+This is a randomized depth-first search (the "recursive backtracker") limited to a few cells, plus one braiding step. It gives routes without the dead-end maze feel.
+
+Each cell's open sides form a door mask. With rotation, five floor shapes cover every case: end, straight, corner, T and cross.
+
+### Dressing and the camera
+
+The camera is fixed on the +X / +Z side. A rotated room with built-in walls would put tall walls in front of the player. So floor pieces carry **no decoration**: they carry sockets on their edges, and props are placed **after** rotation.
+
+| Closed side of a cell | What goes there |
+| --- | --- |
+| Faces −X or −Z, with no cell behind it | Tall props (walls, trees, cliffs) |
+| Faces +X or +Z, or has a cell behind it | Props under 4 studs, or a drop edge |
+
+Invisible boundary colliders on closed sides are part of the floor template. Markers and decoration must not block attacks.
+
+## 4. Population
+
+| Field | Rule |
+| --- | --- |
+| Monster pool | `Data/Themes` lists monster ids; a monster appears only if `zone level ≥ minLevel` |
+| Boss | Drawn from the theme's bosses with `minLevel` met |
+| Packs | One or two per cell, about 14 per run, built from pack recipes (for example 3 melee + 1 ranged); none in the entrance cell |
+| Level offset | +0 near the entrance, +1 past the middle and in branches, +2 for the boss |
+| Chest room | Rare chance 60%, at least one rare. The chest opens when its pack is dead; one roll per player |
+
+`minLevel` defaults to 1. The first roster is Grunt, Spitter, Skitter (level 1) and three new monsters (suggested levels 5, 10 and 15); bosses are Colossus (1) and one new (10). Names and behaviours of the new ones are still to be designed.
+
+## 5. Scaling
+
+All numbers are starting values and live in `Data/`.
+
+| What | Rule |
+| --- | --- |
+| Monster level | zone level + pack offset, using the existing curves |
+| Party health | `More` +50% per extra player, a `Modifier` with source `party`, through the same `ModifierStack` |
+| Item rarity | Rare weight 10 + 0.2 per level, cap 30 (Normal gives up the same amount) |
+| Rare monsters | 20% + 0.2 per level, cap 35% (chest rooms 60%) |
+| Far below the zone: XP | XP counts the monster as at most `player level + 3`; above a 10-level gap, half of that |
+| Far below the zone: loot | That player's item level and rarity odds use at most `player level + 3` |
+| Equip level | The highest of the base's and every affix tier's level requirement |
+
+A percentage penalty alone would not work for XP: at a 25-level gap a monster is worth about 17× more, so even a 90% penalty still pays 1.7×. Hence the cap on the counted level.
+
+Items already equipped stay equipped under the new equip rule; it applies on the next equip.
+
+## 6. Code changes
+
+| Part | File | Change |
+| --- | --- | --- |
+| Layout | `shared/Domains/World/LayoutRules.luau` | New, pure: seed → cells and connections. No Roblox types, RNG injected |
+| Dressing | `shared/Domains/World/DressingRules.luau` | New, pure: layout → which side gets tall or low props |
+| Population | `shared/Domains/World/PopulationRules.luau` | New, pure: layout + theme + level → area definition |
+| Scaling | `shared/Domains/World/RunScalingRules.luau` | New, pure: the table in section 5 |
+| Data | `shared/Domains/World/Data/Themes.luau` | New: pool, bosses, pack recipes, sizes, limits |
+| Data | `Monsters.luau`, `LootTables.luau`, `Places.luau` | `minLevel`, chest source, `Run` place |
+| Build | `server/Domains/World/InstanceService.luau` | New: seed, clone templates into `Workspace.Run`, hand the area to `AreaService` |
+| Areas | `AreaService`, `AreaRules` | Accept an area built at runtime; no respawn; new `Locked` phase for the boss until 60% |
+| Client | `AreaController` | Receives the run's boss id and gate state instead of reading `Data/Areas`; shows gate progress |
+| Travel | `TravelService`, `TravelRules` | Portal pad, reserved server, party list |
+| Items, XP, loot | `ItemFactory.levelReq`, `XpRules`, `LootService` | Section 5 |
+
+Generated maps use the same parts `AreaService` already looks for (`AreaEntrance`, `Packs`, `Checkpoints`, `BossArena`, `BossGate`, `BossSpawn`, and so on), so combat and boss code stay.
+
+## 7. Phases
+
+Each phase is its own branch, ends with `bash scripts/check.sh` green, and the specs listed.
+
+| Phase | Delivers | Specs |
+| --- | --- | --- |
+| A | Layout and dressing rules, with a text drawing of any seed in Studio | `LayoutRules`: same seed same map; path length, boss reachable, no overlap, loop limit, fallback, 500 seeds keep all rules. `DressingRules`: no tall prop on a camera side or in front of a neighbour, for every rotation |
+| B | `Run` place plays with greybox floor templates and today's 3 monsters | `PopulationRules`: `minLevel` filter, pack counts, offsets, empty entrance, chest rares. `AreaRules`: 60% gate boundaries, no respawn. `StudioAssets`: floor template contract |
+| C | Zone level, party health, rarity, limits for low players | `RunScalingRules`: caps, gap edges, party of 1 and 4. `XpRules`, `ItemFactory.levelReq` |
+| D | Hub portal pad, reserved server, chests, return portal | `TravelRules`: party size, missing member timeout. Chest: opens once per player, only after its pack dies |
+| E | First theme's art (see the pipeline doc) | `StudioAssets`: every theme template and socket prop exists |
+| F | 3 new monsters and 1 new boss | Data invariants for the new entries |
+
+Phase 0, after approval: update `CLAUDE.md` (scope, §14, §17) so it no longer describes the three fixed areas as the plan. The GDD may need the same change.
+
+## 8. To check while building
+
+- `StreamingEnabled` on the `Run` place: markers and the gate may reach the client late.
+- How long the navmesh takes to include freshly cloned floors.
+- Phone frame rate with a whole map loaded.
+- Private server limits for teleports in the published game.
