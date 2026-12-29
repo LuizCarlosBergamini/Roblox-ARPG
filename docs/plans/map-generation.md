@@ -14,7 +14,7 @@ Art side: [`map-3d-pipeline.md`](map-3d-pipeline.md).
 | 5 | Map feel | **Open.** The default (outdoor first) was not accepted. The generator below does not depend on it |
 | 6 | Boss gate | Opens after about 60% of the packs are dead |
 | 7 | Events | Chest rooms, with more rare monsters |
-| 8 | Carrying | XP and loot limits for players far below the zone, and equip level from item level |
+| 8 | Carrying | XP: a party whose highest player is at most 3 levels above you pays more than solo; 4 or more pays less than solo. Loot is capped, and equip level comes from item level |
 | 9 | Party | +50% monster health per extra player; loot stays per player |
 | 10 | Zone level | Highest level in the party, locked when the run starts |
 | 11 | Zone rewards | Rarity odds and rare monster chance grow with zone level, with caps |
@@ -89,13 +89,25 @@ All numbers are starting values and live in `Data/`.
 | Party health | `More` +50% per extra player, a `Modifier` with source `party`, through the same `ModifierStack` |
 | Item rarity | Rare weight 10 + 0.2 per level, cap 30 (Normal gives up the same amount) |
 | Rare monsters | 20% + 0.2 per level, cap 35% (chest rooms 60%) |
-| Far below the zone: XP | XP counts the monster as at most `player level + 3`; above a 10-level gap, half of that |
+| XP | By the gap to the zone level, see 5.1 |
 | Far below the zone: loot | That player's item level and rarity odds use at most `player level + 3` |
 | Equip level | The highest of the base's and every affix tier's level requirement |
 
-A percentage penalty alone would not work for XP: at a 25-level gap a monster is worth about 17× more, so even a 90% penalty still pays 1.7×. Hence the cap on the counted level.
-
 Items already equipped stay equipped under the new equip rule; it applies on the next equip.
+
+### 5.1 XP in a party
+
+`gap` = zone level − the player's **current** level. It is measured from the party, not from the monster, so the +1 and +2 pack and boss offsets never trigger it. A solo player always has gap 0 (or less, after levelling up inside a run).
+
+| Situation | XP per kill |
+| --- | --- |
+| Solo | Today's rule, unchanged |
+| Party, gap 0-3 | The monster's normal XP, +10% per extra player (max +30%) |
+| Party, gap 4 or more | **A solo kill at the player's own level** × 25%, minus 5 points per level above 4, floor 5%, never below 1 XP |
+
+The monster's own level is ignored from gap 4 up, because XP grows 12% per level and would cancel any percentage penalty. The 25% leaves room for a strong friend killing up to 3× faster than the player would alone and still paying less. That speed factor is a guess to confirm by playing.
+
+The step from gap 3 to gap 4 is large on purpose.
 
 ## 6. Code changes
 
@@ -123,7 +135,7 @@ Each phase is its own branch, ends with `bash scripts/check.sh` green, and the s
 | --- | --- | --- |
 | A | Layout and dressing rules, with a text drawing of any seed in Studio | `LayoutRules`: same seed same map; path length, boss reachable, no overlap, loop limit, fallback, 500 seeds keep all rules. `DressingRules`: no tall prop on a camera side or in front of a neighbour, for every rotation |
 | B | `Run` place plays with greybox floor templates and today's 3 monsters | `PopulationRules`: `minLevel` filter, pack counts, offsets, empty entrance, chest rares. `AreaRules`: 60% gate boundaries, no respawn. `StudioAssets`: floor template contract |
-| C | Zone level, party health, rarity, limits for low players | `RunScalingRules`: caps, gap edges, party of 1 and 4. `XpRules`, `ItemFactory.levelReq` |
+| C | Zone level, party health, rarity, limits for low players | `RunScalingRules`: caps, party of 1 and 4. `XpRules`: solo unchanged; gap 3 and 4 edges; on the real data, for levels 1-100, a party kill at gap 0-3 pays more than solo and at gap 4+ pays less; levelling up mid-run changes the gap. `ItemFactory.levelReq` |
 | D | Hub portal pad, reserved server, chests, return portal | `TravelRules`: party size, missing member timeout. Chest: opens once per player, only after its pack dies |
 | E | First theme's art (see the pipeline doc) | `StudioAssets`: every theme template and socket prop exists |
 | F | 3 new monsters and 1 new boss | Data invariants for the new entries |
