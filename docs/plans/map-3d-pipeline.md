@@ -16,50 +16,50 @@ The look and budgets come from [`../art/act1-style-guide.md`](../art/act1-style-
 
 Tested in a cloud session on 2026-12-29: `pip install bpy==5.3.1` (your Blender version), a Cycles CPU render at the game's camera angle (under a second for a tiny scene), and an FBX export. Importing that FBX into Roblox is not tested.
 
-## 2. What I need from you once
+## 2. What is still missing from your side
 
-1. The hub's **palette texture** as a PNG.
+1. The hub's **palette texture** as a PNG. Until then `art/kit/palette.py` holds provisional colours taken from [`ARTSTYLE.md`](../../ARTSTYLE.md).
 2. **One or two hub pieces** exported (FBX or `.blend`), so the outline and shading match.
-3. `ARTSTYLE.md`: the animation plan cites it, but it is not in the repository.
+3. `concept_art_act1.png`, which `ARTSTYLE.md` cites.
 
-## 3. What gets made
+## 3. What gets made (indoor dojo)
 
-The generator needs floor pieces (rotated freely) and props (placed by camera side).
+Every room shares one floor, and walls are 16-stud modules placed by the generator.
 
-| Group | Pieces | Count |
+| Group | Pieces | State |
 | --- | --- | --- |
-| Floors, 64 × 64 | end, straight, corner, T, cross, 2 variants each | 10 |
-| Special floors | entrance, chest room, boss arena (128 × 128) | 3 |
-| Edges | drop edge, low border | 2 |
-| Tall props | wall, broken wall, large tree, large rock | 4-6 |
-| Low props | rubble, fallen beam, stumps, grass, small rock | 5-8 |
-| Gameplay | boss gate, checkpoint, chest, portal | 4 |
+| Floors, 64 × 64 | plank floor, later a second one and a mat floor | 1 built |
+| Walls | tall screen (far sides), low rail (camera sides) | built |
+| Posts | tall, low | built |
+| Low props | training post, staff rack, floor lamp; later cushions, broken pieces | 3 built |
+| Boss arena | 128 × 128 floor | to do |
+| Gameplay | boss gate, checkpoint, chest, portal | to do |
 
-For a dojo theme, many props already exist in the hub (walls, pillars, rubble, rocks, trees), which makes it the cheapest first theme.
-
-## 4. Files
+## 4. Files and commands
 
 ```
 art/
-  kit/
-    palette.png              # the shared palette
-    dojo/theme.json          # piece list: size, budget, colours, collision, sockets
-    dojo/pieces/<Name>.py    # one script per mesh (seeded variants)
-    dojo/floors/<Name>.json  # recipe: which meshes where, colliders, sockets
-  tools/mapkit/
-    build.py                 # script → mesh (palette UVs, outline)
-    check.py                 # automatic checks
-    render.py                # review sheets
-    export.py                # FBX + manifest
-    studio_assemble.luau     # run in Studio: recipes → templates
-  review/kit/<theme>/        # images you approve
-  ASSET_MANIFEST.md          # name, triangles, MeshId, date
+  kit/palette.py             # the shared palette
+  kit/dojo/pieces.py         # the briefs (size, budget, collision) and one builder per piece
+  tools/mapkit/mesh.py       # low-poly shapes, palette UVs, baked shadow tone, outline
+  tools/mapkit/kit.py        # check, review renders, FBX export
+  review/kit/dojo/           # images you approve
+  export/kit/dojo/           # FBX, palette.png, manifest.json
 ```
+
+```bash
+# In a cloud session (pip install bpy==5.3.1)
+python art/tools/mapkit/kit.py dojo check|render|export
+# With Blender on your PC
+blender -b --factory-startup -P art/tools/mapkit/kit.py -- dojo check|render|export
+```
+
+Still to write: `studio_assemble.luau` (builds the Studio templates from the exported meshes), and `art/ASSET_MANIFEST.md` once there are MeshIds.
 
 ## 5. Stages for each piece
 
-1. **Brief.** A row in `theme.json`: what it is, size, budget, colours, collision. You can add a reference picture or a sentence.
-2. **Build.** Claude writes the script. Variants come from a seed.
+1. **Brief.** A row in the theme's `SPEC`: size, budget, collision, and whether it is a low piece. You can add a reference picture or a sentence.
+2. **Build.** Claude writes the builder function. Variants come from a seed.
 3. **Check** (must report 0 problems):
    - triangles within budget, watertight, one material, UVs inside palette swatches;
    - size matches the brief, origin at bottom centre, floors fit the grid and their openings line up;
@@ -68,7 +68,7 @@ art/
 5. **Approve.** You approve or ask for changes. Nothing is uploaded before this.
 6. **Export** FBX and add the manifest row.
 7. **Import** on your PC; uploads need your go-ahead each time.
-8. **Assemble.** The Studio script builds floor templates from the recipes in `ServerStorage.Assets.Map.<Theme>`: meshes, simple colliders, sockets and markers with their Attributes. This happens at edit time, so it follows `CLAUDE.md` §16.
+8. **Assemble.** A Studio script builds the templates in `ServerStorage.Assets.Map.<Theme>`: meshes, simple colliders and Attributes. This happens at edit time, so it follows `CLAUDE.md` §16.
 9. **Verify** in Play and with `StudioAssets.spec`; save the place.
 
 ## 6. Previewing whole maps
@@ -79,15 +79,12 @@ To avoid a second copy of the generator in Python, `LayoutRules` stays free of R
 
 ## 7. Order of work
 
-| Step | Delivers | You approve |
+| Step | Delivers | State |
 | --- | --- | --- |
-| 1 | `tools/mapkit`, and one existing hub piece reproduced to match its style | The match |
-| 2 | One straight floor + 3 props, imported and walked on in Studio | Scale, collision, look |
-| 3 | The other floors | Review sheets, in groups |
-| 4 | Props and gameplay pieces | Review sheets, in groups |
-| 5 | A `.claude/skills/roblox-map-kit` skill recording what worked | The written method |
-
-Step 2 goes first on purpose: it finds import and scale problems while there is only one floor to redo.
+| 1 | `tools/mapkit` and the first floor, walls, posts and props | Built, waiting for your approval |
+| 2 | Import into Studio and walk on it: scale, collision, look | Next, on your PC |
+| 3 | Match the hub pieces; boss arena and gameplay pieces | Needs section 2 |
+| 4 | A `.claude/skills/roblox-map-kit` skill recording what worked | After step 3 |
 
 ## 8. Limits
 

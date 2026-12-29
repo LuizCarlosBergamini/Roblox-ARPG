@@ -11,7 +11,7 @@ Art side: [`map-3d-pipeline.md`](map-3d-pipeline.md).
 | 2 | Start | A portal in the hub, where the player picks a theme |
 | 3 | Progression | No map tiers; only character level |
 | 4 | Death | Respawn at a checkpoint |
-| 5 | Map feel | **Open.** The default (outdoor first) was not accepted. The generator below does not depend on it |
+| 5 | Map feel | Indoor dojo for the first theme |
 | 6 | Boss gate | Opens after about 60% of the packs are dead |
 | 7 | Events | Chest rooms, with more rare monsters |
 | 8 | Carrying | XP: a party whose highest player is at most 3 levels above you pays more than solo; 4 or more pays less than solo. Loot is capped, and equip level comes from item level |
@@ -54,18 +54,18 @@ A grid of 64-stud cells. Each cell is one room; rooms connect through their side
 
 This is a randomized depth-first search (the "recursive backtracker") limited to a few cells, plus one braiding step. It gives routes without the dead-end maze feel.
 
-Each cell's open sides form a door mask. With rotation, five floor shapes cover every case: end, straight, corner, T and cross.
+Every cell has the same floor. Walls are separate 16-stud modules that the generator places along closed sides, with a wide doorway where two cells connect, so rooms need no per-shape pieces.
 
 ### Dressing and the camera
 
-The camera is fixed on the +X / +Z side. A rotated room with built-in walls would put tall walls in front of the player. So floor pieces carry **no decoration**: they carry sockets on their edges, and props are placed **after** rotation.
+The camera is fixed on the +X / +Z side, so a room with tall walls all round would hide the player. Floors carry no walls; they are placed per side:
 
 | Closed side of a cell | What goes there |
 | --- | --- |
-| Faces −X or −Z, with no cell behind it | Tall props (walls, trees, cliffs) |
-| Faces +X or +Z, or has a cell behind it | Props under 4 studs, or a drop edge |
+| Faces −X or −Z, with no cell behind it | Tall wall (paper screens) |
+| Faces +X or +Z, or has a cell behind it | Low rail, under 4 studs |
 
-Invisible boundary colliders on closed sides are part of the floor template. Markers and decoration must not block attacks.
+The wall modules carry their own collision. Markers and decoration must not block attacks.
 
 ## 4. Population
 
