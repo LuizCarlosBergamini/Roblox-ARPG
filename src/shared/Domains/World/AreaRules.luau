@@ -131,7 +131,12 @@ end
 -- Portão visto por um cliente: fechado (visual) durante a luta para todos; sólido só para quem é
 -- participante (os de fora entram, os de dentro não saem).
 -- `sealed`: o portão ainda não abriu (mapa gerado sem pacotes mortos suficientes): fechado para todos.
-function AreaRules.gateFor(phase: string, participants: { number }, userId: number, sealed: boolean?): (boolean, boolean)
+function AreaRules.gateFor(
+	phase: string,
+	participants: { number },
+	userId: number,
+	sealed: boolean?
+): (boolean, boolean)
 	if sealed then
 		return true, true
 	end

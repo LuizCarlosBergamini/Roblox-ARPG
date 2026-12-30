@@ -150,21 +150,23 @@ local function mainPath(rng: Rng, length: number): (Layout?, { [string]: number 
 		local last = points[#points]
 		if #points == length - 1 then
 			local options: { { side: Side, half: number } } = {}
-			for _, side in SIDES do
+			for _, side: Side in SIDES do
 				for half = 0, BOSS_SIZE - 1 do
-					table.insert(options, { side = side, half = half })
+					table.insert(options, { side = side :: Side, half = half })
 				end
 			end
 			for _, option in shuffle(rng, options) do
 				local x, z = bossCorner(last.x, last.z, option.side, option.half)
 				if blockFree(taken, x, z) then
-					boss = { x = x, z = z, side = option.side }
+					boss = { x = x, z = z, side = option.side :: Side }
 					return true
 				end
 			end
 			return false
 		end
-		for _, side in shuffle(rng, table.clone(SIDES)) do
+		-- Índices em vez de passar SIDES pelo `shuffle` genérico: o checador alargaria Side para string.
+		for _, pick in shuffle(rng, { 1, 2, 3, 4 }) do
+			local side: Side = SIDES[pick]
 			local x, z = last.x + STEP[side].x, last.z + STEP[side].z
 			if not taken[key(x, z)] then
 				taken[key(x, z)] = 1
@@ -196,20 +198,20 @@ local function mainPath(rng: Rng, length: number): (Layout?, { [string]: number 
 		local side = boss.side
 		if index < #points then
 			local to = points[index + 1]
-			for _, candidate in SIDES do
+			for _, candidate: Side in SIDES do
 				if from.x + STEP[candidate].x == to.x and from.z + STEP[candidate].z == to.z then
 					side = candidate
 				end
 			end
 		end
-		link(layout, index, layout.mainPath[index + 1], from.x, from.z, side)
+		link(layout, index, layout.mainPath[index + 1], from.x, from.z, side :: Side)
 	end
 	return layout, used
 end
 
 local function freeSides(used: { [string]: number }, cell: Cell): { Side }
-	local sides = {}
-	for _, side in SIDES do
+	local sides: { Side } = {}
+	for _, side: Side in SIDES do
 		if not used[key(cell.x + STEP[side].x, cell.z + STEP[side].z)] then
 			table.insert(sides, side)
 		end
@@ -242,7 +244,7 @@ local function addBranch(
 		if #sides == 0 then
 			break
 		end
-		local side = sides[rng:NextInteger(1, #sides)]
+		local side: Side = sides[rng:NextInteger(1, #sides)]
 		local nextIndex = addCell(layout, used, cell.x + STEP[side].x, cell.z + STEP[side].z, 1, "Branch")
 		link(layout, current, nextIndex, cell.x, cell.z, side)
 		current = nextIndex
@@ -268,7 +270,8 @@ function LayoutRules.distances(layout: Layout): { [number]: number }
 	while head <= #queue do
 		local index = queue[head]
 		head += 1
-		for _, other in neighbors[index] or {} do
+		local adjacent: { number } = neighbors[index] or {}
+		for _, other in adjacent do
 			if distance[other] == nil then
 				distance[other] = distance[index] + 1
 				table.insert(queue, other)
@@ -300,7 +303,7 @@ local function addLoop(rng: Rng, layout: Layout, used: { [string]: number }, con
 		if cell.kind ~= "Path" and cell.kind ~= "Branch" then
 			continue
 		end
-		for _, side in { "E" :: Side, "S" :: Side } do
+		for _, side: Side in { "E" :: Side, "S" :: Side } do
 			local other = used[key(cell.x + STEP[side].x, cell.z + STEP[side].z)]
 			if not other or linked(layout, index, other) then
 				continue

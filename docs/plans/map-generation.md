@@ -1,6 +1,6 @@
 # Plan: procedurally generated maps
 
-Status: **phases A and B written**; neither has been played in Studio yet (section 9).
+Status: **phases A and B played in Studio** (greybox, seed 7, level 1: map built, monsters fought, boss gate opened and locked). The `Run` place does not exist yet (section 9).
 Art side: [`map-3d-pipeline.md`](map-3d-pipeline.md).
 
 ## 1. Decisions
@@ -169,6 +169,8 @@ Phase 0, after approval: update `CLAUDE.md` (scope, §14, §17) so it no longer 
 - Private server limits for teleports in the published game.
 
 ## 9. Phase B: how to try it
+
+In Act1, without a new place: paste `art/tools/mapkit/studio_testmode.luau` into the command bar, press Play, then paste it again to get the fixed areas back. The greybox templates are already there.
 
 In a new place with the Rojo plugin connected:
 

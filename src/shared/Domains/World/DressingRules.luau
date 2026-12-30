@@ -31,7 +31,7 @@ function DressingRules.segments(layout: LayoutRules.Layout): { Segment }
 		for dx = 0, cell.size - 1 do
 			for dz = 0, cell.size - 1 do
 				local x, z = cell.x + dx, cell.z + dz
-				for _, side in LayoutRules.SIDES do
+				for _, side: LayoutRules.Side in LayoutRules.SIDES do
 					local step = LayoutRules.STEP[side]
 					local behind = used[`{x + step.x},{z + step.z}`]
 					-- Dentro do próprio bloco do chefe não há borda.
