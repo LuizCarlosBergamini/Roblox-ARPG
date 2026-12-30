@@ -21,7 +21,6 @@ local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local Strings = require(ReplicatedStorage.Shared.Core.Strings.Strings)
 local AreaRules = require(ReplicatedStorage.Shared.Domains.World.AreaRules)
 local RespawnRules = require(ReplicatedStorage.Shared.Domains.World.RespawnRules)
-local Areas = require(ReplicatedStorage.Shared.Domains.World.Data.Areas)
 local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
 
 local AreaController = {
@@ -63,7 +62,7 @@ local areaBannerToken = 0
 
 local function applyGate(gate: BasePart, payload: Remotes.BossFightPayload)
 	local values = Attributes.read(gate, AreaController.GATE_SPEC)
-	local locked, solid = AreaRules.gateFor(payload.phase, payload.participants, player.UserId)
+	local locked, solid = AreaRules.gateFor(payload.phase, payload.participants, player.UserId, payload.sealed)
 	gate.CanCollide = solid
 	gate.Transparency = if locked then values.LockedTransparency else values.OpenTransparency
 end
@@ -195,11 +194,12 @@ function AreaController.canHitMonster(monsterId: number): boolean
 		return true
 	end
 	for areaId, payload in latest do
-		local def = Areas.defs[areaId]
-		local boss = def and def.boss
 		local folder = workspace:FindFirstChild(areaId)
 		local arena = folder and folder:FindFirstChild(AreaController.ARENA_NAME)
-		if boss and boss.monsterId == entry.defId and arena and arena:IsA("BasePart") then
+		if payload.bossMonsterId == entry.defId and payload.sealed then
+			return false
+		end
+		if payload.bossMonsterId == entry.defId and arena and arena:IsA("BasePart") then
 			local isParticipant = table.find(payload.participants, player.UserId) ~= nil
 			return AreaRules.canDamageBoss(isParticipant, arena.CFrame, arena.Size, root.Position)
 		end

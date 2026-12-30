@@ -36,6 +36,7 @@ Lifecycle.run({
 	Domains.Items.InventoryService,
 	Domains.Forge.ForgeService,
 	Domains.Loot.LootService,
+	Domains.World.InstanceService,
 	Domains.World.AreaService,
 	Domains.World.RespawnService,
 	Domains.World.TravelService,

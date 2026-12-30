@@ -27,4 +27,17 @@ return function(t: any)
 		expect.truthy(PlaceConfig.fromAttributes({ AllowsTechniques = 0 }).allowsTechniques)
 		expect.truthy(PlaceConfig.fromAttributes({ AllowsTechniques = "false" }).allowsTechniques)
 	end)
+
+	t.test("a place without MapTheme has no generated map", function()
+		expect.equal(PlaceConfig.mapFromAttributes({}), nil)
+		expect.equal(PlaceConfig.mapFromAttributes({ MapTheme = "" }), nil)
+	end)
+
+	t.test("reads the generated map settings, whole numbers only", function()
+		expect.deepEqual(
+			PlaceConfig.mapFromAttributes({ MapTheme = "Dojo", MapSeed = 7.9, MapLevel = 12 }),
+			{ theme = "Dojo", seed = 7, level = 12 }
+		)
+		expect.deepEqual(PlaceConfig.mapFromAttributes({ MapTheme = "Dojo" }), { theme = "Dojo", seed = 0, level = 1 })
+	end)
 end

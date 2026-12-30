@@ -31,12 +31,15 @@ return function(t: any)
 			fallback = false,
 		}
 
-		t.test("far sides are tall, camera sides are low, doors have nothing", function()
-			expect.deepEqual(kinds(two, 1), { ["0,0,W"] = "Tall", ["0,0,E"] = "Low", ["0,0,S"] = "Low" })
+		t.test("far sides are tall, camera sides are low, the passage is a doorway", function()
+			expect.deepEqual(
+				kinds(two, 1),
+				{ ["0,0,W"] = "Tall", ["0,0,E"] = "Low", ["0,0,S"] = "Low", ["0,0,N"] = "Doorway" }
+			)
 			expect.deepEqual(kinds(two, 2), { ["0,-1,N"] = "Tall", ["0,-1,W"] = "Tall", ["0,-1,E"] = "Low" })
 		end)
 
-		t.test("a far side with a room behind it stays low", function()
+		t.test("a boundary between two rooms is built once, low, by the room before it", function()
 			local side: LayoutRules.Layout = {
 				cells = {
 					{ x = 0, z = 0, size = 1, kind = "Entrance" },
@@ -47,7 +50,8 @@ return function(t: any)
 				bossIndex = 2,
 				fallback = false,
 			}
-			expect.equal(kinds(side, 1)["0,0,W"], "Low")
+			expect.equal(kinds(side, 1)["0,0,W"], nil)
+			expect.equal(kinds(side, 2)["-1,0,E"], "Low")
 		end)
 
 		t.test("the 2×2 boss room has two segments per closed side and none inside", function()

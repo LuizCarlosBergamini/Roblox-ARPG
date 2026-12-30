@@ -236,7 +236,14 @@ export type MonsterDiedPayload = { id: number }
 export type MonsterSnapshotPayload = buffer
 -- Estado da luta do chefe de uma área (World/AreaRules). `phase`: "Idle" | "BossEngaged" |
 -- "BossDefeated". `participants`: UserIds presos na arena (o portão bloqueia só eles).
-export type BossFightPayload = { areaId: string, phase: string, participants: { number } }
+-- `bossMonsterId`: o chefe desta área. `sealed`: o portão ainda não abriu (mapa gerado).
+export type BossFightPayload = {
+	areaId: string,
+	phase: string,
+	participants: { number },
+	bossMonsterId: string,
+	sealed: boolean,
+}
 -- Morte (World/RespawnRules): opções oferecidas na tela "Você morreu" ("Checkpoint",
 -- "ArenaEntrance"); o cliente devolve a escolhida. O servidor só aceita uma das oferecidas.
 export type PlayerDiedPayload = { options: { string } }

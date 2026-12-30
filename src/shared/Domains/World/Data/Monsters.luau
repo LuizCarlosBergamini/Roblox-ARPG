@@ -53,6 +53,7 @@ export type MonsterDef = {
 	templateName: string,
 	behavior: MonsterBehavior,
 	level: number, -- nível padrão do spawn (a área pode mudar)
+	minLevel: number?, -- mapas gerados: só aparece com o nível da zona ≥ este (nil = 1)
 	maxHealth: number,
 	moveSpeed: number,
 	aggroRange: number,

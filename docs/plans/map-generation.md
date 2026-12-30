@@ -1,6 +1,6 @@
 # Plan: procedurally generated maps
 
-Status: **waiting for approval**. No game code has changed.
+Status: **phases A and B written**; neither has been played in Studio yet (section 9).
 Art side: [`map-3d-pipeline.md`](map-3d-pipeline.md).
 
 ## 1. Decisions
@@ -167,3 +167,13 @@ Phase 0, after approval: update `CLAUDE.md` (scope, §14, §17) so it no longer 
 - How long the navmesh takes to include freshly cloned floors.
 - Phone frame rate with a whole map loaded.
 - Private server limits for teleports in the published game.
+
+## 9. Phase B: how to try it
+
+In a new place with the Rojo plugin connected:
+
+1. Paste `art/tools/mapkit/studio_greybox.luau` into the command bar (edit mode). It creates the greybox templates and the Workspace Attributes.
+2. Delete the Baseplate and any SpawnLocation in Workspace. The place still needs the shared Packages (`Config`, `Assets`, screens).
+3. Press Play. The Output prints the seed and a drawing of the map. Set `MapSeed` to replay a map and `MapLevel` to change the zone level.
+
+Built differently from the table in section 6: `BuildRules` (positions of pieces and markers) is its own pure module, and the zone level comes from the `MapLevel` Attribute until phase C. Not in yet: gate progress on screen (needs a HUD label made in Studio), chests, and a way back to the hub (phase D).

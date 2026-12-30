@@ -130,9 +130,19 @@ end
 
 -- Portão visto por um cliente: fechado (visual) durante a luta para todos; sólido só para quem é
 -- participante (os de fora entram, os de dentro não saem).
-function AreaRules.gateFor(phase: string, participants: { number }, userId: number): (boolean, boolean)
+-- `sealed`: o portão ainda não abriu (mapa gerado sem pacotes mortos suficientes): fechado para todos.
+function AreaRules.gateFor(phase: string, participants: { number }, userId: number, sealed: boolean?): (boolean, boolean)
+	if sealed then
+		return true, true
+	end
 	local locked = phase == "BossEngaged"
 	return locked, locked and table.find(participants, userId) ~= nil
+end
+
+-- Quantos pacotes precisam morrer para o portão do chefe abrir.
+function AreaRules.packsRequired(total: number, fraction: number): number
+	-- A folga absorve o erro de ponto flutuante (10 × 0.7 não pode virar 8).
+	return math.clamp(math.ceil(total * fraction - 1e-9), 0, math.max(0, total))
 end
 
 -- O portal da arena (volta ao hub) só existe entre a vitória e o reinício da área.

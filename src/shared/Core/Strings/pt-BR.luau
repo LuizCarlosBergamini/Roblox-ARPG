@@ -93,6 +93,7 @@ local strings: { [string]: string } = {
 	["ailment.Chill.name"] = "Resfriamento",
 	["ailment.Shock.name"] = "Choque",
 
+	["area.Run.name"] = "Dojo Mutável",
 	["area.Area1.name"] = "Pátio do Dojo Partido",
 	["area.Area2.name"] = "Bambuzal dos Peregrinos",
 	["area.Area3.name"] = "Santuário do Sino Rachado",
