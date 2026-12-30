@@ -1,8 +1,8 @@
 --!strict
--- Estratégia de efeito "Beam" (Canhão Celeste): feixe em linha que acerta tudo no caminho.
+-- Estratégia de efeito "Beam" (Onda Celeste): feixe em linha que acerta tudo no caminho.
 -- Tudo passa pelo ModifierStack:
 --   • "ProjectileCount" → feixes em leque (Multiplicar);
---   • "AreaOfEffect"    → largura (Área Ampliada);
+--   • "AreaOfEffect"    → largura, do disparo ao fim (Área Ampliada);
 --   • "Spiral"          → o feixe gira `sweepDegrees` durante a janela (Espiral);
 --   • "RepeatCount"     → disparos extras a cada `repeatDelay` (Carga Dupla).
 -- O multiplicador da carga já chegou como Modifier no stack do lançamento.
@@ -27,6 +27,7 @@ local function cast(context: EffectTypes.CastContext)
 				direction = direction,
 				length = def.range,
 				width = shape.width,
+				widthEnd = shape.widthEnd,
 				duration = shape.duration,
 				sweepDegrees = (effect.sweepDegrees or 0) * shape.spiral,
 				delay = firing * (effect.repeatDelay or shape.duration),

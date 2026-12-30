@@ -57,6 +57,16 @@ function ImpactRules.shakeAmplitude(
 	return if strength then (config.shakeMin + (config.shakeMax - config.shakeMin) * strength) * scale else 0
 end
 
+-- Tremor ao soltar uma carga (studs): cresce com o estágio alcançado (ChargeRules.stage). No primeiro
+-- estágio não treme: um toque rápido não é um disparo forte.
+function ImpactRules.releaseAmplitude(stage: number, stageCount: number, scale: number, config: Config): number
+	if stage <= 1 or stageCount <= 1 then
+		return 0
+	end
+	local strength = math.min(1, (stage - 1) / (stageCount - 1))
+	return (config.shakeMin + (config.shakeMax - config.shakeMin) * strength) * scale
+end
+
 -- Já dá para sentir outro impacto? `lastAt` = instante do último (nil = nenhum).
 function ImpactRules.isReady(lastAt: number?, now: number, cooldown: number): boolean
 	return lastAt == nil or now - lastAt >= cooldown

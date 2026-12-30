@@ -125,6 +125,19 @@ return function(t: any)
 			expect.truthy(string.find(body, "Carga: solte depois de", 1, true))
 		end)
 
+		t.test("a beam that widens has its own width line; one that does not keeps the short one", function()
+			local def = Techniques.CelestialCannon
+			local preview = TechniquePreview.compute(def, instanceWith("CelestialCannon"), Supports, nil)
+			preview.beamCount, preview.width, preview.widthEnd = 1, 3, 6
+			local lines = TechniqueText.technique(def, preview).lines
+			expect.truthy(table.find(lines, "Feixes: 1"))
+			expect.truthy(table.find(lines, "Largura: 3 → 6 studs enquanto dispara"))
+			preview.widthEnd = 3
+			lines = TechniqueText.technique(def, preview).lines
+			expect.truthy(table.find(lines, "Feixes: 1 · largura 3"))
+			expect.falsy(string.find(joined(lines), "enquanto dispara", 1, true))
+		end)
+
 		t.test("the echo describes clones and no damage per hit", function()
 			local def = Techniques.PhantomEcho
 			local text =
@@ -238,6 +251,16 @@ return function(t: any)
 			expect.truthy(string.find(line, "Esfera Turbilhão: custo ", 1, true))
 			expect.truthy(string.find(line, "raio 7 → 10.5", 1, true))
 			expect.falsy(string.find(line, "30 → 30", 1, true))
+		end)
+
+		t.test("a bigger area on a widening beam shows both ends", function()
+			local def = Techniques.CelestialCannon
+			local effect: any =
+				TechniquePreview.supportEffect(def, instanceWith("CelestialCannon"), "WidenedArea", Supports, nil)
+			effect.before.width, effect.before.widthEnd = 3, 6
+			effect.after.width, effect.after.widthEnd = 4.5, 9
+			local line = TechniqueText.supportEffect("Onda Celeste", effect)
+			expect.truthy(string.find(line, "largura 3–6 → 4.5–9", 1, true))
 		end)
 
 		t.test("no change in the numbers says so", function()

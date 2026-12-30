@@ -2,7 +2,8 @@
 -- Peso dos MEUS golpes: congelada curta da animação e tremor da câmera quando o servidor confirma um
 -- golpe grande ou crítico (ImpactRules). O CombatFeedbackController chama `landed`.
 -- Sai do DamageDealt e não da previsão do acerto: só o servidor sabe o dano e o crítico. Chega junto
--- com o número de dano, uma ida e volta depois do golpe.
+-- com o número de dano, uma ida e volta depois do golpe. Só o coice de soltar uma carga (`released`,
+-- chamado pelo TechniqueController) é na hora: não depende do acerto.
 -- Os efeitos pintados não congelam: o desenho deles acompanha o acerto de verdade (feixe, projétil), e o
 -- mesmo relógio move os efeitos dos outros jogadores.
 local GuiService = game:GetService("GuiService")
@@ -44,6 +45,23 @@ function ImpactFeel.start(shake: ShakeCamera)
 	instance.AttributeChanged:Connect(reload)
 end
 
+local function shakeScale(): number
+	local isTouch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	return ImpactRules.shakeScale(isTouch, GuiService.ReducedMotionEnabled, config.rules)
+end
+
+local function shakeBy(amplitude: number)
+	if shakeCamera and amplitude > 0 then
+		shakeCamera(amplitude, config.shakeDuration)
+	end
+end
+
+-- Soltei uma carga no estágio `stage` de `stageCount`: o coice do disparo, na hora. Não gasta a espera
+-- entre impactos: o acerto que vem logo depois ainda pesa.
+function ImpactFeel.released(stage: number, stageCount: number)
+	shakeBy(ImpactRules.releaseAmplitude(stage, stageCount, shakeScale(), config.rules))
+end
+
 -- Um golpe meu causou `damage` num alvo de `maxHealth` de vida máxima.
 function ImpactFeel.landed(damage: number, maxHealth: number, isCrit: boolean)
 	local rules = config.rules
@@ -58,12 +76,7 @@ function ImpactFeel.landed(damage: number, maxHealth: number, isCrit: boolean)
 
 	TechniqueAnimator.hold(ImpactRules.hitstopSeconds(damage, maxHealth, isCrit, rules), config.hitstopSpeed)
 
-	local isTouch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
-	local scale = ImpactRules.shakeScale(isTouch, GuiService.ReducedMotionEnabled, rules)
-	local amplitude = ImpactRules.shakeAmplitude(damage, maxHealth, isCrit, scale, rules)
-	if shakeCamera and amplitude > 0 then
-		shakeCamera(amplitude, config.shakeDuration)
-	end
+	shakeBy(ImpactRules.shakeAmplitude(damage, maxHealth, isCrit, shakeScale(), rules))
 end
 
 return ImpactFeel

@@ -109,6 +109,21 @@ function TechniqueText.tagsLine(tags: { Types.Tag }, support: TechniqueTypes.Sup
 	return table.concat(parts, " · ")
 end
 
+local function changed(before: number, after: number): boolean
+	return math.abs(before - after) > 1e-6
+end
+
+-- O feixe muda de largura enquanto dispara?
+local function widens(preview: TechniquePreview.Preview): boolean
+	return changed(preview.width or 0, preview.widthEnd or preview.width or 0)
+end
+
+-- "3", ou "3–6" no feixe que se alarga.
+local function widthText(preview: TechniquePreview.Preview): string
+	local width = format(preview.width or 0)
+	return if widens(preview) then `{width}–{format(preview.widthEnd or 0)}` else width
+end
+
 -- Tooltip da técnica com os suportes encaixados: dano, forma do efeito, custo e recarga.
 function TechniqueText.technique(def: TechniqueTypes.TechniqueDef, preview: TechniquePreview.Preview): Description
 	local lines: { string } = {}
@@ -175,13 +190,19 @@ function TechniqueText.technique(def: TechniqueTypes.TechniqueDef, preview: Tech
 			)
 		end
 	elseif kind == "Beam" then
-		table.insert(
-			lines,
-			Strings.format("tooltip.beams", {
-				count = tostring(preview.beamCount or 1),
-				width = format(preview.width or 0),
-			})
-		)
+		local count = tostring(preview.beamCount or 1)
+		if widens(preview) then
+			table.insert(lines, Strings.format("tooltip.beamsWidening", { count = count }))
+			table.insert(
+				lines,
+				Strings.format("tooltip.beamWidth", {
+					start = format(preview.width or 0),
+					finish = format(preview.widthEnd or 0),
+				})
+			)
+		else
+			table.insert(lines, Strings.format("tooltip.beams", { count = count, width = widthText(preview) }))
+		end
 		local repeats = preview.beamRepeats or 0
 		if repeats > 0 then
 			table.insert(lines, Strings.format("tooltip.beamRepeats", { count = tostring(repeats + 1) }))
@@ -259,12 +280,8 @@ function TechniqueText.support(support: TechniqueTypes.SupportDef): Description
 	}
 end
 
-local function changed(before: number, after: number): boolean
-	return math.abs(before - after) > 1e-6
-end
-
 -- Uma linha "antes → depois" de um suporte numa técnica: o dano total, e só o que mudou entre
--- custo, recarga, área e tipo. Ex.: "Canhão Celeste: 75 → 124 (3 × 41, se todos acertarem)".
+-- custo, recarga, área e tipo. Ex.: "Onda Celeste: 75 → 124 (3 × 41, se todos acertarem)".
 function TechniqueText.supportEffect(techniqueName: string, effect: TechniquePreview.SupportEffect): string
 	local before, after = effect.before, effect.after
 	local head = techniqueName
@@ -334,7 +351,7 @@ function TechniqueText.supportEffect(techniqueName: string, effect: TechniquePre
 	if before.width and after.width and changed(before.width, after.width) then
 		table.insert(
 			parts,
-			Strings.format("tooltip.effect.width", { before = format(before.width), after = format(after.width) })
+			Strings.format("tooltip.effect.width", { before = widthText(before), after = widthText(after) })
 		)
 	end
 

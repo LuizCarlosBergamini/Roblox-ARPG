@@ -46,7 +46,7 @@ local Techniques: { [string]: TechniqueTypes.TechniqueDef } = {
 		effect = { kind = "MeleeArea", offset = 4, radius = 7 },
 	},
 
-	-- Canhão Celeste: segura para carregar, solta para disparar um feixe de energia em linha.
+	-- Onda Celeste: segura para carregar, solta para disparar um feixe de energia que se alarga.
 	CelestialCannon = {
 		id = "CelestialCannon",
 		unlock = { level = 3, cost = 1 },
@@ -65,8 +65,17 @@ local Techniques: { [string]: TechniqueTypes.TechniqueDef } = {
 			minMultiplier = 0.5,
 			maxMultiplier = 1.5,
 			moveSpeedMultiplier = 0.5,
+			stages = { 0.4, 0.75 },
 		},
-		effect = { kind = "Beam", width = 3, duration = 0.4, spread = 14, sweepDegrees = 360, repeatDelay = 0.3 },
+		effect = {
+			kind = "Beam",
+			width = 3,
+			widthEndMultiplier = 2,
+			duration = 0.4,
+			spread = 14,
+			sweepDegrees = 360,
+			repeatDelay = 0.3,
+		},
 	},
 
 	-- Eco Fantasma: clones ao seu lado repetem cada técnica que você usar enquanto durarem.
@@ -109,6 +118,9 @@ for _, def in Techniques do
 	table.freeze(def.effect)
 	table.freeze(def.unlock)
 	if def.charge then
+		if def.charge.stages then
+			table.freeze(def.charge.stages)
+		end
 		table.freeze(def.charge)
 	end
 	table.freeze(def)

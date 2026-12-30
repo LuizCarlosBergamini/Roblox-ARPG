@@ -6,6 +6,8 @@
 --     (EffectGeometry.projectilePlan, beamShape): visual do golpe (`cast`), projéteis e feixes;
 --   • os projéteis previstos andam aqui contra os monstros como desenhados (ProjectileRules, a
 --     mesma regra do servidor) e param no acerto ou na parede sem esperar o ProjectileEnded;
+--   • os feixes previstos também julgam cada quadro da janela (BeamRules.hitsAt, a mesma regra do
+--     servidor), então quem é pego pelo alargamento ou pelo giro pisca na hora;
 --   • quando o eco do servidor chega (meu casterId + castId pendente), não é desenhado de novo:
 --     o projétil do servidor "adota" o previsto (o fim dele encerra o previsto) se saiu do mesmo
 --     lugar; se o servidor não aceitou minha origem, o previsto some e o dele é desenhado;
@@ -36,6 +38,15 @@ type Flight = {
 	adopted: boolean,
 }
 
+-- Feixe do primeiro disparo, julgado até o fim da janela. Os feixes do leque dividem `alreadyHit`: cada
+-- alvo pisca uma vez na hora (os disparos extras da Carga Dupla piscam com a confirmação do servidor).
+type LiveBeam = {
+	castId: number,
+	beam: BeamRules.Beam,
+	startedAt: number,
+	alreadyHit: { [number]: boolean },
+}
+
 local OwnCastPredictor = {}
 
 local book = PredictionRules.new()
@@ -47,6 +58,7 @@ end
 
 local flights: { [number]: Flight } = {} -- id local (negativo) → projétil previsto
 local byCast: { [number]: { Flight } } = {} -- castId → projéteis previstos dele
+local liveBeams: { LiveBeam } = {}
 local aliases: { [number]: Flight } = {} -- id do projétil no servidor → previsto que ele adotou
 local cancelled: { [number]: boolean } = {} -- castId recusado (disparos atrasados não saem)
 local nextLocalId = 0
@@ -119,10 +131,36 @@ local function prune(now: number)
 	end
 end
 
+-- Quem o feixe passa a tocar agora, cortado pela parede na direção dele neste instante.
+local function beamHits(live: LiveBeam, elapsed: number, targets: { EffectGeometry.Target }): { number }
+	local beam = live.beam
+	local direction = BeamRules.sweepDirection(beam.direction, elapsed, beam.duration, beam.sweepDegrees)
+	local wall = wallDistance(beam.origin, direction * beam.length)
+	return BeamRules.hitsAt(beam, elapsed, targets, wall, live.alreadyHit)
+end
+
 local function step(dt: number)
 	local running = false
 	local targets: { EffectGeometry.Target }? = nil
 	refreshWallFilter()
+	local now = os.clock()
+	for index = #liveBeams, 1, -1 do
+		local live = liveBeams[index]
+		local elapsed = now - live.startedAt
+		if cancelled[live.castId] then
+			table.remove(liveBeams, index)
+			continue
+		end
+		running = true
+		local drawn = targets or getTargets()
+		targets = drawn
+		for _, id in beamHits(live, elapsed, drawn) do
+			onHit(id)
+		end
+		if elapsed >= live.beam.duration then
+			table.remove(liveBeams, index)
+		end
+	end
 	for _, flight in flights do
 		if not flight.ended then
 			running = true
@@ -173,6 +211,12 @@ function OwnCastPredictor.begin(): number
 	return PredictionRules.begin(book, now, PredictionConfig)
 end
 
+local function startStepping()
+	if not connection then
+		connection = RunService.RenderStepped:Connect(step)
+	end
+end
+
 local function playProjectiles(
 	castId: number,
 	resolved: SupportResolver.Resolved,
@@ -216,9 +260,7 @@ local function playProjectiles(
 		}
 		callVfx(def.id, "projectileFired", payload)
 	end
-	if not connection then
-		connection = RunService.RenderStepped:Connect(step)
-	end
+	startStepping()
 end
 
 local function playBeams(
@@ -232,6 +274,7 @@ local function playBeams(
 	local effect = def.effect
 	local shape = EffectGeometry.beamShape(def, resolved.stack)
 	local sweep = (effect.sweepDegrees or 0) * shape.spiral
+	local alreadyHit: { [number]: boolean } = {}
 	for firing = 0, shape.repeats do
 		local delay = firing * (effect.repeatDelay or shape.duration)
 		for _, beamDirection in BeamRules.directions(direction, shape.count, effect.spread or 0) do
@@ -251,12 +294,34 @@ local function playBeams(
 					direction = beamDirection,
 					length = length,
 					width = shape.width,
+					widthEnd = shape.widthEnd,
 					duration = shape.duration,
 					sweepDegrees = sweep,
 					castId = castId,
 					damageType = resolved.damageType,
 				}
 				callVfx(def.id, "beamFired", payload)
+				if firing == 0 then
+					local live: LiveBeam = {
+						castId = castId,
+						beam = {
+							origin = origin,
+							direction = beamDirection,
+							length = def.range,
+							width = shape.width,
+							widthEnd = shape.widthEnd,
+							duration = shape.duration,
+							sweepDegrees = sweep,
+						},
+						startedAt = os.clock(),
+						alreadyHit = alreadyHit,
+					}
+					-- O instante do disparo já piscou (TechniqueController.previewHits): aqui só marca.
+					refreshWallFilter()
+					beamHits(live, 0, getTargets())
+					table.insert(liveBeams, live)
+					startStepping()
+				end
 			end
 			if delay > 0 then
 				task.delay(delay, fire)

@@ -44,7 +44,8 @@ export type Preview = {
 	range: number,
 	charge: ChargePreview?,
 	radius: number?, -- MeleeArea: raio da esfera
-	width: number?, -- Beam: largura de cada feixe
+	width: number?, -- Beam: largura de cada feixe ao disparar
+	widthEnd: number?, -- Beam: largura no fim da janela (igual a `width` = não se alarga)
 	beamCount: number?,
 	beamRepeats: number?, -- disparos extras (Carga Dupla)
 	sweepDegrees: number?, -- Beam com Espiral: giro total
@@ -140,6 +141,7 @@ function TechniquePreview.compute(
 		local shape = EffectGeometry.beamShape(def, stack)
 		preview.hitCount = shape.count * (shape.repeats + 1)
 		preview.width = shape.width
+		preview.widthEnd = shape.widthEnd
 		preview.beamCount = shape.count
 		preview.beamRepeats = shape.repeats
 		preview.sweepDegrees = (effect.sweepDegrees or 0) * shape.spiral

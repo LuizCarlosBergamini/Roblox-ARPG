@@ -111,6 +111,7 @@ return function(t: any)
 				expect.truthy((effect.offset or 0) >= 0)
 			elseif effect.kind == "Beam" then
 				expect.truthy((effect.width or 0) > 0)
+				expect.truthy((effect.widthEndMultiplier or 1) >= 1)
 				expect.truthy((effect.duration or 0) > 0)
 				expect.truthy((effect.spread or -1) >= 0)
 				expect.truthy((effect.sweepDegrees or 0) > 0)
@@ -126,6 +127,21 @@ return function(t: any)
 				expect.truthy((effect.damageMore or -2) >= -1)
 			end
 		end)
+	end)
+
+	-- Estágios da carga: em ordem crescente, depois do começo e antes da carga total (que já tem o
+	-- próprio sinal).
+	t.test("charge stages rise between the start and the full charge", function()
+		each(function(id, def)
+			local last = 0
+			for _, threshold in def.charge and def.charge.stages or {} do
+				if not (threshold > last and threshold < 1) then
+					error(`{id}: estágio {threshold} fora de ordem`)
+				end
+				last = threshold
+			end
+		end)
+		expect.truthy(Techniques.CelestialCannon.charge and Techniques.CelestialCannon.charge.stages)
 	end)
 
 	-- Técnicas iniciais de toda classe existem.

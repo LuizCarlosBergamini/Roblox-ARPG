@@ -29,6 +29,7 @@ export type Effect = {
 	offset: number?,
 	-- Beam (comprimento = def.range)
 	width: number?, -- largura do feixe (studs), escala com "AreaOfEffect"
+	widthEndMultiplier: number?, -- a largura no fim da janela ÷ ao disparar (nil = 1: não se alarga)
 	duration: number?, -- Beam: janela de disparo (s); Summon: vida dos clones (s)
 	sweepDegrees: number?, -- Beam com o stat "Spiral": giro total durante a janela
 	repeatDelay: number?, -- intervalo entre disparos extras ("RepeatCount")
@@ -55,6 +56,9 @@ export type ChargeParams = {
 	minMultiplier: number, -- dano com carga mínima
 	maxMultiplier: number, -- dano com carga total
 	moveSpeedMultiplier: number, -- velocidade de andar enquanto carrega
+	-- Frações da carga total em que ela sobe de estágio ({ 0.4, 0.75 } = 3 estágios), em ordem. Só para
+	-- desenhar e tremer a câmera: o dano segue contínuo (ChargeRules.multiplier).
+	stages: { number }?,
 }
 
 export type TechniqueDef = {

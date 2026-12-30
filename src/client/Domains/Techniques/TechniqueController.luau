@@ -31,6 +31,7 @@ local TechniqueRules = require(ReplicatedStorage.Shared.Domains.Techniques.Techn
 local TechniqueTypes = require(ReplicatedStorage.Shared.Domains.Techniques.TechniqueTypes)
 local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 local MonsterRegistry = require(script.Parent.Parent.Parent.Core.MonsterRegistry)
+local ImpactFeel = require(script.Parent.Parent.Combat.ImpactFeel)
 local AimMath = require(script.Parent.AimMath)
 local OwnCastPredictor = require(script.Parent.OwnCastPredictor)
 local TechniqueAnimator = require(script.Parent.TechniqueAnimator)
@@ -390,7 +391,8 @@ local function release(slot: number, dragged: Vector3?, fromTouch: boolean)
 		return
 	end
 	local direction, aimOffset = resolveAim(root, def, dragged, fromTouch)
-	local outcome = ChargeRules.release(charging.startedAt, os.clock(), charge)
+	local now = os.clock()
+	local outcome = ChargeRules.release(charging.startedAt, now, charge)
 	local castId: number? = nil
 	if outcome == "Fire" then
 		face(root, direction)
@@ -398,6 +400,8 @@ local function release(slot: number, dragged: Vector3?, fromTouch: boolean)
 		local newCastId = predictCast(slot, root, direction)
 		castId = newCastId
 		predictUse(slot, newCastId)
+		local stage = ChargeRules.stage(ChargeRules.fraction(charging.startedAt, now, charge), charge.stages)
+		ImpactFeel.released(stage, #(charge.stages or {}) + 1)
 	else
 		TechniqueController.changed:fire()
 	end
