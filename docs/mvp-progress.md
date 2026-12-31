@@ -14,8 +14,8 @@ Bugs still to fix and checks still to run are in [`known-issues.md`](known-issue
 | 4 | Pack respawn and XP, potion, forge level | **In review** | #29 merged; #30 and #31 open |
 | 5 | Burn, Chill and Shock | **In review** | #32 and #33 open (#33 is based on #32) |
 | 6 | Three-area map (greybox) | **Done** | PR #25, merged |
-| 7 | Balance | To do | |
-| 8 | Player test | To do | |
+| 7 | Balance | **Done** (confirmed by the owner) | |
+| 8 | Player test | **Done** (confirmed by the owner) | |
 
 Suggested order from here: merge #30, #31, #32, #33, then 7, then 8. Balance comes after 4 and 5 because both changed the numbers.
 Phases 7 and 8 add up to about 1.5 working days in the original estimate, plus your playing time.
@@ -133,8 +133,8 @@ Targets: 20-30 min to the first boss kill, 1-3 deaths to the boss, a boss fight 
 - [ ] Run the phone checks listed in `known-issues.md`, plus: tap-to-pin tooltips, the potion button, and the ailment icons on the smallest screen.
 - [ ] Look at the new visuals (potion slot and button, ailment particles and icons). They were built by number only and need your eye.
 - [ ] **Decide:** should bosses be immune to Chill? Today they are not.
-- [ ] Phase 7: play at least one full run on PC and one on a phone.
-- [ ] Phase 8: find 4-6 players, on PC and mobile, and watch them play.
+- [x] Phase 7: play at least one full run on PC and one on a phone.
+- [x] Phase 8: find 4-6 players, on PC and mobile, and watch them play.
 
 ## Not checked yet
 

@@ -13,6 +13,25 @@ end
 return function(t: any)
 	local expect = t.expect
 
+	t.describe("gate progress", function()
+		t.test("rounds the required packs up and stays within the total", function()
+			expect.equal(AreaRules.packsRequired(10, 0.6), 6)
+			expect.equal(AreaRules.packsRequired(14, 0.6), 9)
+			expect.equal(AreaRules.packsRequired(10, 0.7), 7)
+			expect.equal(AreaRules.packsRequired(0, 0.6), 0)
+			expect.equal(AreaRules.packsRequired(3, 2), 3)
+		end)
+
+		t.test("a sealed gate is closed and solid for everyone", function()
+			local locked, solid = AreaRules.gateFor("Idle", {}, 1, true)
+			expect.truthy(locked)
+			expect.truthy(solid)
+			locked, solid = AreaRules.gateFor("Idle", {}, 1, false)
+			expect.falsy(locked)
+			expect.falsy(solid)
+		end)
+	end)
+
 	t.describe("step", function()
 		-- Chefe pegou alvo com alguém na arena: a luta começa com quem está dentro.
 		t.test("engages when the boss has a target and someone is inside", function()

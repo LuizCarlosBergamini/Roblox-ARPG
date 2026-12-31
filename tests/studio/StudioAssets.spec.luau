@@ -4,6 +4,7 @@
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
+local ServerStorage = game:GetService("ServerStorage")
 local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
 local StarterPlayer = game:GetService("StarterPlayer")
@@ -17,6 +18,7 @@ local WorldTypes = require(ReplicatedStorage.Shared.Domains.World.WorldTypes)
 local InteractionRules = require(ReplicatedStorage.Shared.Domains.World.InteractionRules)
 local RespawnRules = require(ReplicatedStorage.Shared.Domains.World.RespawnRules)
 local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
+local Themes = require(ReplicatedStorage.Shared.Domains.World.Data.Themes)
 local Places = require(ReplicatedStorage.Shared.Domains.World.Data.Places)
 local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
 local EquipmentSlots = require(ReplicatedStorage.Shared.Domains.Items.Data.EquipmentSlots)
@@ -51,6 +53,7 @@ local AreaController = require(ClientDomains.World.AreaController)
 local InteractionController = require(ClientDomains.World.InteractionController)
 local RespawnController = require(ClientDomains.World.RespawnController)
 local AreaService = require(ServerScriptService.Server.Domains.World.AreaService)
+local InstanceService = require(ServerScriptService.Server.Domains.World.InstanceService)
 
 -- Telas do StarterGui compartilhadas entre os places como Packages (§17).
 local SHARED_SCREENS = {
@@ -702,6 +705,48 @@ return function(t: any)
 		return PlaceConfig.current().hasMonsters
 	end
 
+	-- Mapa gerado: os templates de cada tema, com o pivô e a colisão que o InstanceService espera.
+	t.test("a generated-map place has every theme template", function()
+		local map = PlaceConfig.map()
+		if not map then
+			return
+		end
+		expectNoProblems(workspace, PlaceConfig.MAP_SPEC)
+		expect.truthy(Themes.defs[map.theme])
+		for id in Themes.defs do
+			local folder = find(ServerStorage, { "Assets", "Map", id })
+			if not folder then
+				error(`falta ServerStorage.Assets.Map.{id}`)
+			end
+			for _, name in InstanceService.TEMPLATES do
+				local template = (folder :: Instance):FindFirstChild(name)
+				if not (template and template:IsA("PVInstance")) then
+					error(`falta ServerStorage.Assets.Map.{id}.{name}`)
+				end
+			end
+			local entrance = (folder :: Instance):FindFirstChild("Entrance") :: Instance
+			expect.truthy(entrance:IsA("SpawnLocation"))
+			-- A mureta é baixa só para a câmera: uma barreira invisível impede passar por cima.
+			local barrier = find(folder :: Instance, { "WallLow", "Barrier" }) :: BasePart?
+			if not barrier then
+				error(`falta ServerStorage.Assets.Map.{id}.WallLow.Barrier`)
+			end
+			expect.truthy(barrier.CanCollide and barrier.Anchored and barrier.Transparency == 1)
+			expect.truthy(barrier.Size.X >= 16 and barrier.Size.Y >= 20)
+			for _, name in { "Marker", "Gate" } do
+				local part = (folder :: Instance):FindFirstChild(name) :: BasePart
+				expect.truthy(part:IsA("BasePart"))
+				expect.falsy(part.CanCollide)
+				expect.falsy(part.CanQuery)
+			end
+			expectNoProblems((folder :: Instance):FindFirstChild("Gate") :: Instance, AreaController.GATE_SPEC)
+			expectNoProblems(
+				(folder :: Instance):FindFirstChild("Checkpoint") :: Instance,
+				AreaController.CHECKPOINT_SPEC
+			)
+		end
+	end)
+
 	t.test("the Workspace declares whether this place has monsters and allows techniques", function()
 		expectNoProblems(workspace, PlaceConfig.SPEC)
 	end)
@@ -791,7 +836,7 @@ return function(t: any)
 
 	-- Roda o teste em toda área dos dados, que precisa existir num place com monstros (o erro diz qual).
 	local function eachArea(check: (def: WorldTypes.AreaDef, folder: Instance) -> ())
-		if not placeHasMonsters() then
+		if not placeHasMonsters() or PlaceConfig.map() then
 			return
 		end
 		for id, def in Areas.defs do

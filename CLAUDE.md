@@ -396,6 +396,8 @@ O jogo é **uma experiencia com vários places**: o hub e cada ato ficam num pla
 
 **Celular (cada place, fora dos Packages):** `StarterPlayer.DevTouchMovementMode = DynamicThumbstick` e `StarterGui.ScreenOrientation = LandscapeSensor` (só deitado; as telas não têm layout em pé). O `StudioAssets.spec` exige os dois e confere que os botões de toque cabem no menor celular sem se sobrepor.
 
+**Mapas gerados** (`docs/plans/map-generation.md`): um place com o Attribute `MapTheme` no Workspace (`PlaceConfig.map`, com `MapSeed` e `MapLevel`) monta o mapa no início do servidor em vez das áreas fixas. `World/LayoutRules`, `DressingRules`, `BuildRules` e `PopulationRules` são puros; `World/Server/InstanceService` clona os templates de `ServerStorage.Assets.Map.<tema>` em `Workspace.Run`, com os mesmos filhos de uma área fixa; dados em `World/Data/Themes`.
+
 **Objetos interativos** (NPC, portais): Model ou Part com a tag `Interactable`, o Attribute `Interaction` (`InteractionRules.INTERACTIONS`: `Forge`, `Travel` + `Destination`) e um `ProximityPrompt` chamado `Prompt` (tecla E) com os Attributes `ActionKey`/`ObjectKey` (tabela de strings). Enquanto um prompt está visível, a tecla dele não lança técnica. No hub ficam em `Workspace.Hub`.
 
 **Portais:** `Interaction = "Travel"` e `Destination` = chave de `World/Data/Places.luau` (onde fica o placeId de cada place; ato novo = uma linha lá + o portal no Studio). O `TravelService` teleporta no servidor (`TeleportAsync`, com novas tentativas). Hub: `Workspace.Hub.PortalAct1`. Ato 1: `Workspace.Area1.PortalHub` (entrada) e `Workspace.Area3.BossPortal` (arena; só existe entre a vitória e o reinício da área).

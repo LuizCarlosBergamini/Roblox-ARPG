@@ -17,6 +17,8 @@
 --     caiu na luta do chefe, ArenaEntrance (do lado de fora do portão).
 -- Cada place (hub, atos) diz no Workspace se tem monstros (PlaceConfig, `HasMonsters`); sem eles
 -- (ex.: hub) nenhuma área é montada.
+-- Num place de mapa gerado (InstanceService) a única área é a da partida: pacotes não renascem e o
+-- chefe fica selado (portão fechado, sem levar dano) até morrer a fração de pacotes do tema.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -37,6 +39,7 @@ type CombatService = typeof(CombatServiceModule)
 type MovementService = typeof(require(script.Parent.Parent.Movement.MovementService))
 type MonsterService = typeof(require(script.Parent.MonsterService))
 type PotionService = typeof(require(script.Parent.Parent.Combat.PotionService))
+type InstanceService = typeof(require(script.Parent.InstanceService))
 
 local AreaService = {
 	name = "AreaService",
@@ -71,6 +74,9 @@ type Fight = {
 	state: AreaRules.AreaState,
 	bossId: number?,
 	bossDead: boolean,
+	sealed: boolean, -- portão fechado até morrerem `required` pacotes
+	required: number,
+	cleared: number,
 }
 
 -- Um marcador de pacote no mapa e o estado dele (quantos vivos, quando foi limpo).
@@ -99,6 +105,8 @@ local combat: CombatService
 local movement: MovementService
 local monsterService: MonsterService
 local potions: PotionService
+local instances: InstanceService
+local defaultAreaId = Areas.DEFAULT_AREA
 local areas: { Area } = {}
 local carry = 0
 -- UserId → último checkpoint ativado (nil = entrada da área padrão; id "" = a área reiniciou: a
@@ -141,7 +149,7 @@ local function spawnPack(area: Area, pack: PackRuntime)
 		local cframe = CFrame.new(positions[index]) * pack.marker.CFrame.Rotation
 		local id = monsterService.spawn(monsterId, cframe, {
 			level = area.def.level + pack.def.levelOffset,
-			rareChance = pack.def.rareChance,
+			rareChance = if index <= (pack.def.minRare or 0) then 1 else pack.def.rareChance,
 			elementalChance = pack.def.elementalChance,
 		})
 		if id then
@@ -182,6 +190,9 @@ end
 -- Julgado no impacto, pela posição mais nova do jogador (a mesma que a IA usa): quem acabou de entrar
 -- na arena não é recusado pelo atraso da réplica.
 local function canDamageBoss(fight: Fight, attacker: CombatServiceModule.Combatant): boolean
+	if fight.sealed then
+		return false
+	end
 	local player = attacker.player
 	if not player then
 		return true
@@ -233,6 +244,8 @@ local function payloadOf(area: Area, fight: Fight): Remotes.BossFightPayload
 		areaId = area.def.id,
 		phase = fight.state.phase,
 		participants = AreaRules.participantList(fight.state),
+		bossMonsterId = fight.def.monsterId,
+		sealed = fight.sealed,
 	}
 end
 
@@ -274,6 +287,15 @@ local function sendToEntrance(area: Area, bounds: BasePart)
 		if root and humanoid then
 			teleport(player, spots[index] + Vector3.new(0, humanoid.HipHeight + root.Size.Y / 2, 0))
 		end
+	end
+end
+
+-- Põe o personagem de pé em cima de `part`.
+local function standPlayerOn(player: Player, part: BasePart)
+	local _, root, humanoid = rootOf(player)
+	if root and humanoid then
+		local top = part.Position + Vector3.new(0, part.Size.Y / 2, 0)
+		teleport(player, top + Vector3.new(0, humanoid.HipHeight + root.Size.Y / 2, 0))
 	end
 end
 
@@ -336,7 +358,7 @@ local function stepFight(area: Area, fight: Fight, positions: { [Player]: Vector
 	end
 	local bossId = fight.bossId
 	local event = AreaRules.step(fight.state, {
-		bossEngaged = bossId ~= nil and monsterService.isEngaged(bossId),
+		bossEngaged = not fight.sealed and bossId ~= nil and monsterService.isEngaged(bossId),
 		bossDead = fight.bossDead,
 		inside = inside,
 	}, fight.config, now)
@@ -355,6 +377,16 @@ local function stepFight(area: Area, fight: Fight, positions: { [Player]: Vector
 	if event then
 		applyBossPortal(area, fight)
 		net.fireAllClients(Remotes.events.BossFight, payloadOf(area, fight))
+	end
+
+	-- Selado: o portão do cliente já barra; quem passar mesmo assim volta para fora.
+	if fight.sealed and fight.arenaEntrance then
+		for _, userId in inside do
+			local player = Players:GetPlayerByUserId(userId)
+			if player then
+				standPlayerOn(player, fight.arenaEntrance)
+			end
+		end
 	end
 
 	-- Portão de mão única: participante que saiu (ex.: teleporte) volta para dentro.
@@ -412,10 +444,27 @@ local function setupFight(folder: Instance, boss: WorldTypes.AreaBoss): Fight?
 		state = AreaRules.newState(os.clock()),
 		bossId = nil,
 		bossDead = false,
+		sealed = false,
+		required = 0,
+		cleared = 0,
 	}
 end
 
-local function setupArea(def: WorldTypes.AreaDef): Area?
+-- Um pacote inteiro caiu: pode abrir o portão do chefe.
+local function packCleared(area: Area)
+	local fight = area.fight
+	if not fight then
+		return
+	end
+	fight.cleared += 1
+	if fight.sealed and fight.cleared >= fight.required then
+		fight.sealed = false
+		net.fireAllClients(Remotes.events.BossFight, payloadOf(area, fight))
+	end
+end
+
+-- `gateFraction` (mapa gerado): fração dos pacotes que precisa morrer para o portão do chefe abrir.
+local function setupArea(def: WorldTypes.AreaDef, gateFraction: number?): Area?
 	local folder = workspace:FindFirstChild(def.id)
 	if not folder then
 		return nil -- área sem greybox neste place
@@ -448,6 +497,10 @@ local function setupArea(def: WorldTypes.AreaDef): Area?
 		fight = fight,
 	}
 	collectPacks(area)
+	if fight and gateFraction then
+		fight.required = AreaRules.packsRequired(#area.packs, gateFraction)
+		fight.sealed = fight.required > 0
+	end
 	spawnPacks(area)
 	if fight then
 		applyBossPortal(area, fight)
@@ -458,7 +511,7 @@ end
 
 local function defaultArea(): Area?
 	for _, area in areas do
-		if area.def.id == Areas.DEFAULT_AREA then
+		if area.def.id == defaultAreaId then
 			return area
 		end
 	end
@@ -541,13 +594,18 @@ function AreaService:start()
 	movement = getModule("MovementService")
 	monsterService = getModule("MonsterService")
 	potions = getModule("PotionService")
+	instances = getModule("InstanceService")
 
 	monsterService.removed:connect(function(id: number)
 		for _, area in areas do
 			local pack = area.monsters[id]
 			if pack then
 				area.monsters[id] = nil
+				local wasAlive = pack.state.alive
 				AreaRules.packKilled(pack.state, os.clock())
+				if wasAlive > 0 and pack.state.alive == 0 then
+					packCleared(area)
+				end
 			end
 		end
 	end)
@@ -567,7 +625,14 @@ function AreaService:start()
 	end)
 
 	PlaceConfig.report()
-	if PlaceConfig.current().hasMonsters then
+	local run = if PlaceConfig.current().hasMonsters then instances.build() else nil
+	if run then
+		defaultAreaId = run.def.id
+		local area = setupArea(run.def, run.gateFraction)
+		if area then
+			table.insert(areas, area)
+		end
+	elseif PlaceConfig.current().hasMonsters and not PlaceConfig.map() then
 		local ids = {}
 		for id in Areas.defs do
 			table.insert(ids, id)

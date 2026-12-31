@@ -14,7 +14,16 @@ local PlaceConfig = {
 		HasMonsters = { default = true }, -- monta as áreas de combate de Data/Areas?
 		AllowsTechniques = { default = true }, -- false = zona segura: ninguém lança técnica
 	} :: Attributes.Spec),
+	-- Só no place de mapas gerados (docs/plans/map-generation.md): com `MapTheme` preenchido, o mapa
+	-- é montado no início do servidor. À parte de SPEC, para os outros places não precisarem deles.
+	MAP_SPEC = table.freeze({
+		MapTheme = { default = "" }, -- chave de World/Data/Themes
+		MapSeed = { default = 0, min = 0 }, -- 0 = sorteada a cada servidor
+		MapLevel = { default = 1, min = 1, max = 100 }, -- nível da zona (até a fase C)
+	} :: Attributes.Spec),
 }
+
+export type MapConfig = { theme: string, seed: number, level: number }
 
 -- Pura: Attributes crus → configuração (valor faltando ou de tipo errado vale o padrão).
 function PlaceConfig.fromAttributes(raw: { [string]: any }): PlaceConfig
@@ -23,6 +32,19 @@ function PlaceConfig.fromAttributes(raw: { [string]: any }): PlaceConfig
 		hasMonsters = values.HasMonsters,
 		allowsTechniques = values.AllowsTechniques,
 	}
+end
+
+-- Pura: o mapa gerado que o place pede, ou nil (place de mapa fixo ou hub).
+function PlaceConfig.mapFromAttributes(raw: { [string]: any }): MapConfig?
+	local values = Attributes.sanitize(raw, PlaceConfig.MAP_SPEC)
+	if values.MapTheme == "" then
+		return nil
+	end
+	return { theme = values.MapTheme, seed = math.floor(values.MapSeed), level = math.floor(values.MapLevel) }
+end
+
+function PlaceConfig.map(): MapConfig?
+	return PlaceConfig.mapFromAttributes(workspace:GetAttributes())
 end
 
 -- Configuração deste place agora (sem avisos: é lida a cada uso de técnica).
