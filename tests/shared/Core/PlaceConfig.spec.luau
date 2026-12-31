@@ -38,6 +38,6 @@ return function(t: any)
 			PlaceConfig.mapFromAttributes({ MapTheme = "Dojo", MapSeed = 7.9, MapLevel = 12 }),
 			{ theme = "Dojo", seed = 7, level = 12 }
 		)
-		expect.deepEqual(PlaceConfig.mapFromAttributes({ MapTheme = "Dojo" }), { theme = "Dojo", seed = 0, level = 1 })
+		expect.deepEqual(PlaceConfig.mapFromAttributes({ MapTheme = "Dojo" }), { theme = "Dojo", seed = 0, level = 0 })
 	end)
 end

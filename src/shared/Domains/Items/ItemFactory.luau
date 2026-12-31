@@ -85,6 +85,21 @@ local function pickWeighted(pool: { ItemTypes.AffixDef }, rng: Random): ItemType
 	return pool[#pool]
 end
 
+local function pickTier(def: ItemTypes.AffixDef, tiers: { number }, rng: Random): number
+	local total = 0
+	for _, index in tiers do
+		total += math.max(0, def.tiers[index].weight or 1)
+	end
+	local target = rng:NextNumber() * total
+	for _, index in tiers do
+		target -= math.max(0, def.tiers[index].weight or 1)
+		if target < 0 then
+			return index
+		end
+	end
+	return tiers[#tiers]
+end
+
 local function pickBase(
 	params: CreateParams,
 	level: number,
@@ -148,8 +163,7 @@ local function rollAffixes(
 		end
 		used[def.id] = true
 		caps[def.slotType] -= 1
-		local tiers = ItemFactory.eligibleTiers(def, level)
-		local tier = tiers[rng:NextInteger(1, #tiers)]
+		local tier = pickTier(def, ItemFactory.eligibleTiers(def, level), rng)
 		table.insert(result, { id = def.id, tier = tier, roll = rng:NextNumber() })
 	end
 	return result
@@ -288,10 +302,23 @@ function ItemFactory.rarityFor(
 	return if best then best.id else nil
 end
 
--- Requisito para equipar = levelReq da base. nil = base desconhecida.
+-- Requisito para equipar = o maior levelReq entre a base e o tier de cada affix (affix fora dos
+-- dados não conta). nil = base desconhecida.
 function ItemFactory.levelReq(item: ItemTypes.ItemInstance, defs: ItemTypes.ItemDefs?): number?
-	local base = (defs or DEFAULT_DEFS).bases[item.baseId]
-	return if base then base.levelReq else nil
+	local d = defs or DEFAULT_DEFS
+	local base = d.bases[item.baseId]
+	if not base then
+		return nil
+	end
+	local result = base.levelReq
+	for _, affix in item.affixes do
+		local def = d.affixes[affix.id]
+		if def then
+			local tier = def.tiers[math.clamp(math.floor(affix.tier), 1, #def.tiers)]
+			result = math.max(result, tier.levelReq)
+		end
+	end
+	return result
 end
 
 -- Slot de equipamento do item. nil = base desconhecida.

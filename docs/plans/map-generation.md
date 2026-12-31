@@ -1,6 +1,6 @@
 # Plan: procedurally generated maps
 
-Status: **phases A and B played in Studio** (greybox, seed 7, level 1: map built, monsters fought, boss gate opened and locked). The `Run` place does not exist yet (section 9).
+Status: **phases A and B played in Studio** (greybox, seed 7, level 1: map built, monsters fought, boss gate opened and locked). **Phase C built** (played solo at level 1; party rules covered by specs only). The `Run` place does not exist yet (section 9).
 Art side: [`map-3d-pipeline.md`](map-3d-pipeline.md).
 
 ## 1. Decisions
@@ -18,6 +18,7 @@ Art side: [`map-3d-pipeline.md`](map-3d-pipeline.md).
 | 9 | Party | +50% monster health per extra player; loot stays per player |
 | 10 | Zone level | Highest level in the party, locked when the run starts |
 | 11 | Zone rewards | Rarity odds and rare monster chance grow with zone level, with caps |
+| 11b | Loot scarcity (phase C) | Good loot is hard to find at every level, to give players a reason to keep playing |
 | 12 | Content | 6 monsters, 2 bosses, 1 theme |
 | 13 | Player test | Done |
 
@@ -28,7 +29,7 @@ Art side: [`map-3d-pipeline.md`](map-3d-pipeline.md).
 - Packs do not respawn inside a run.
 - After the boss dies, the return portal stays open and the map does not reset.
 - A new place, `Run`, is created for generated maps. `Act1` keeps working until `Run` replaces it.
-- "More rares" in chest rooms means rare monsters. The chest itself also guarantees one Rare item per player.
+- "More rares" in chest rooms means rare monsters. The chest itself also guarantees one Rare item per player. **Open for phase D:** 1-2 guaranteed Rares per run would break the target above (section 5).
 
 ## 2. Flow
 
@@ -40,7 +41,9 @@ hub portal pad ─▶ reserved server (place "Run") ─▶ wait for the party (1
 
 The level comes from the server's saved profiles. The hub writes the run's roster to `MemoryStoreService`, keyed by the reserved server, and the run server reads it there. Teleport data is not trusted, because a client can tamper with it.
 
-Studio cannot teleport, so in Studio the `Run` place generates at once, using the Workspace Attributes `MapSeed`, `MapTheme` and `MapLevel`.
+Studio cannot teleport, so in Studio the `Run` place generates as soon as your save loads, using the Workspace Attributes `MapSeed` and `MapTheme`. `MapLevel` above 0 forces the zone level (Studio only; 0 = the party's).
+
+Until phase D there is no roster: the run server waits for the saves of the players already in it (15 s at most), and they are the party.
 
 ## 3. Layout
 
@@ -87,7 +90,9 @@ All numbers are starting values and live in `Data/`.
 | --- | --- |
 | Monster level | zone level + pack offset, using the existing curves |
 | Party health | `More` +50% per extra player, a `Modifier` with source `party`, through the same `ModifierStack` |
-| Item rarity | Rare weight 10 + 0.2 per level, cap 30 (Normal gives up the same amount) |
+| Item rarity | Normal 73.9 / Magic 25 / Rare 1.1 at item level 1; Rare + 0.125 per level, cap 13.5 (Normal gives up the same amount). Target per solo run: level 1 about 1 Rare in 3 runs; level 100 about 5 |
+| Drops | Normal monster 25% for 1 item; rare monster 1-2; boss 4, no guaranteed Rare |
+| Affix tiers | Weights 10 / 7 / 4 / 2 / 1 for T1-T5 among the unlocked ones |
 | Rare monsters | 20% + 0.2 per level, cap 35% (chest rooms 60%) |
 | XP | By the gap to the zone level, see 5.1 |
 | Far below the zone: loot | That player's item level and rarity odds use at most `player level + 3` |
@@ -176,8 +181,8 @@ In a new place with the Rojo plugin connected:
 
 1. Paste `art/tools/mapkit/studio_greybox.luau` into the command bar (edit mode). It creates the greybox templates and the Workspace Attributes.
 2. Delete the Baseplate and any SpawnLocation in Workspace. The place still needs the shared Packages (`Config`, `Assets`, screens).
-3. Press Play. The Output prints the seed and a drawing of the map. Set `MapSeed` to replay a map and `MapLevel` to change the zone level.
+3. Press Play. The Output prints the seed and a drawing of the map. Set `MapSeed` to replay a map and `MapLevel` (above 0) to force the zone level.
 
 To use the dojo art instead of the greybox floor and walls, paste `art/tools/mapkit/studio_assemble.luau` after the greybox script. It loads the uploaded kit, so the place must belong to the same account. The props are built into `Dojo.Props`; the generator does not place them yet.
 
-Built differently from the table in section 6: `BuildRules` (positions of pieces and markers) is its own pure module, and the zone level comes from the `MapLevel` Attribute until phase C. Not in yet: gate progress on screen (needs a HUD label made in Studio), chests, and a way back to the hub (phase D).
+Built differently from the table in section 6: `BuildRules` (positions of pieces and markers) is its own pure module, Not in yet: gate progress on screen (needs a HUD label made in Studio), chests, and a way back to the hub (phase D).

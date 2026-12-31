@@ -8,12 +8,17 @@ local ItemTypes = require(script.Parent.Parent.ItemTypes)
 
 -- Nível de item mínimo de cada tier de drop (o mesmo para todos os affixes, por ora).
 local TIER_LEVELS = { 1, 4, 10, 20, 35 }
+-- Peso no sorteio do drop entre os tiers já liberados: quanto mais alto, mais raro (T5 = 1 em 24).
+local TIER_WEIGHTS = { 10, 7, 4, 2, 1 }
 
 -- { {min, max}, ... } → tiers com o levelReq de TIER_LEVELS.
 local function tiers(ranges: { { number } }): { ItemTypes.AffixTier }
 	local result: { ItemTypes.AffixTier } = {}
 	for index, range in ranges do
-		table.insert(result, table.freeze({ min = range[1], max = range[2], levelReq = TIER_LEVELS[index] }))
+		table.insert(
+			result,
+			table.freeze({ min = range[1], max = range[2], levelReq = TIER_LEVELS[index], weight = TIER_WEIGHTS[index] })
+		)
 	end
 	return table.freeze(result)
 end

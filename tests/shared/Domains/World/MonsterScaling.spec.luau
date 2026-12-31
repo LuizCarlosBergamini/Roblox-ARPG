@@ -106,4 +106,12 @@ return function(t: any)
 			expect.near(stats.maxHealth, 100)
 		end)
 	end)
+
+	t.test("extra modifiers (party) join the same stack", function()
+		local def = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters).Grunt
+		local _, alone = MonsterScaling.build(def, 5, "Rare", {})
+		local party = { { stat = "MaxHealth", kind = "More" :: any, value = 1.5, source = "party" } }
+		local _, four = MonsterScaling.build(def, 5, "Rare", {}, party)
+		expect.near(four.maxHealth, alone.maxHealth * 2.5, 1e-6)
+	end)
 end

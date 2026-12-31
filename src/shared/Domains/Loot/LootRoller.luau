@@ -24,6 +24,7 @@ export type ShardDrop = {
 }
 
 local RARE = "Rare"
+local NORMAL = "Normal"
 
 local LootRoller = {}
 
@@ -42,6 +43,32 @@ local function pickRarity(weights: { LootTables.RarityWeight }, rng: Random): st
 	return weights[#weights].id
 end
 
+-- Pesos de raridade neste nível de item: Rare ganha `perLevel` por nível acima do 1 até o teto,
+-- tirando o mesmo tanto do Normal (o total não muda).
+function LootRoller.rarityWeights(itemLevel: number, tables: LootTables.LootTablesConfig?): { LootTables.RarityWeight }
+	local config = tables or LootTables
+	local scaling = config.rareScaling
+	if not scaling then
+		return config.rarityWeights
+	end
+	local base, normal = 0, 0
+	for _, entry in config.rarityWeights do
+		if entry.id == RARE then
+			base = entry.weight
+		elseif entry.id == NORMAL then
+			normal = entry.weight
+		end
+	end
+	local grown = math.min(base + scaling.perLevel * math.max(0, itemLevel - 1), math.max(base, scaling.cap))
+	local gain = math.min(grown - base, normal)
+	local result: { LootTables.RarityWeight } = {}
+	for _, entry in config.rarityWeights do
+		local change = if entry.id == RARE then gain elseif entry.id == NORMAL then -gain else 0
+		table.insert(result, { id = entry.id, weight = entry.weight + change })
+	end
+	return result
+end
+
 -- Fonte desconhecida não dropa nada (nunca erra no meio de uma morte).
 function LootRoller.roll(params: RollParams, rng: Random, tables: LootTables.LootTablesConfig?): { Drop }
 	local config = tables or LootTables
@@ -52,9 +79,10 @@ function LootRoller.roll(params: RollParams, rng: Random, tables: LootTables.Loo
 	end
 	local level = math.max(1, math.floor(params.itemLevel))
 	local count = rng:NextInteger(source.minCount, math.max(source.minCount, source.maxCount))
+	local weights = LootRoller.rarityWeights(level, config)
 	local rares = 0
 	for _ = 1, count do
-		local rarity = pickRarity(config.rarityWeights, rng)
+		local rarity = pickRarity(weights, rng)
 		if rarity == RARE then
 			rares += 1
 		end

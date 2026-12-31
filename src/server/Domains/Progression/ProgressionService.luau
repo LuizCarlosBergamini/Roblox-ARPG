@@ -41,6 +41,8 @@ local UNLOCK_DEFS: UnlockRules.Defs = {
 	supports = Supports :: any,
 }
 
+type InstanceService = typeof(require(script.Parent.Parent.World.InstanceService))
+
 local ProgressionService = {
 	name = "ProgressionService",
 }
@@ -51,6 +53,7 @@ local combat: CombatService
 local playerData: PlayerDataService
 local techniques: TechniqueService
 local monsters: MonsterService
+local instances: InstanceService
 local states: { [Player]: PlayerState } = {}
 
 local function sendProgress(player: Player, state: PlayerState, xpGained: number)
@@ -114,10 +117,9 @@ end
 
 local function onMonsterDied(death: MonsterDeath)
 	local rarity = MonsterRarity.defs[death.rarity]
-	local amount = XpRules.monsterXp(death.def.xpReward, death.level, if rarity then rarity.xpMultiplier else 1)
-	if amount <= 0 then
-		return
-	end
+	local rarityMultiplier = if rarity then rarity.xpMultiplier else 1
+	-- Num mapa gerado o XP olha o grupo e o nível da zona; fora dele é como sozinho.
+	local run = instances.current()
 	-- Só jogadores vivos contam como "perto".
 	local positions: { [number]: Vector3 } = {}
 	for _, player in Players:GetPlayers() do
@@ -132,7 +134,15 @@ local function onMonsterDied(death: MonsterDeath)
 		local level = player and ProgressionService.levelOf(player)
 		if player and level then
 			-- Monstro bem abaixo do nível de quem matou rende muito menos (XpRules.levelGapMultiplier).
-			ProgressionService.grantXp(player, XpRules.scaledXp(amount, level, death.level))
+			local amount = XpRules.partyXp({
+				xpReward = death.def.xpReward,
+				rarityMultiplier = rarityMultiplier,
+				monsterLevel = death.level,
+				playerLevel = level,
+				zoneLevel = if run then run.level else death.level,
+				partySize = if run then run.partySize else 1,
+			})
+			ProgressionService.grantXp(player, amount)
 		end
 	end
 end
@@ -195,6 +205,7 @@ function ProgressionService:start()
 	playerData = getModule("PlayerDataService")
 	techniques = getModule("TechniqueService")
 	monsters = getModule("MonsterService")
+	instances = getModule("InstanceService")
 
 	playerData.loaded:connect(onDataLoaded)
 	for _, player in Players:GetPlayers() do

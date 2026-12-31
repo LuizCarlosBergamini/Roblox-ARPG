@@ -1,5 +1,5 @@
 --!strict
--- Tabelas de loot (dados). Valores provisórios do MVP (drops generosos para testar o loop).
+-- Tabelas de loot (dados). Valores provisórios: item bom é raro, para dar motivo de continuar jogando.
 -- Cada fonte (monstro Normal, Rare, chefe) diz quantos drops rola; a raridade de cada drop sai
 -- de `rarityWeights`. O nível do item é o do monstro (LootService, fase D).
 
@@ -25,9 +25,13 @@ export type SourceDef = {
 
 export type RarityWeight = { id: string, weight: number }
 
+-- A chance de Rare cresce com o nível do item; o peso que ela ganha sai do Normal.
+export type RareScaling = { perLevel: number, cap: number }
+
 export type LootTablesConfig = {
 	sources: { [string]: SourceDef },
 	rarityWeights: { RarityWeight }, -- lista ordenada: sorteio determinístico pela seed
+	rareScaling: RareScaling?, -- sem o campo, os pesos não mudam com o nível
 	entryKinds: { EntryKind },
 	-- Espalhamento dos drops ao redor de onde o monstro morreu (LootScatter).
 	scatter: { minRadius: number, spacing: number },
@@ -35,7 +39,7 @@ export type LootTablesConfig = {
 
 local sources: { [string]: SourceDef } = {
 	Normal = {
-		dropChance = 0.4,
+		dropChance = 0.25,
 		minCount = 1,
 		maxCount = 1,
 		minRare = 0,
@@ -43,24 +47,24 @@ local sources: { [string]: SourceDef } = {
 	},
 	Rare = {
 		dropChance = 1,
-		minCount = 2,
-		maxCount = 3,
+		minCount = 1,
+		maxCount = 2,
 		minRare = 0,
 		shards = { chance = 1, minCount = 1, maxCount = 2 },
 	},
 	Boss = {
 		dropChance = 1,
-		minCount = 5,
-		maxCount = 5,
-		minRare = 1,
+		minCount = 4,
+		maxCount = 4,
+		minRare = 0, -- sem garantia: ela sozinha daria mais de 1 Rare por partida
 		shards = { chance = 1, minCount = 3, maxCount = 5 },
 	},
 }
 
 local rarityWeights: { RarityWeight } = {
-	{ id = "Normal", weight = 55 },
-	{ id = "Magic", weight = 35 },
-	{ id = "Rare", weight = 10 },
+	{ id = "Normal", weight = 73.9 },
+	{ id = "Magic", weight = 25 },
+	{ id = "Rare", weight = 1.1 },
 }
 
 for _, def in sources do
@@ -76,6 +80,8 @@ end
 local config: LootTablesConfig = {
 	sources = table.freeze(sources),
 	rarityWeights = table.freeze(rarityWeights),
+	-- Meta por partida solo de mapa gerado: nível 1 ≈ 1 Rare a cada 3; nível 100 ≈ 5.
+	rareScaling = table.freeze({ perLevel = 0.125, cap = 13.5 }),
 	entryKinds = table.freeze({ "Item", "Shard" } :: { EntryKind }),
 	scatter = table.freeze({ minRadius = 3, spacing = 2.5 }),
 }

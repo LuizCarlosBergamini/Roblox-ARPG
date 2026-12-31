@@ -86,6 +86,7 @@ function ItemText.describe(item: ItemTypes.ItemInstance, defs: ItemTypes.ItemDef
 			end
 		end
 	end
+	local levelReq = ItemFactory.levelReq(item, d)
 	return {
 		known = base ~= nil,
 		name = if base then Strings.get(base.displayNameKey) else Strings.get("item.unknown"),
@@ -93,7 +94,7 @@ function ItemText.describe(item: ItemTypes.ItemInstance, defs: ItemTypes.ItemDef
 		info = if base
 			then Strings.format("item.info", { rarity = rarityName, slot = slotName(base.slot) })
 			else rarityName,
-		requirement = if base then Strings.format("item.requirement", { level = tostring(base.levelReq) }) else nil,
+		requirement = if levelReq then Strings.format("item.requirement", { level = tostring(levelReq) }) else nil,
 		itemLevel = Strings.format("item.itemLevel", { level = tostring(item.itemLevel) }),
 		forgePotential = Strings.format("item.forgePotential", { value = tostring(item.forgePotential) }),
 		lines = lines,

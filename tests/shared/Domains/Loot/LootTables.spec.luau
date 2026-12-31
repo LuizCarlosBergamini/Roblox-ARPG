@@ -10,12 +10,12 @@ return function(t: any)
 	-- As 3 fontes do MVP existem com os valores decididos (Q14).
 	t.test("MVP sources have the decided drop counts", function()
 		local normal, rare, boss = LootTables.sources.Normal, LootTables.sources.Rare, LootTables.sources.Boss
-		expect.near(normal.dropChance, 0.4)
+		expect.near(normal.dropChance, 0.25)
 		expect.equal(normal.maxCount, 1)
-		expect.equal(rare.minCount, 2)
-		expect.equal(rare.maxCount, 3)
-		expect.equal(boss.minCount, 5)
-		expect.equal(boss.minRare, 1)
+		expect.equal(rare.minCount, 1)
+		expect.equal(rare.maxCount, 2)
+		expect.equal(boss.minCount, 4)
+		expect.equal(boss.minRare, 0)
 	end)
 
 	-- Chance em 0–1; contagens inteiras ≥ 0 com min ≤ max; garantia de Rare cabe na contagem.
@@ -35,7 +35,7 @@ return function(t: any)
 		end
 	end)
 
-	-- Pesos > 0 e só raridades conhecidas, sem repetir (55/35/10).
+	-- Pesos > 0 e só raridades conhecidas, sem repetir (73,9/25/1,1 no nível 1).
 	t.test("rarity weights are positive and known", function()
 		local seen = {}
 		for _, entry in LootTables.rarityWeights do
@@ -45,6 +45,13 @@ return function(t: any)
 			seen[entry.id] = true
 		end
 		expect.truthy(seen.Rare)
+	end)
+
+	-- Item bom é raro: Rare começa baixo, cresce com o nível e nunca passa do teto.
+	t.test("Rare is scarce and grows slowly", function()
+		local scaling = LootTables.rareScaling :: LootTables.RareScaling
+		expect.near(scaling.perLevel, 0.125)
+		expect.near(scaling.cap, 13.5)
 	end)
 
 	-- Shards: normal ~15% de 1, raro sempre 1–2, chefe 3–5 (plano dos dias 11–12).

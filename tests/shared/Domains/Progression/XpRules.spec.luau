@@ -3,8 +3,9 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local XpRules = require(ReplicatedStorage.Shared.Domains.Progression.XpRules)
 local XpRewards = require(ReplicatedStorage.Shared.Domains.Progression.Data.XpRewards)
+local Monsters = require(ReplicatedStorage.Shared.Domains.World.Data.Monsters)
 
-local CONFIG = { monsterXpGrowth = 0.1, contributionWindow = 10, contributionRadius = 50 }
+local CONFIG = { monsterXpGrowth = 0.1, contributionWindow = 10, contributionRadius = 50, party = XpRewards.party }
 local DEATH = Vector3.new(0, 0, 0)
 
 return function(t: any)
@@ -137,6 +138,79 @@ return function(t: any)
 			local LevelGap = require(ReplicatedStorage.Shared.Domains.Progression.Data.LevelGap)
 			expect.equal(XpRules.levelGapMultiplier(1 + LevelGap.free, 1), 1)
 			expect.truthy(XpRules.levelGapMultiplier(2 + LevelGap.free, 1) < 1)
+		end)
+	end)
+
+	t.describe("partyXp", function()
+		local function kill(playerLevel: number, zoneLevel: number, partySize: number, monsterLevel: number?): number
+			return XpRules.partyXp({
+				xpReward = 100,
+				rarityMultiplier = 1,
+				monsterLevel = monsterLevel or zoneLevel,
+				playerLevel = playerLevel,
+				zoneLevel = zoneLevel,
+				partySize = partySize,
+			})
+		end
+
+		t.test("solo is unchanged", function()
+			for _, level in { 1, 10, 30 } do
+				local amount = XpRules.monsterXp(100, 10, 1)
+				expect.equal(kill(level, 10, 1), XpRules.scaledXp(amount, level, 10))
+			end
+		end)
+
+		t.test("a close party pays a bonus per extra player, capped", function()
+			expect.equal(kill(10, 10, 2), math.floor(XpRules.monsterXp(100, 10, 1) * 1.1 + 0.5))
+			expect.equal(kill(10, 10, 4), math.floor(XpRules.monsterXp(100, 10, 1) * 1.3 + 0.5))
+			expect.equal(kill(10, 10, 9), kill(10, 10, 4))
+		end)
+
+		t.test("gap 3 still pays the monster, gap 4 pays a share of your own level", function()
+			expect.equal(kill(7, 10, 2), math.floor(XpRules.monsterXp(100, 10, 1) * 1.1 + 0.5))
+			expect.equal(kill(6, 10, 2), math.floor(XpRules.monsterXp(100, 6, 1) * 0.25 + 0.5))
+			expect.equal(kill(5, 10, 2), math.floor(XpRules.monsterXp(100, 5, 1) * 0.2 + 0.5))
+			-- Piso, e o nível do monstro não muda nada.
+			expect.equal(kill(1, 50, 2), 5)
+			expect.equal(kill(6, 10, 2, 12), kill(6, 10, 2))
+			expect.equal(
+				XpRules.partyXp({
+					xpReward = 0,
+					rarityMultiplier = 1,
+					monsterLevel = 10,
+					playerLevel = 1,
+					zoneLevel = 10,
+					partySize = 2,
+				}),
+				1
+			)
+		end)
+
+		-- Levar um amigo fraco não compensa; jogar junto perto do nível compensa.
+		t.test("on real monsters, a close party beats solo and a far one does not", function()
+			for _, def in Monsters do
+				for level = 1, 100 do
+					local solo = XpRules.monsterXp(def.xpReward, level, 1)
+					for gap = 0, 8 do
+						for offset = 0, 2 do
+							local zone = level + gap
+							local party = XpRules.partyXp({
+								xpReward = def.xpReward,
+								rarityMultiplier = 1,
+								monsterLevel = zone + offset,
+								playerLevel = level,
+								zoneLevel = zone,
+								partySize = 2,
+							})
+							if gap <= 3 then
+								expect.truthy(party > solo)
+							else
+								expect.truthy(party < solo)
+							end
+						end
+					end
+				end
+			end
 		end)
 	end)
 end

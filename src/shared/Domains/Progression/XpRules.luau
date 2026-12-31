@@ -38,6 +38,34 @@ function XpRules.scaledXp(
 	return math.floor(math.max(0, amount) * XpRules.levelGapMultiplier(playerLevel, monsterLevel, config) + 0.5)
 end
 
+export type PartyKill = {
+	xpReward: number,
+	rarityMultiplier: number,
+	monsterLevel: number,
+	playerLevel: number, -- o atual (subir de nível no meio da partida muda a diferença)
+	zoneLevel: number,
+	partySize: number,
+}
+
+-- XP de um abate numa partida. Sozinho: a regra de sempre. Em grupo, quem está muito abaixo da
+-- zona ganha menos que sozinho (o nível do monstro é ignorado: ele anularia qualquer penalidade).
+function XpRules.partyXp(kill: PartyKill, config: XpRewards.PartyXpConfig?): number
+	local cfg = config or XpRewards.party
+	local amount = XpRules.monsterXp(kill.xpReward, kill.monsterLevel, kill.rarityMultiplier)
+	local solo = XpRules.scaledXp(amount, kill.playerLevel, kill.monsterLevel)
+	if kill.partySize <= 1 then
+		return solo
+	end
+	local gap = math.floor(kill.zoneLevel) - math.floor(kill.playerLevel)
+	if gap <= cfg.maxGap then
+		local bonus = math.min(cfg.maxBonus, cfg.bonusPerExtra * (kill.partySize - 1))
+		return math.floor(solo * (1 + bonus) + 0.5)
+	end
+	local share = math.max(cfg.farFloor, cfg.farShare - cfg.farStep * (gap - cfg.maxGap - 1))
+	local own = XpRules.monsterXp(kill.xpReward, kill.playerLevel, kill.rarityMultiplier)
+	return math.max(1, math.floor(own * share + 0.5))
+end
+
 -- Registra um acerto do jogador no alvo.
 function XpRules.recordHit(contributors: Contributors, userId: number, now: number)
 	contributors[userId] = now

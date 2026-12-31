@@ -55,7 +55,8 @@ export type ItemBaseDef = {
 export type AffixTier = {
 	min: number,
 	max: number,
-	levelReq: number, -- nível de item mínimo para rolar este tier
+	levelReq: number, -- nível de item mínimo para rolar este tier e para equipar um item com ele
+	weight: number?, -- peso no sorteio do drop (nil = 1)
 	dropOnly: boolean?, -- tiers 6–7 (§10): reservados; o sorteio normal nunca os escolhe
 }
 

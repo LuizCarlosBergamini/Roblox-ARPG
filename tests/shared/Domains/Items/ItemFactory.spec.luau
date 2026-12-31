@@ -364,4 +364,49 @@ return function(t: any)
 			expect.equal(ItemFactory.rarityFor(rolls("P1"), "Normal", "Mythic", DEFS), nil)
 		end)
 	end)
+
+	t.describe("levelReq", function()
+		local function withTiers(baseId: string, affixes: { ItemTypes.AffixRoll }): ItemTypes.ItemInstance
+			local item = make("Normal", 1, 1, DEFS, baseId)
+			item.affixes = affixes
+			return item
+		end
+
+		t.test("is the highest of the base and every affix tier", function()
+			expect.equal(ItemFactory.levelReq(withTiers("Low", {}), DEFS), 1)
+			local mixed = { { id = "P1", tier = 3, roll = 0 }, { id = "S1", tier = 2, roll = 0 } }
+			expect.equal(ItemFactory.levelReq(withTiers("Low", mixed), DEFS), 10)
+			-- A base manda quando é maior que os tiers.
+			expect.equal(ItemFactory.levelReq(withTiers("High", { { id = "P1", tier = 1, roll = 0 } }), DEFS), 5)
+		end)
+
+		t.test("clamps unknown tiers, ignores unknown affixes, nil for an unknown base", function()
+			expect.equal(ItemFactory.levelReq(withTiers("Low", { { id = "P1", tier = 99, roll = 0 } }), DEFS), 10)
+			expect.equal(ItemFactory.levelReq(withTiers("Low", { { id = "Gone", tier = 3, roll = 0 } }), DEFS), 1)
+			local item = withTiers("Low", {})
+			item.baseId = "Removed"
+			expect.equal(ItemFactory.levelReq(item, DEFS), nil)
+		end)
+	end)
+
+	t.describe("tier weights", function()
+		-- Peso 0 nunca sai; o tier mais pesado sai mais.
+		t.test("heavier tiers are rolled more often", function()
+			local weighted = affix("P1", "Prefix")
+			weighted.tiers = {
+				{ min = 1, max = 1, levelReq = 1, weight = 9 },
+				{ min = 2, max = 2, levelReq = 1, weight = 1 },
+				{ min = 3, max = 3, levelReq = 1, weight = 0 },
+			}
+			local defs: ItemTypes.ItemDefs = { bases = DEFS.bases, affixes = { P1 = weighted }, rarities = Rarities }
+			local counts = { 0, 0, 0 }
+			for seed = 1, 500 do
+				for _, roll in make("Magic", 1, seed, defs, "Low").affixes do
+					counts[roll.tier] += 1
+				end
+			end
+			expect.equal(counts[3], 0)
+			expect.truthy(counts[1] > counts[2] * 4 and counts[2] > 0)
+		end)
+	end)
 end

@@ -21,17 +21,10 @@ return function(t: any)
 		expect.equal(LootDrops.sourceKind(false, "Normal"), "Normal")
 	end)
 
-	t.test("the boss always gives 5 items with at least one Rare", function()
+	t.test("the boss always gives 4 items", function()
 		for seed = 1, 30 do
 			local items = LootDrops.build("Boss", 10, seed, counter())
-			expect.equal(#items, 5)
-			local rares = 0
-			for _, item in items do
-				if item.rarity == "Rare" then
-					rares += 1
-				end
-			end
-			expect.truthy(rares >= 1)
+			expect.equal(#items, 4)
 		end
 	end)
 
@@ -40,14 +33,14 @@ return function(t: any)
 		local b = LootDrops.build("Boss", 10, 99, counter())
 		expect.deepEqual(a, b)
 		expect.equal(a[1].uid, "uid1")
-		expect.equal(a[5].uid, "uid5")
+		expect.equal(a[4].uid, "uid4")
 	end)
 
 	t.test("different seeds give independent rolls", function()
 		local a = LootDrops.build("Boss", 10, 1, counter())
 		local b = LootDrops.build("Boss", 10, 2, counter())
 		local same = true
-		for i = 1, 5 do
+		for i = 1, 4 do
 			if a[i].seed ~= b[i].seed then
 				same = false
 			end

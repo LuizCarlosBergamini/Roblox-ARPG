@@ -272,6 +272,7 @@ dano = (base + adicionado) × (1 + Σ aumentado) × Π(1 + mais) × crítico × 
 - **TechniqueInstance** (do jogador): `techniqueId`, `level`, `xp`, `supportSlots: {SupportId?}`, `allocatedNodes: {NodeId}`.
 - **SupportDef**: `id`, `displayNameKey`, `requiredTags`, `modifiers`, `costMultiplier`.
 - **Modifier**: `{ stat, kind = "Flat" | "Increased" | "More", value, conditionTags?, source }`.
+- **Requisito para equipar**: o maior `levelReq` entre a base e os tiers dos affixes (`ItemFactory.levelReq`). Tiers altos saem menos no drop (`weight` do tier).
 - **AffixDef**: `id`, `slotType` ("Prefix" | "Suffix"), `stat`, `kind`, `allowedSlots` (grão do MVP para o `allowedBases`: qualquer base desses slots), `weight`, `step?`, `displayKey`, `tiers = { {min, max, levelReq} }` (tiers 6–7 marcados `dropOnly`). Valor = lerp(min, max, `roll`) com `roll` 0–1 guardado no item.
 - **Stats do jogador** (além de dano/crítico/energia): `Armor` (só Physical), `Fire/Ice/Lightning/ShadowResistance` (teto 75%), `MoveSpeed`, `HealthRegen` (por segundo), `LifeLeech` (fração do dano, teto 10% da vida por segundo), `AttackSpeed`. Ficha calculada no servidor (`StatAggregator`) e replicada em `CharacterStats`.
 - **TreeDef**: `nodes = { [id] = { modifiers, cost, keystone?, unlocks? } }`, `edges`, `root`.
@@ -396,7 +397,7 @@ O jogo é **uma experiencia com vários places**: o hub e cada ato ficam num pla
 
 **Celular (cada place, fora dos Packages):** `StarterPlayer.DevTouchMovementMode = DynamicThumbstick` e `StarterGui.ScreenOrientation = LandscapeSensor` (só deitado; as telas não têm layout em pé). O `StudioAssets.spec` exige os dois e confere que os botões de toque cabem no menor celular sem se sobrepor.
 
-**Mapas gerados** (`docs/plans/map-generation.md`): um place com o Attribute `MapTheme` no Workspace (`PlaceConfig.map`, com `MapSeed` e `MapLevel`) monta o mapa no início do servidor em vez das áreas fixas. `World/LayoutRules`, `DressingRules`, `BuildRules` e `PopulationRules` são puros; `World/Server/InstanceService` clona os templates de `ServerStorage.Assets.Map.<tema>` em `Workspace.Run`, com os mesmos filhos de uma área fixa; dados em `World/Data/Themes`.
+**Mapas gerados** (`docs/plans/map-generation.md`): um place com o Attribute `MapTheme` no Workspace (`PlaceConfig.map`, com `MapSeed` e `MapLevel`) monta o mapa em vez das áreas fixas, assim que os saves do grupo carregam. O nível da zona é o maior do grupo (`MapLevel` > 0 força outro, só no Studio); vida por grupo, raros e limite de loot em `World/RunScalingRules`. `World/LayoutRules`, `DressingRules`, `BuildRules` e `PopulationRules` são puros; `World/Server/InstanceService` clona os templates de `ServerStorage.Assets.Map.<tema>` em `Workspace.Run`, com os mesmos filhos de uma área fixa; dados em `World/Data/Themes`.
 
 **Objetos interativos** (NPC, portais): Model ou Part com a tag `Interactable`, o Attribute `Interaction` (`InteractionRules.INTERACTIONS`: `Forge`, `Travel` + `Destination`) e um `ProximityPrompt` chamado `Prompt` (tecla E) com os Attributes `ActionKey`/`ObjectKey` (tabela de strings). Enquanto um prompt está visível, a tecla dele não lança técnica. No hub ficam em `Workspace.Hub`.
 

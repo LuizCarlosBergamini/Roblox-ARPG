@@ -119,7 +119,10 @@ local function onPlayerAdded(player: Player)
 		task.spawn(onCharacterAdded, player, player.Character)
 	else
 		-- Primeiro personagem: nasce na entrada (RespawnLocation, definido pelo AreaService).
-		task.spawn(loadCharacter, player)
+		task.spawn(function()
+			areaService.waitUntilReady()
+			loadCharacter(player)
+		end)
 	end
 end
 

@@ -5,6 +5,7 @@
 -- monstros e cuida da luta continua sendo o AreaService.
 -- Só monta num place com o Attribute `MapTheme` no Workspace (PlaceConfig.map).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Lifecycle = require(ReplicatedStorage.Shared.Core.Lifecycle)
@@ -12,13 +13,21 @@ local PlaceConfig = require(ReplicatedStorage.Shared.Core.PlaceConfig)
 local BuildRules = require(ReplicatedStorage.Shared.Domains.World.BuildRules)
 local LayoutRules = require(ReplicatedStorage.Shared.Domains.World.LayoutRules)
 local PopulationRules = require(ReplicatedStorage.Shared.Domains.World.PopulationRules)
+local RunScalingRules = require(ReplicatedStorage.Shared.Domains.World.RunScalingRules)
 local Themes = require(ReplicatedStorage.Shared.Domains.World.Data.Themes)
 local WorldTypes = require(ReplicatedStorage.Shared.Domains.World.WorldTypes)
 
 local REGION_HEIGHT = 40 -- altura das regiões invisíveis (arena e área)
 local SEED_MAX = 2147483646
 
-export type Run = { def: WorldTypes.AreaDef, gateFraction: number }
+export type Run = {
+	def: WorldTypes.AreaDef,
+	gateFraction: number,
+	level: number, -- nível da zona, travado no início
+	partySize: number,
+}
+
+local currentRun: Run? = nil
 
 local InstanceService = {
 	name = "InstanceService",
@@ -72,8 +81,14 @@ local function region(marker: PVInstance, parent: Instance, name: string, area: 
 	part.Size = Vector3.new(area.sizeX, REGION_HEIGHT, area.sizeZ)
 end
 
--- Monta Workspace.Run. nil = este place não pede mapa gerado (ou falta asset: já avisado).
-function InstanceService.build(): Run?
+-- API pública: a partida deste servidor (nil fora de um mapa gerado ou antes de ele existir).
+function InstanceService.current(): Run?
+	return currentRun
+end
+
+-- Monta Workspace.Run para um grupo com estes níveis. nil = este place não pede mapa gerado (ou
+-- falta asset: já avisado). No Studio, `MapLevel` > 0 troca o nível da zona (teste).
+function InstanceService.build(memberLevels: { number }, members: number): Run?
 	local config = PlaceConfig.map()
 	if not config then
 		return nil
@@ -91,8 +106,16 @@ function InstanceService.build(): Run?
 	local rng = Random.new(seed) :: any
 	local layout = LayoutRules.generate(rng, theme.layout)
 	local build = BuildRules.build(layout, theme.cellSize)
-	local population = PopulationRules.populate(rng, layout, theme, config.level)
-	print(`[InstanceService] mapa {theme.id}, seed {seed}, nível {config.level}\n{LayoutRules.toText(layout)}`)
+	local forced = RunService:IsStudio() and config.level > 0
+	local level = if forced then config.level else RunScalingRules.zoneLevel(memberLevels)
+	local partySize = RunScalingRules.partySize(members)
+	local population = PopulationRules.populate(rng, layout, theme, level)
+	population.area.modifiers = RunScalingRules.partyModifiers(partySize)
+	print(
+		`[InstanceService] mapa {theme.id}, seed {seed}, nível {level}, grupo de {partySize}\n{LayoutRules.toText(
+			layout
+		)}`
+	)
 
 	local root = Instance.new("Folder")
 	root.Name = population.area.id
@@ -122,7 +145,9 @@ function InstanceService.build(): Run?
 	region(marker, root, "AreaBounds", build.bounds)
 	root.Parent = workspace
 
-	return { def = population.area, gateFraction = theme.gateFraction }
+	local run = { def = population.area, gateFraction = theme.gateFraction, level = level, partySize = partySize }
+	currentRun = run
+	return run
 end
 
 function InstanceService:init(_ctx: Lifecycle.Context) end

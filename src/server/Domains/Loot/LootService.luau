@@ -24,9 +24,11 @@ local Materials = require(ReplicatedStorage.Shared.Domains.Items.Materials)
 local LootDrops = require(ReplicatedStorage.Shared.Domains.Loot.LootDrops)
 local LootScatter = require(ReplicatedStorage.Shared.Domains.Loot.LootScatter)
 local XpRules = require(ReplicatedStorage.Shared.Domains.Progression.XpRules)
+local RunScalingRules = require(ReplicatedStorage.Shared.Domains.World.RunScalingRules)
 
 type CombatService = typeof(require(script.Parent.Parent.Combat.CombatService))
 type InventoryService = typeof(require(script.Parent.Parent.Items.InventoryService))
+type ProgressionService = typeof(require(script.Parent.Parent.Progression.ProgressionService))
 -- Require só pelos tipos exportados (o módulo já foi carregado pelo Bootstrap).
 local MonsterServiceModule = require(script.Parent.Parent.World.MonsterService)
 type MonsterService = typeof(MonsterServiceModule)
@@ -62,6 +64,7 @@ local getModule: (name: string) -> any
 local combat: CombatService
 local monsters: MonsterService
 local inventory: InventoryService
+local progression: ProgressionService
 local entries: { [number]: Entry } = {}
 local nextDropId = 0
 local sweepCarry = 0
@@ -140,7 +143,8 @@ local function onMonsterDied(death: MonsterDeath)
 		local player = Players:GetPlayerByUserId(userId)
 		if player then
 			-- Seed própria por jogador: sorteios independentes e reproduzíveis a partir dela.
-			local items, shards = LootDrops.build(kind, death.level, seedRng:NextInteger(1, 2 ^ 30), newUid)
+			local level = RunScalingRules.lootLevel(death.level, progression.levelOf(player) or 1)
+			local items, shards = LootDrops.build(kind, level, seedRng:NextInteger(1, 2 ^ 30), newUid)
 			local loots: { Loot } = {}
 			for _, item in items do
 				table.insert(loots, { item = item })
@@ -234,6 +238,7 @@ function LootService:start()
 	combat = getModule("CombatService")
 	monsters = getModule("MonsterService")
 	inventory = getModule("InventoryService")
+	progression = getModule("ProgressionService")
 
 	monsters.died:connect(onMonsterDied)
 	inventory.dropHandler = dropAt
