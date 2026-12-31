@@ -9,8 +9,8 @@ SWATCH = 32  # pixels per swatch side
 # name: (lit, shadow)
 COLORS = {
     "ink": ("#1C1A2B", "#1C1A2B"),
-    "plank_light": ("#D1C7B6", "#B3A792"),
-    "plank_mid": ("#C1B6A4", "#A39683"),
+    "plank_light": ("#BBAC96", "#A08F79"),
+    "plank_mid": ("#AC9C87", "#91806D"),
     "wood": ("#7A5D55", "#604842"),
     "wood_dark": ("#5F4747", "#493636"),
     "paper": ("#E9E4DA", "#CFC8BA"),

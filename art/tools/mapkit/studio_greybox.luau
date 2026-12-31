@@ -39,11 +39,29 @@ local function template(name, size, pivotY, color, props, className)
 	return part
 end
 
+-- Barreira invisível sobre a mureta: ela é baixa só para a câmera, ninguém passa por cima.
+local function addBarrier(wall)
+	if not wall or wall:FindFirstChild("Barrier") then
+		return
+	end
+	local barrier = Instance.new("Part")
+	barrier.Name = "Barrier"
+	barrier.Size = Vector3.new(16, 30, 1.6)
+	-- A base fica no chão (o pivô da mureta), e a barreira anda junto no PivotTo.
+	barrier.CFrame = wall.CFrame * CFrame.new(0, -wall.Size.Y / 2 + barrier.Size.Y / 2, 0)
+	barrier.Anchored = true
+	barrier.Transparency = 1
+	barrier.CastShadow = false
+	barrier.CanTouch = false
+	barrier.Parent = wall
+end
+
 local ghost = { CanCollide = false, CanQuery = false, CanTouch = false }
 
 template("Floor", Vector3.new(64, 1, 64), 1, "#C1B6A4")
 template("WallTall", Vector3.new(16, 10, 1.6), -1, "#7A5D55")
 template("WallLow", Vector3.new(16, 3.2, 1.6), -1, "#5F4747")
+addBarrier(theme:FindFirstChild("WallLow"))
 template("Entrance", Vector3.new(8, 0.4, 8), -1, "#A7BA95", {
 	CanCollide = false,
 	Neutral = true,

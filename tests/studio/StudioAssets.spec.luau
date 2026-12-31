@@ -726,6 +726,13 @@ return function(t: any)
 			end
 			local entrance = (folder :: Instance):FindFirstChild("Entrance") :: Instance
 			expect.truthy(entrance:IsA("SpawnLocation"))
+			-- A mureta é baixa só para a câmera: uma barreira invisível impede passar por cima.
+			local barrier = find(folder :: Instance, { "WallLow", "Barrier" }) :: BasePart?
+			if not barrier then
+				error(`falta ServerStorage.Assets.Map.{id}.WallLow.Barrier`)
+			end
+			expect.truthy(barrier.CanCollide and barrier.Anchored and barrier.Transparency == 1)
+			expect.truthy(barrier.Size.X >= 16 and barrier.Size.Y >= 20)
 			for _, name in { "Marker", "Gate" } do
 				local part = (folder :: Instance):FindFirstChild(name) :: BasePart
 				expect.truthy(part:IsA("BasePart"))

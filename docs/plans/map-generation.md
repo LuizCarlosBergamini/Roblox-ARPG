@@ -178,4 +178,6 @@ In a new place with the Rojo plugin connected:
 2. Delete the Baseplate and any SpawnLocation in Workspace. The place still needs the shared Packages (`Config`, `Assets`, screens).
 3. Press Play. The Output prints the seed and a drawing of the map. Set `MapSeed` to replay a map and `MapLevel` to change the zone level.
 
+To use the dojo art instead of the greybox floor and walls, paste `art/tools/mapkit/studio_assemble.luau` after the greybox script. It loads the uploaded kit, so the place must belong to the same account. The props are built into `Dojo.Props`; the generator does not place them yet.
+
 Built differently from the table in section 6: `BuildRules` (positions of pieces and markers) is its own pure module, and the zone level comes from the `MapLevel` Attribute until phase C. Not in yet: gate progress on screen (needs a HUD label made in Studio), chests, and a way back to the hub (phase D).
