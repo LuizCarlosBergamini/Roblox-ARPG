@@ -43,21 +43,23 @@ return function(t: any)
 		expect.truthy(zero > 0 and one > 0)
 	end)
 
-	-- Rare: sempre 2–3.
-	t.test("Rare monsters drop 2 or 3 items", function()
+	-- Rare: sempre 1–2.
+	t.test("Rare monsters drop 1 or 2 items", function()
 		for seed = 1, 200 do
 			local count = #LootRoller.roll({ sourceKind = "Rare", itemLevel = 3 }, Random.new(seed))
-			expect.truthy(count >= 2 and count <= 3)
+			expect.truthy(count >= 1 and count <= 2)
 		end
 	end)
 
-	-- Chefe: sempre 5, com pelo menos 1 Rare em toda seed.
-	t.test("the Boss always drops 5 items with at least one Rare", function()
+	-- Chefe: sempre 4, sem Rare garantido.
+	t.test("the Boss always drops 4 items, with no guaranteed Rare", function()
+		local without = 0
 		for seed = 1, 300 do
 			local drops = LootRoller.roll({ sourceKind = "Boss", itemLevel = 3 }, Random.new(seed))
-			expect.equal(#drops, 5)
-			expect.truthy(countRares(drops) >= 1)
+			expect.equal(#drops, 4)
+			without += if countRares(drops) == 0 then 1 else 0
 		end
+		expect.truthy(without > 250)
 	end)
 
 	-- Garantia com pesos que nunca dão Rare: promove só o necessário, a partir do primeiro.
@@ -84,11 +86,11 @@ return function(t: any)
 		expect.equal(low[1].itemLevel, 1)
 	end)
 
-	-- Pesos 55/35/10: em muitas rolagens as três raridades aparecem, Normal a mais comum.
+	-- Pesos 73,9/25/1,1: em muitas rolagens as três raridades aparecem, Normal a mais comum.
 	t.test("rarity weights shape the distribution", function()
 		local counts = { Normal = 0, Magic = 0, Rare = 0 }
 		local rng = Random.new(7)
-		for _ = 1, 400 do
+		for _ = 1, 2000 do
 			for _, drop in LootRoller.roll({ sourceKind = "Rare", itemLevel = 1 }, rng) do
 				counts[drop.rarity] += 1
 			end
@@ -104,6 +106,41 @@ return function(t: any)
 		for seed = 1, 50 do
 			expect.deepEqual(LootRoller.roll({ sourceKind = "Normal", itemLevel = 1 }, Random.new(seed), tables), {})
 		end
+	end)
+
+	t.describe("rarityWeights", function()
+		local function weightsAt(level: number): { [string]: number }
+			local result = {}
+			for _, entry in LootRoller.rarityWeights(level) do
+				result[entry.id] = entry.weight
+			end
+			return result
+		end
+
+		t.test("level 1 (or below) uses the base weights", function()
+			for _, level in { -3, 0, 1 } do
+				local w = weightsAt(level)
+				expect.near(w.Normal, 73.9)
+				expect.equal(w.Magic, 25)
+				expect.near(w.Rare, 1.1)
+			end
+		end)
+
+		-- O que o Rare ganha sai do Normal, e o teto segura.
+		t.test("Rare grows with level at the expense of Normal, up to the cap", function()
+			local w = weightsAt(11)
+			expect.near(w.Rare, 1.82)
+			expect.near(w.Normal, 73.18)
+			expect.equal(w.Magic, 25)
+			local capped = weightsAt(1000)
+			expect.near(capped.Rare, 8.2)
+			expect.near(capped.Normal, 66.8)
+		end)
+
+		t.test("tables without scaling keep their weights", function()
+			local tables = config({})
+			expect.equal(LootRoller.rarityWeights(50, tables), tables.rarityWeights)
+		end)
 	end)
 
 	t.describe("rollShards", function()

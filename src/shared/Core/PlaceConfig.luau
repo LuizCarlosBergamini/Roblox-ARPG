@@ -19,7 +19,7 @@ local PlaceConfig = {
 	MAP_SPEC = table.freeze({
 		MapTheme = { default = "" }, -- chave de World/Data/Themes
 		MapSeed = { default = 0, min = 0 }, -- 0 = sorteada a cada servidor
-		MapLevel = { default = 1, min = 1, max = 100 }, -- nível da zona (até a fase C)
+		MapLevel = { default = 0, min = 0, max = 100 }, -- só Studio: força o nível da zona (0 = o do grupo)
 	} :: Attributes.Spec),
 }
 

@@ -31,7 +31,7 @@ else
 	folder.Parent = ServerStorage
 	workspace:SetAttribute("MapTheme", "Dojo")
 	workspace:SetAttribute("MapSeed", 0) -- 0 = a new map on every Play
-	workspace:SetAttribute("MapLevel", 1)
+	workspace:SetAttribute("MapLevel", 0)
 	print("Generated map ON: press Play. Run this again to turn it off.")
 end
 ChangeHistoryService:SetWaypoint("Generated map test mode")

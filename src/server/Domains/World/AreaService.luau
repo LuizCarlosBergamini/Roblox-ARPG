@@ -30,6 +30,7 @@ local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local PlaceConfig = require(ReplicatedStorage.Shared.Core.PlaceConfig)
 local AreaRules = require(ReplicatedStorage.Shared.Domains.World.AreaRules)
 local RespawnRules = require(ReplicatedStorage.Shared.Domains.World.RespawnRules)
+local RunScalingRules = require(ReplicatedStorage.Shared.Domains.World.RunScalingRules)
 local Areas = require(ReplicatedStorage.Shared.Domains.World.Data.Areas)
 local WorldTypes = require(ReplicatedStorage.Shared.Domains.World.WorldTypes)
 
@@ -40,6 +41,7 @@ type MovementService = typeof(require(script.Parent.Parent.Movement.MovementServ
 type MonsterService = typeof(require(script.Parent.MonsterService))
 type PotionService = typeof(require(script.Parent.Parent.Combat.PotionService))
 type InstanceService = typeof(require(script.Parent.InstanceService))
+type ProgressionService = typeof(require(script.Parent.Parent.Progression.ProgressionService))
 
 local AreaService = {
 	name = "AreaService",
@@ -106,8 +108,11 @@ local movement: MovementService
 local monsterService: MonsterService
 local potions: PotionService
 local instances: InstanceService
+local progression: ProgressionService
 local defaultAreaId = Areas.DEFAULT_AREA
 local areas: { Area } = {}
+-- As áreas já existem? Num mapa gerado, só depois de o grupo chegar.
+local ready = false
 local carry = 0
 -- UserId → último checkpoint ativado (nil = entrada da área padrão; id "" = a área reiniciou: a
 -- entrada dela).
@@ -151,6 +156,7 @@ local function spawnPack(area: Area, pack: PackRuntime)
 			level = area.def.level + pack.def.levelOffset,
 			rareChance = if index <= (pack.def.minRare or 0) then 1 else pack.def.rareChance,
 			elementalChance = pack.def.elementalChance,
+			modifiers = area.def.modifiers,
 		})
 		if id then
 			area.monsters[id] = pack
@@ -210,6 +216,7 @@ local function spawnBoss(area: Area, fight: Fight)
 	local id = monsterService.spawn(fight.def.monsterId, fight.bossSpawn.CFrame, {
 		level = area.def.level + fight.def.levelOffset,
 		rareChance = 0,
+		modifiers = area.def.modifiers,
 	})
 	fight.bossId = id
 	if id then
@@ -584,6 +591,66 @@ function AreaService.respawnPoint(player: Player, option: RespawnRules.RespawnOp
 	return if area then standOn(area.entrance) else nil
 end
 
+-- API pública (RespawnService): espera o mapa existir antes de criar o primeiro personagem.
+function AreaService.waitUntilReady()
+	while not ready do
+		task.wait()
+	end
+end
+
+local function setupFixedAreas()
+	local ids = {}
+	for id in Areas.defs do
+		table.insert(ids, id)
+	end
+	table.sort(ids)
+	for _, id in ids do
+		local area = setupArea(Areas.defs[id])
+		if area then
+			table.insert(areas, area)
+		end
+	end
+end
+
+-- Espera o grupo e os saves dele (o nível da zona é o maior) e monta o mapa gerado.
+local function setupRun()
+	local started: number? = nil
+	while true do
+		local present, levels = 0, {}
+		for _, player in Players:GetPlayers() do
+			present += 1
+			local level = progression.levelOf(player)
+			if level then
+				table.insert(levels, level)
+			end
+		end
+		if present > 0 then
+			started = started or os.clock()
+		end
+		if started and RunScalingRules.rosterReady(present, #levels, os.clock() - started) then
+			local run = instances.build(levels, present)
+			if run then
+				defaultAreaId = run.def.id
+				local area = setupArea(run.def, run.gateFraction)
+				if area then
+					table.insert(areas, area)
+				end
+			end
+			return
+		end
+		task.wait(0.1)
+	end
+end
+
+local function open()
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	for _, player in Players:GetPlayers() do
+		onPlayerAdded(player)
+	end
+	RunService.Heartbeat:Connect(onHeartbeat)
+	ready = true
+end
+
 function AreaService:init(ctx: Lifecycle.Context)
 	net = ctx.net
 	getModule = ctx.get
@@ -595,6 +662,7 @@ function AreaService:start()
 	monsterService = getModule("MonsterService")
 	potions = getModule("PotionService")
 	instances = getModule("InstanceService")
+	progression = getModule("ProgressionService")
 
 	monsterService.removed:connect(function(id: number)
 		for _, area in areas do
@@ -625,37 +693,24 @@ function AreaService:start()
 	end)
 
 	PlaceConfig.report()
-	local run = if PlaceConfig.current().hasMonsters then instances.build() else nil
-	if run then
-		defaultAreaId = run.def.id
-		local area = setupArea(run.def, run.gateFraction)
-		if area then
-			table.insert(areas, area)
-		end
-	elseif PlaceConfig.current().hasMonsters and not PlaceConfig.map() then
-		local ids = {}
-		for id in Areas.defs do
-			table.insert(ids, id)
-		end
-		table.sort(ids)
-		for _, id in ids do
-			local area = setupArea(Areas.defs[id])
-			if area then
-				table.insert(areas, area)
-			end
-		end
-	end
-
-	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(function(player: Player)
 		playerFell(player.UserId)
 		fallen[player.UserId] = nil
 		reached[player.UserId] = nil
 	end)
-	for _, player in Players:GetPlayers() do
-		onPlayerAdded(player)
+	local hasMonsters = PlaceConfig.current().hasMonsters
+	if hasMonsters and PlaceConfig.map() then
+		-- Sem segurar os outros módulos: o mapa depende de saves que ainda estão carregando.
+		task.spawn(function()
+			setupRun()
+			open()
+		end)
+		return
 	end
-	RunService.Heartbeat:Connect(onHeartbeat)
+	if hasMonsters then
+		setupFixedAreas()
+	end
+	open()
 end
 
 return AreaService

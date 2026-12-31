@@ -56,6 +56,8 @@ export type SpawnOptions = {
 	rareChance: number?, -- nil = 0 (sempre Normal)
 	-- Chance de um monstro raro ganhar um mod elemental (Flamejante/Congelante/Eletrizado); nil = 0.
 	elementalChance: number?,
+	-- Modificadores da área (ex.: vida pelo grupo).
+	modifiers: { Types.Modifier }?,
 }
 
 -- Um monstro morreu em combate (não vale para despawn). XP e loot se ligam aqui.
@@ -448,7 +450,7 @@ function MonsterService.spawn(monsterId: string, cframe: CFrame, options: SpawnO
 	local level = (options and options.level) or def.level
 	local roll =
 		MonsterRoller.roll(rng, def, (options and options.rareChance) or 0, (options and options.elementalChance) or 0)
-	local stack, stats = MonsterScaling.build(def, level, roll.rarity, roll.mods)
+	local stack, stats = MonsterScaling.build(def, level, roll.rarity, roll.mods, options and options.modifiers)
 	local now = os.clock()
 	local position = snapToGround(cframe.Position, rootHeightOf(def))
 	local look = cframe.LookVector

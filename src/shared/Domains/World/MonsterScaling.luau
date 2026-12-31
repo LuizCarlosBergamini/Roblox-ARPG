@@ -47,7 +47,8 @@ function MonsterScaling.build(
 	def: Monsters.MonsterDef,
 	level: number,
 	rarity: string,
-	mods: { string }
+	mods: { string },
+	extra: { Types.Modifier }? -- da área e do grupo (ex.: fonte "party")
 ): (ModifierStack.ModifierStack, MonsterStats)
 	local stack = ModifierStack.new(MonsterScaling.levelModifiers(level))
 	local rarityDef = MonsterRarity.defs[rarity]
@@ -59,6 +60,9 @@ function MonsterScaling.build(
 		if modDef then
 			stack:addAll(modDef.modifiers)
 		end
+	end
+	if extra then
+		stack:addAll(extra)
 	end
 	local stats: MonsterStats = {
 		maxHealth = math.max(1, stack:evaluate({ "MaxHealth" }, {}, def.maxHealth)),

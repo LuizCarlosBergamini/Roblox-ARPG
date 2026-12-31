@@ -86,7 +86,7 @@ workspace:SetAttribute("HasMonsters", true)
 workspace:SetAttribute("AllowsTechniques", true)
 workspace:SetAttribute("MapTheme", "Dojo")
 workspace:SetAttribute("MapSeed", workspace:GetAttribute("MapSeed") or 0)
-workspace:SetAttribute("MapLevel", workspace:GetAttribute("MapLevel") or 1)
+workspace:SetAttribute("MapLevel", workspace:GetAttribute("MapLevel") or 0)
 
 if recording then
 	ChangeHistoryService:FinishRecording(recording, Enum.FinishRecordingOperation.Commit)

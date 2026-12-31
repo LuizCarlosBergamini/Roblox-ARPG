@@ -9,6 +9,7 @@
 local BuildRules = require(script.Parent.BuildRules)
 local LayoutRules = require(script.Parent.LayoutRules)
 local Monsters = require(script.Parent.Data.Monsters)
+local RunScalingRules = require(script.Parent.RunScalingRules)
 local Themes = require(script.Parent.Data.Themes)
 local WorldTypes = require(script.Parent.WorldTypes)
 
@@ -87,7 +88,9 @@ function PopulationRules.populate(
 			local offset = if count == 1 then 0 elseif pack == 1 then -SECOND_PACK_OFFSET else SECOND_PACK_OFFSET
 			packs[id] = {
 				monsters = recipes[rng:NextInteger(1, #recipes)],
-				rareChance = if chest then theme.chestRareChance else theme.rareChance,
+				rareChance = if chest
+					then theme.chestRareChance
+					else RunScalingRules.rareChance(theme.rareChance, level),
 				minRare = if chest then 1 else nil,
 				elementalChance = theme.elementalChance,
 				levelOffset = if deep then 1 else 0,
