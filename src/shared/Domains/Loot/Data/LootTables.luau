@@ -80,7 +80,7 @@ end
 local config: LootTablesConfig = {
 	sources = table.freeze(sources),
 	rarityWeights = table.freeze(rarityWeights),
-	-- Meta por partida solo de mapa gerado: nível 1 ≈ 1 Rare a cada 3; nível 100 ≈ 3 (5 numa boa).
+	-- Meta por partida solo de mapa gerado: nível 1 ≈ 1 Rare a cada 3; nível 100 ≈ 5.
 	rareScaling = table.freeze({ perLevel = 0.125, cap = 13.5 }),
 	entryKinds = table.freeze({ "Item", "Shard" } :: { EntryKind }),
 	scatter = table.freeze({ minRadius = 3, spacing = 2.5 }),

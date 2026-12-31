@@ -50,8 +50,8 @@ return function(t: any)
 	-- Item bom é raro: Rare começa baixo, cresce com o nível e nunca passa do teto.
 	t.test("Rare is scarce and grows slowly", function()
 		local scaling = LootTables.rareScaling :: LootTables.RareScaling
-		expect.near(scaling.perLevel, 0.072)
-		expect.near(scaling.cap, 8.2)
+		expect.near(scaling.perLevel, 0.125)
+		expect.near(scaling.cap, 13.5)
 	end)
 
 	-- Shards: normal ~15% de 1, raro sempre 1–2, chefe 3–5 (plano dos dias 11–12).

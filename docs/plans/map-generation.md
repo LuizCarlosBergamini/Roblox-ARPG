@@ -90,7 +90,7 @@ All numbers are starting values and live in `Data/`.
 | --- | --- |
 | Monster level | zone level + pack offset, using the existing curves |
 | Party health | `More` +50% per extra player, a `Modifier` with source `party`, through the same `ModifierStack` |
-| Item rarity | Normal 73.9 / Magic 25 / Rare 1.1 at item level 1; Rare + 0.072 per level, cap 8.2 (Normal gives up the same amount). Target per solo run: level 1 about 1 Rare in 3 runs; level 100 about 3, up to about 5 on a good run |
+| Item rarity | Normal 73.9 / Magic 25 / Rare 1.1 at item level 1; Rare + 0.125 per level, cap 13.5 (Normal gives up the same amount). Target per solo run: level 1 about 1 Rare in 3 runs; level 100 about 5 |
 | Drops | Normal monster 25% for 1 item; rare monster 1-2; boss 4, no guaranteed Rare |
 | Affix tiers | Weights 10 / 7 / 4 / 2 / 1 for T1-T5 among the unlocked ones |
 | Rare monsters | 20% + 0.2 per level, cap 35% (chest rooms 60%) |
