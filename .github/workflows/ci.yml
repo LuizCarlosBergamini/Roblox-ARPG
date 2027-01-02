@@ -1,4 +1,5 @@
-# Checagens automáticas em todo push/PR: formato, lint, tipos e testes de regra (scripts/check.sh).
+# Checagens automáticas em todo push/PR, em dois checks separados (scripts/check.sh):
+# "lint" (formato, lint e tipos) e "test" (testes de regra).
 # tests/studio (assets do place) só roda no Studio ao apertar Play.
 name: CI
 
@@ -9,7 +10,12 @@ on:
 
 jobs:
   check:
+    name: ${{ matrix.part }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # um não cancela o outro: dá para ver os dois resultados
+      matrix:
+        part: [lint, test]
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -24,5 +30,5 @@ jobs:
       - name: Instalar pacotes (pesde)
         run: pesde install
 
-      - name: Checar formato, lint, tipos e testes
-        run: bash scripts/check.sh
+      - name: Rodar ${{ matrix.part }}
+        run: bash scripts/check.sh ${{ matrix.part }}
