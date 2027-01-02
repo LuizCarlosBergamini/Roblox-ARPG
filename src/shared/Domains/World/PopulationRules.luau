@@ -16,7 +16,7 @@ local WorldTypes = require(script.Parent.WorldTypes)
 local BOSS_LEVEL_OFFSET = 2
 local SECOND_PACK_OFFSET = 14 -- os dois pacotes de uma sala ficam nesta distância do centro (em x e z)
 
-export type Marker = { id: string, x: number, z: number, radius: number }
+export type Marker = { id: string, x: number, z: number, radius: number, chest: boolean }
 export type Population = { area: WorldTypes.AreaDef, markers: { Marker } }
 export type MonsterLevels = { [string]: { minLevel: number? } }
 
@@ -97,7 +97,10 @@ function PopulationRules.populate(
 				respawnDelay = math.huge,
 				respawnClearRadius = 0,
 			}
-			table.insert(markers, { id = id, x = center.x + offset, z = center.z + offset, radius = theme.packRadius })
+			table.insert(
+				markers,
+				{ id = id, x = center.x + offset, z = center.z + offset, radius = theme.packRadius, chest = chest }
+			)
 		end
 	end
 

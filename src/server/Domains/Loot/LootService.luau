@@ -67,6 +67,7 @@ local inventory: InventoryService
 local progression: ProgressionService
 local entries: { [number]: Entry } = {}
 local nextDropId = 0
+local seeds = Random.new()
 local sweepCarry = 0
 
 local function newUid(): string
@@ -128,6 +129,22 @@ local function removeEntries(ids: { number })
 	end
 end
 
+-- API pública (ChestService e a morte de monstros): os drops de `sourceKind` para este jogador, ao
+-- redor de `position`. Quem está muito abaixo do nível rola itens menores (RunScalingRules).
+function LootService.reward(player: Player, sourceKind: string, sourceLevel: number, position: Vector3)
+	local level = RunScalingRules.lootLevel(sourceLevel, progression.levelOf(player) or 1)
+	-- Seed própria por chamada: sorteios independentes e reproduzíveis a partir dela.
+	local items, shards = LootDrops.build(sourceKind, level, seeds:NextInteger(1, 2 ^ 30), newUid)
+	local loots: { Loot } = {}
+	for _, item in items do
+		table.insert(loots, { item = item })
+	end
+	for _, shard in shards do
+		table.insert(loots, { shard = { affixId = shard.affixId, amount = shard.amount } })
+	end
+	addEntries(player, loots, LootScatter.positions(position, #loots))
+end
+
 local function onMonsterDied(death: MonsterDeath)
 	local positions: { [number]: Vector3 } = {}
 	for _, player in Players:GetPlayers() do
@@ -138,21 +155,10 @@ local function onMonsterDied(death: MonsterDeath)
 	end
 	local contributors = combat.contributorsOf(death.combatant)
 	local kind = LootDrops.sourceKind(death.def.boss ~= nil, death.rarity)
-	local seedRng = Random.new()
 	for _, userId in XpRules.recipients(contributors, positions, death.position, os.clock()) do
 		local player = Players:GetPlayerByUserId(userId)
 		if player then
-			-- Seed própria por jogador: sorteios independentes e reproduzíveis a partir dela.
-			local level = RunScalingRules.lootLevel(death.level, progression.levelOf(player) or 1)
-			local items, shards = LootDrops.build(kind, level, seedRng:NextInteger(1, 2 ^ 30), newUid)
-			local loots: { Loot } = {}
-			for _, item in items do
-				table.insert(loots, { item = item })
-			end
-			for _, shard in shards do
-				table.insert(loots, { shard = { affixId = shard.affixId, amount = shard.amount } })
-			end
-			addEntries(player, loots, LootScatter.positions(death.position, #loots))
+			LootService.reward(player, kind, death.level, death.position)
 		end
 	end
 end

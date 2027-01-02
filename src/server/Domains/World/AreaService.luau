@@ -42,6 +42,8 @@ type MonsterService = typeof(require(script.Parent.MonsterService))
 type PotionService = typeof(require(script.Parent.Parent.Combat.PotionService))
 type InstanceService = typeof(require(script.Parent.InstanceService))
 type ProgressionService = typeof(require(script.Parent.Parent.Progression.ProgressionService))
+type ChestService = typeof(require(script.Parent.ChestService))
+type PartyService = typeof(require(script.Parent.Parent.Party.PartyService))
 
 local AreaService = {
 	name = "AreaService",
@@ -109,6 +111,8 @@ local monsterService: MonsterService
 local potions: PotionService
 local instances: InstanceService
 local progression: ProgressionService
+local chestService: ChestService
+local party: PartyService
 local defaultAreaId = Areas.DEFAULT_AREA
 local areas: { Area } = {}
 -- As áreas já existem? Num mapa gerado, só depois de o grupo chegar.
@@ -458,7 +462,8 @@ local function setupFight(folder: Instance, boss: WorldTypes.AreaBoss): Fight?
 end
 
 -- Um pacote inteiro caiu: pode abrir o portão do chefe.
-local function packCleared(area: Area)
+local function packCleared(area: Area, pack: PackRuntime)
+	chestService.unlock(pack.packId)
 	local fight = area.fight
 	if not fight then
 		return
@@ -614,6 +619,8 @@ end
 
 -- Espera o grupo e os saves dele (o nível da zona é o maior) e monta o mapa gerado.
 local function setupRun()
+	local roster = party.load()
+	local expected = if roster then #roster.userIds else 0
 	local started: number? = nil
 	while true do
 		local present, levels = 0, {}
@@ -627,10 +634,11 @@ local function setupRun()
 		if present > 0 then
 			started = started or os.clock()
 		end
-		if started and RunScalingRules.rosterReady(present, #levels, os.clock() - started) then
+		if started and RunScalingRules.rosterReady(expected, present, #levels, os.clock() - started) then
 			local run = instances.build(levels, present)
 			if run then
 				defaultAreaId = run.def.id
+				chestService.register(run.chests)
 				local area = setupArea(run.def, run.gateFraction)
 				if area then
 					table.insert(areas, area)
@@ -663,6 +671,8 @@ function AreaService:start()
 	potions = getModule("PotionService")
 	instances = getModule("InstanceService")
 	progression = getModule("ProgressionService")
+	chestService = getModule("ChestService")
+	party = getModule("PartyService")
 
 	monsterService.removed:connect(function(id: number)
 		for _, area in areas do
@@ -672,7 +682,7 @@ function AreaService:start()
 				local wasAlive = pack.state.alive
 				AreaRules.packKilled(pack.state, os.clock())
 				if wasAlive > 0 and pack.state.alive == 0 then
-					packCleared(area)
+					packCleared(area, pack)
 				end
 			end
 		end

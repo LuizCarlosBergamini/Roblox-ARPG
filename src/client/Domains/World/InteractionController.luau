@@ -83,6 +83,10 @@ local function onTravelStatus(payload: Remotes.TravelStatusPayload)
 	loot.showMessage(Strings.format(`travel.{payload.status}`, { place = name }))
 end
 
+local function onChestStatus(payload: Remotes.ChestStatusPayload)
+	loot.showMessage(Strings.get(`chest.{payload.status}`))
+end
+
 function InteractionController:init(context)
 	ctx = context
 end
@@ -92,6 +96,7 @@ function InteractionController:start()
 	forgePanel = ctx.get("ForgePanelController")
 	loot = ctx.get("LootController")
 	ctx.net.onClient(Remotes.events.TravelStatus, onTravelStatus)
+	ctx.net.onClient(Remotes.events.ChestStatus, onChestStatus)
 
 	input.setKeyClaim(isKeyClaimed)
 	ProximityPromptService.PromptShown:Connect(function(prompt)

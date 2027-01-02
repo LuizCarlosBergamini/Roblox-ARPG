@@ -19,12 +19,15 @@ local WorldTypes = require(ReplicatedStorage.Shared.Domains.World.WorldTypes)
 
 local REGION_HEIGHT = 40 -- altura das regiões invisíveis (arena e área)
 local SEED_MAX = 2147483646
+local CHEST_OFFSET = Vector3.new(-18, 0, -18) -- do centro da sala: fora do caminho das portas
 
+export type ChestSpec = { packId: string, model: PVInstance, level: number }
 export type Run = {
 	def: WorldTypes.AreaDef,
 	gateFraction: number,
 	level: number, -- nível da zona, travado no início
 	partySize: number,
+	chests: { ChestSpec },
 }
 
 local currentRun: Run? = nil
@@ -33,7 +36,17 @@ local InstanceService = {
 	name = "InstanceService",
 	-- Templates de cada tema (StudioAssets.spec confere). Pivô: piso no topo (centro); paredes,
 	-- entrada, checkpoint e portão na base (centro); Marker é uma Part invisível sem colisão.
-	TEMPLATES = table.freeze({ "Floor", "WallTall", "WallLow", "Entrance", "Checkpoint", "Gate", "Marker" }),
+	TEMPLATES = table.freeze({
+		"Floor",
+		"WallTall",
+		"WallLow",
+		"Entrance",
+		"Checkpoint",
+		"Gate",
+		"Marker",
+		"Chest",
+		"ReturnPortal",
+	}),
 }
 
 local function templatesOf(theme: string): { [string]: PVInstance }?
@@ -133,19 +146,33 @@ function InstanceService.build(memberLevels: { number }, members: number): Run?
 		put(templates.Checkpoint, checkpoints, checkpoint.id, at(checkpoint))
 	end
 	local packs = folderIn(root, "Packs")
+	local chests: { ChestSpec } = {}
 	for _, pack in population.markers do
 		local clone = put(marker, packs, pack.id, at(pack))
 		clone:SetAttribute("PackId", pack.id)
 		clone:SetAttribute("Radius", pack.radius)
+		if pack.chest then
+			local model = put(templates.Chest, root, "Chest", at(pack) + CHEST_OFFSET)
+			local chestLevel = level + population.area.packs[pack.id].levelOffset
+			table.insert(chests, { packId = pack.id, model = model, level = chestLevel })
+		end
 	end
 	put(templates.Gate, root, "BossGate", at(build.gate) * CFrame.Angles(0, build.gate.yaw, 0))
 	put(marker, root, "BossSpawn", at(build.bossSpawn))
+	-- O AreaService só o mostra entre a vitória e o reinício (que aqui não acontece).
+	put(templates.ReturnPortal, root, "BossPortal", at(build.bossSpawn))
 	put(marker, root, "ArenaEntrance", at(build.arenaEntrance))
 	region(marker, root, "BossArena", build.arena)
 	region(marker, root, "AreaBounds", build.bounds)
 	root.Parent = workspace
 
-	local run = { def = population.area, gateFraction = theme.gateFraction, level = level, partySize = partySize }
+	local run = {
+		def = population.area,
+		gateFraction = theme.gateFraction,
+		level = level,
+		partySize = partySize,
+		chests = chests,
+	}
 	currentRun = run
 	return run
 end

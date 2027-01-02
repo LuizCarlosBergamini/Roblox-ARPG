@@ -6,6 +6,7 @@ local TravelRules = require(script.Parent.Parent.TravelRules)
 local defs: { [string]: TravelRules.PlaceDef } = {
 	Hub = { placeId = 87518660558431, displayNameKey = "place.Hub.name" },
 	Act1 = { placeId = 106869900862585, displayNameKey = "place.Act1.name" },
+	Run = { placeId = 133445037140091, displayNameKey = "place.Run.name" },
 }
 
 local Travel: TravelRules.TravelConfig = {

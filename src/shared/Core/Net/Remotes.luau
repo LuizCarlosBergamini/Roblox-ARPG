@@ -255,6 +255,9 @@ export type CheckpointReachedPayload = { areaId: string, checkpointId: string }
 -- teleporte foi pedido) | "Failed" (desistiu; o jogador continua aqui e pode tentar de novo).
 export type TravelStatusPayload = { destination: string, status: string }
 
+-- Resposta a abrir um baú: "Ok" | "Locked" (o pacote dele ainda vive) | "AlreadyOpened".
+export type ChestStatusPayload = { status: string }
+
 -- Progresso do jogador (Progression): nível, XP dentro do nível, XP para o próximo (0 no
 -- nível máximo) e pontos de desbloqueio livres (derivados; podem ser negativos).
 -- `xpGained`: XP que motivou esta mensagem (0 no join e em desbloqueios).
@@ -592,6 +595,12 @@ local events = {
 		direction = "ToClient",
 		reliable = true,
 	}) :: Event<TravelStatusPayload>,
+
+	-- Resposta do baú (ChestService).
+	ChestStatus = define("ChestStatus", {
+		direction = "ToClient",
+		reliable = true,
+	}) :: Event<ChestStatusPayload>,
 
 	-- O jogador morreu: abre a tela de morte com as opções de renascimento.
 	PlayerDied = define("PlayerDied", {

@@ -12,4 +12,8 @@ return table.freeze({
 	lootLevelMargin = 3,
 	-- Espera (s) pelos saves do grupo antes de montar o mapa.
 	rosterTimeout = 15,
+	-- Quanto o roster vive no MemoryStore (s): mais que uma partida.
+	rosterTtl = 3600,
+	-- Folga (studs) além do alcance do prompt do baú: o servidor está atrasado em relação ao cliente.
+	chestReachSlack = 8,
 })

@@ -24,9 +24,14 @@ function RunScalingRules.partySize(members: number): number
 	return math.clamp(math.floor(members), 1, RunScaling.maxParty)
 end
 
--- Pode montar o mapa? Precisa de alguém e de todos os saves, ou de desistir de esperar.
-function RunScalingRules.rosterReady(present: number, loaded: number, waited: number): boolean
-	return present > 0 and (loaded >= present or waited >= RunScaling.rosterTimeout)
+-- Pode montar o mapa? Precisa de alguém; depois, de todos do roster (`expected`; 0 = sem roster)
+-- com os saves, ou de desistir de esperar quem falta. Sem NENHUM save carregado nunca monta: o mapa
+-- sairia no nível 1 para alguém de nível alto.
+function RunScalingRules.rosterReady(expected: number, present: number, loaded: number, waited: number): boolean
+	if present <= 0 or loaded <= 0 then
+		return false
+	end
+	return (present >= expected and loaded >= present) or waited >= RunScaling.rosterTimeout
 end
 
 -- Modifiers do grupo para os monstros (sozinho: nenhum).

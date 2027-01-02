@@ -23,10 +23,18 @@ return function(t: any)
 	end)
 
 	t.test("the map waits for every save, or gives up after the timeout", function()
-		expect.falsy(RunScalingRules.rosterReady(0, 0, 999))
-		expect.falsy(RunScalingRules.rosterReady(2, 1, 0))
-		expect.truthy(RunScalingRules.rosterReady(2, 2, 0))
-		expect.truthy(RunScalingRules.rosterReady(2, 1, RunScaling.rosterTimeout))
+		local timeout = RunScaling.rosterTimeout
+		-- Sem roster (Studio): os presentes.
+		expect.falsy(RunScalingRules.rosterReady(0, 0, 0, 999))
+		expect.falsy(RunScalingRules.rosterReady(0, 2, 1, 0))
+		expect.truthy(RunScalingRules.rosterReady(0, 2, 2, 0))
+		-- Com roster: falta um membro até o tempo acabar.
+		expect.falsy(RunScalingRules.rosterReady(3, 2, 2, timeout - 0.1))
+		expect.truthy(RunScalingRules.rosterReady(3, 2, 2, timeout))
+		expect.truthy(RunScalingRules.rosterReady(3, 3, 3, 0))
+		expect.falsy(RunScalingRules.rosterReady(3, 0, 0, timeout))
+		-- Sem nenhum save, o tempo não basta: o nível da zona seria 1.
+		expect.falsy(RunScalingRules.rosterReady(0, 1, 0, timeout * 4))
 	end)
 
 	t.test("rare monsters grow with zone level up to the cap", function()

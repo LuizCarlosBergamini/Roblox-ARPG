@@ -82,6 +82,7 @@ return function(t: any)
 					expect.truthy(pack)
 					expect.truthy(pack.levelOffset == 0 or pack.levelOffset == 1)
 					expect.equal(pack.respawnDelay, math.huge)
+					expect.equal(marker.chest, pack.minRare ~= nil)
 					if pack.minRare then
 						chestPacks += 1
 						expect.equal(pack.rareChance, DOJO.chestRareChance)

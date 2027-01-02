@@ -275,10 +275,18 @@ local strings: { [string]: string } = {
 	["interaction.travel.action"] = "Viajar",
 	["interaction.travel.Act1"] = "Portal do Ato 1",
 	["interaction.travel.Hub"] = "Portal da Cidade",
+	["interaction.run.action"] = "Explorar",
+	["interaction.run.object"] = "Portal do Dojo",
+	["interaction.chest.action"] = "Abrir",
+	["interaction.chest.object"] = "Baú",
+	["chest.Ok"] = "Baú aberto!",
+	["chest.Locked"] = "Derrote os guardiões do baú primeiro.",
+	["chest.AlreadyOpened"] = "Você já abriu este baú.",
 
 	-- Viagem entre places (TravelService; World/Data/Places).
 	["place.Hub.name"] = "Cidade",
 	["place.Act1.name"] = "Ato 1",
+	["place.Run.name"] = "Dojo",
 	["travel.Started"] = "Viajando para {place}...",
 	["travel.Failed"] = "Não foi possível viajar para {place}. Tente de novo.",
 
