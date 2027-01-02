@@ -41,9 +41,10 @@ return function(t: any)
 			for id, support in Supports do
 				for _, modifier in support.modifiers do
 					local line = TechniqueText.modifierLine(modifier)
-					if string.find(line, modifier.stat .. ":", 1, true) then
-						error(`{id}: o modificador {modifier.stat} cai no texto genérico`)
-					end
+					expect.falsy(
+						string.find(line, modifier.stat .. ":", 1, true),
+						`{id}: o modificador {modifier.stat} cai no texto genérico`
+					)
 				end
 			end
 		end)
@@ -177,9 +178,7 @@ return function(t: any)
 						TechniqueText.technique(def, TechniquePreview.compute(def, instanceWith(id), Supports, nil))
 					expect.truthy(#text.lines >= 2)
 					for _, line in text.lines do
-						if string.find(line, "{", 1, true) then
-							error(`{id}: campo sem valor em "{line}"`)
-						end
+						expect.falsy(string.find(line, "{", 1, true), `{id}: campo sem valor em "{line}"`)
 					end
 				end
 			end

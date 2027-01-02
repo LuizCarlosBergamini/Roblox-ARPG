@@ -84,9 +84,7 @@ return function(t: any)
 		local effects = ServerScriptService.Server.Domains.Combat.Effects
 		for _, kind in TechniqueTypes.EFFECT_KINDS do
 			local module = effects:FindFirstChild(kind)
-			if not (module and module:IsA("ModuleScript")) then
-				error(`falta Effects/{kind}`)
-			end
+			expect.falsy(not (module and module:IsA("ModuleScript")), `falta Effects/{kind}`)
 		end
 		each(function(_, def)
 			expect.truthy(table.find(TechniqueTypes.EFFECT_KINDS, def.effect.kind))
@@ -132,9 +130,7 @@ return function(t: any)
 	t.test("every class starting technique exists", function()
 		for classId, classDef in Classes.defs do
 			for _, techniqueId in classDef.startingTechniques do
-				if not Techniques[techniqueId] then
-					error(`{classId}: técnica inicial desconhecida {techniqueId}`)
-				end
+				expect.truthy(Techniques[techniqueId], `{classId}: técnica inicial desconhecida {techniqueId}`)
 			end
 		end
 	end)

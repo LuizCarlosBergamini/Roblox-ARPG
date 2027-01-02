@@ -104,7 +104,7 @@ Se, ao implementar algo do MVP, a forma mais rápida bloquear uma linha dessa ta
 - **Pacotes em uso:**
   - `trove` (sleitnick/trove): limpeza de conexões/instâncias por dono (jogador, personagem, monstro). Use um Trove por dono em vez de guardar `RBXScriptConnection` soltas.
   - `profilestore` (lm-loleris/profilestore, só servidor): persistência com session lock (§9, regra 9).
-- **Qualidade (rodam no CI, `.github/workflows/ci.yml`):** **StyLua** (formatação, `stylua.toml`), **selene** (lint, `selene.toml`), **luau-lsp** (checagem de tipos `--!strict` com sourcemap) e os **testes unitários** no Lune (`scripts/run-tests.luau`, o mesmo `TestRunner` do Play sobre o place do `rojo build`). Tudo junto: `bash scripts/check.sh` — tem que terminar em `OK` antes de dar uma mudança por pronta. No Studio (Play) os specs continuam rodando com a engine de verdade; só lá rodam `tests/studio` (assets do place) e os poucos testes de física listados em `NEEDS_ENGINE` no `run-tests.luau`.
+- **Qualidade (rodam no CI, `.github/workflows/ci.yml`):** **StyLua** (formatação, `stylua.toml`), **selene** (lint, `selene.toml`), **luau-lsp** (checagem de tipos `--!strict` com sourcemap) e os **testes unitários** no Lune (`scripts/run-tests.luau`, o mesmo `TestRunner` do Play sobre o place do `rojo build`). Na CI são dois checks separados, `lint` e `test` (`bash scripts/check.sh lint|test`). Tudo junto: `bash scripts/check.sh` — tem que terminar em `OK` antes de dar uma mudança por pronta. No Studio (Play) os specs continuam rodando com a engine de verdade; só lá rodam `tests/studio` (assets do place) e os poucos testes de física listados em `NEEDS_ENGINE` no `run-tests.luau`.
 
 ```bash
 rokit install              # instala rojo e pesde nas versões do rokit.toml

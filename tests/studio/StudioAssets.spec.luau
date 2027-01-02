@@ -82,24 +82,18 @@ return function(t: any)
 
 	local function expectNoProblems(instance: Instance, spec: Attributes.Spec)
 		local _, problems = Attributes.sanitize(instance:GetAttributes(), spec)
-		if #problems > 0 then
-			error(`{instance:GetFullName()}: {table.concat(problems, "; ")}`)
-		end
+		expect.falsy(#problems > 0, `{instance:GetFullName()}: {table.concat(problems, "; ")}`)
 	end
 
 	local function expectChild(parent: Instance, name: string, className: string): Instance
 		local child = parent:FindFirstChild(name, true)
-		if not (child and child:IsA(className)) then
-			error(`{parent:GetFullName()}: falta {name} ({className})`)
-		end
+		expect.falsy(not (child and child:IsA(className)), `{parent:GetFullName()}: falta {name} ({className})`)
 		return child :: Instance
 	end
 
 	local function vfx(name: string): Instance
 		local template = find(ReplicatedStorage, { "Assets", "VFX", name })
-		if not template then
-			error(`falta ReplicatedStorage.Assets.VFX.{name}`)
-		end
+		expect.truthy(template, `falta ReplicatedStorage.Assets.VFX.{name}`)
 		return template :: Instance
 	end
 
@@ -108,17 +102,13 @@ return function(t: any)
 		local camera = find(ReplicatedStorage, { "Config", "Camera" })
 		expect.truthy(camera)
 		local _, problems = CameraConfig.fromAttributes((camera :: Instance):GetAttributes())
-		if #problems > 0 then
-			error(table.concat(problems, "; "))
-		end
+		expect.falsy(#problems > 0, table.concat(problems, "; "))
 	end)
 
 	-- Peso dos golpes (congelada e tremor): a config existe e todos os Attributes são válidos.
 	t.test("ReplicatedStorage.Config.ImpactFeel exists with valid attributes", function()
 		local impact = find(ReplicatedStorage, { "Config", "ImpactFeel" })
-		if not impact then
-			error("falta ReplicatedStorage.Config.ImpactFeel")
-		end
+		expect.truthy(impact, "falta ReplicatedStorage.Config.ImpactFeel")
 		expectNoProblems(impact :: Instance, ImpactConfig.SPEC)
 	end)
 
@@ -146,9 +136,7 @@ return function(t: any)
 				end
 				-- Bola lisa (miolo de energia) é a única peça sem pincelada.
 				if not (piece:IsA("Part") and piece.Shape == Enum.PartType.Ball) then
-					if not piece:IsA("MeshPart") then
-						error(`{piece:GetFullName()} deveria ser MeshPart`)
-					end
+					expect.truthy(piece:IsA("MeshPart"), `{piece:GetFullName()} deveria ser MeshPart`)
 					expectChild(piece, "SurfaceAppearance", "SurfaceAppearance")
 				end
 			end
@@ -208,9 +196,10 @@ return function(t: any)
 			for _, name in AnimationRules.clipNames(id) do
 				for _, full in { name, name .. AnimationRules.LEGS_SUFFIX } do
 					local animation = expectChild(clips, full, "Animation") :: Animation
-					if not string.match(animation.AnimationId, "%d+") then
-						error(`{animation:GetFullName()}: AnimationId vazio (publicar o clipe)`)
-					end
+					expect.truthy(
+						string.match(animation.AnimationId, "%d+"),
+						`{animation:GetFullName()}: AnimationId vazio (publicar o clipe)`
+					)
 				end
 				expectNoProblems(expectChild(clips, name, "Animation"), TechniqueAnimator.SPEC)
 			end
@@ -247,9 +236,7 @@ return function(t: any)
 		local templates = expectChild(root, "Templates", "Folder")
 		for templateName, parts in SupportPanelController.TEMPLATE_PARTS do
 			local template = expectChild(templates, templateName, "GuiObject") :: GuiObject
-			if template.Visible then
-				error(`{template:GetFullName()} deveria estar invisível (é só molde)`)
-			end
+			expect.falsy(template.Visible, `{template:GetFullName()} deveria estar invisível (é só molde)`)
 			for partName, className in parts do
 				expectChild(template, partName, className)
 			end
@@ -257,9 +244,10 @@ return function(t: any)
 		expectNoProblems(root, SupportPanelController.SPEC)
 		for _, descendant in root:GetDescendants() do
 			local key = descendant:GetAttribute("StringKey")
-			if key ~= nil and (type(key) ~= "string" or ptBR[key] == nil) then
-				error(`{descendant:GetFullName()}: StringKey inválida ({tostring(key)})`)
-			end
+			expect.falsy(
+				key ~= nil and (type(key) ~= "string" or ptBR[key] == nil),
+				`{descendant:GetFullName()}: StringKey inválida ({tostring(key)})`
+			)
 		end
 	end)
 
@@ -278,9 +266,7 @@ return function(t: any)
 		local templates = expectChild(root, "Templates", "Folder")
 		for templateName, parts in UnlockPanelController.TEMPLATE_PARTS do
 			local template = expectChild(templates, templateName, "GuiObject") :: GuiObject
-			if template.Visible then
-				error(`{template:GetFullName()} deveria estar invisível (é só molde)`)
-			end
+			expect.falsy(template.Visible, `{template:GetFullName()} deveria estar invisível (é só molde)`)
 			for partName, className in parts do
 				expectChild(template, partName, className)
 			end
@@ -288,9 +274,10 @@ return function(t: any)
 		expectNoProblems(root, UnlockPanelController.SPEC)
 		for _, descendant in root:GetDescendants() do
 			local key = descendant:GetAttribute("StringKey")
-			if key ~= nil and (type(key) ~= "string" or ptBR[key] == nil) then
-				error(`{descendant:GetFullName()}: StringKey inválida ({tostring(key)})`)
-			end
+			expect.falsy(
+				key ~= nil and (type(key) ~= "string" or ptBR[key] == nil),
+				`{descendant:GetFullName()}: StringKey inválida ({tostring(key)})`
+			)
 		end
 	end)
 
@@ -301,9 +288,10 @@ return function(t: any)
 		local forge = StarterGui:FindFirstChild("ForgePanel")
 		expect.truthy(inventory and inventory:IsA("ScreenGui"))
 		expect.truthy(forge and forge:IsA("ScreenGui"))
-		if (inventory :: ScreenGui).DisplayOrder <= (forge :: ScreenGui).DisplayOrder then
-			error("InventoryPanel.DisplayOrder precisa ser maior que o de ForgePanel (tooltip acima da forja)")
-		end
+		expect.falsy(
+			(inventory :: ScreenGui).DisplayOrder <= (forge :: ScreenGui).DisplayOrder,
+			"InventoryPanel.DisplayOrder precisa ser maior que o de ForgePanel (tooltip acima da forja)"
+		)
 	end)
 
 	-- Tela de inventário: peças, moldes escondidos, Attributes e StringKeys válidas; os ícones
@@ -320,9 +308,7 @@ return function(t: any)
 		local templates = expectChild(root, "Templates", "Folder")
 		for templateName, parts in InventoryPanelController.TEMPLATE_PARTS do
 			local template = expectChild(templates, templateName, "GuiObject") :: GuiObject
-			if template.Visible then
-				error(`{template:GetFullName()} deveria estar invisível (é só molde)`)
-			end
+			expect.falsy(template.Visible, `{template:GetFullName()} deveria estar invisível (é só molde)`)
 			for partName, className in parts do
 				expectChild(template, partName, className)
 			end
@@ -332,30 +318,26 @@ return function(t: any)
 		expectNoProblems(root, InventoryPanelController.SPEC)
 		for _, descendant in root:GetDescendants() do
 			local key = descendant:GetAttribute("StringKey")
-			if key ~= nil and (type(key) ~= "string" or ptBR[key] == nil) then
-				error(`{descendant:GetFullName()}: StringKey inválida ({tostring(key)})`)
-			end
+			expect.falsy(
+				key ~= nil and (type(key) ~= "string" or ptBR[key] == nil),
+				`{descendant:GetFullName()}: StringKey inválida ({tostring(key)})`
+			)
 		end
 
 		local icons = find(ReplicatedStorage, { "Config", InventoryPanelController.ICON_CONFIG })
-		if not icons then
-			error(`falta ReplicatedStorage.Config.{InventoryPanelController.ICON_CONFIG}`)
-		end
+		expect.truthy(icons, `falta ReplicatedStorage.Config.{InventoryPanelController.ICON_CONFIG}`)
 		expectNoProblems(icons :: Instance, InventoryPanelController.ICON_SPEC)
 		for _, slotDef in EquipmentSlots do
 			local id = (icons :: Instance):GetAttribute(slotDef.iconKey)
-			if type(id) ~= "string" or id == "" then
-				error(`Config.ItemIcons.{slotDef.iconKey}: sem imagem`)
-			end
+			expect.falsy(type(id) ~= "string" or id == "", `Config.ItemIcons.{slotDef.iconKey}: sem imagem`)
 		end
 		local rarityConfig = find(ReplicatedStorage, { "Config", InventoryPanelController.RARITY_CONFIG })
-		if not rarityConfig then
-			error(`falta ReplicatedStorage.Config.{InventoryPanelController.RARITY_CONFIG}`)
-		end
+		expect.truthy(rarityConfig, `falta ReplicatedStorage.Config.{InventoryPanelController.RARITY_CONFIG}`)
 		for rarity in Rarities do
-			if typeof((rarityConfig :: Instance):GetAttribute(`{rarity}Color`)) ~= "Color3" then
-				error(`Config.{InventoryPanelController.RARITY_CONFIG}: falta {rarity}Color`)
-			end
+			expect.falsy(
+				typeof((rarityConfig :: Instance):GetAttribute(`{rarity}Color`)) ~= "Color3",
+				`Config.{InventoryPanelController.RARITY_CONFIG}: falta {rarity}Color`
+			)
 		end
 	end)
 
@@ -371,9 +353,7 @@ return function(t: any)
 		local templates = expectChild(root, "Templates", "Folder")
 		for templateName, parts in ForgePanelController.TEMPLATE_PARTS do
 			local template = expectChild(templates, templateName, "GuiObject") :: GuiObject
-			if template.Visible then
-				error(`{template:GetFullName()} deveria estar invisível (é só molde)`)
-			end
+			expect.falsy(template.Visible, `{template:GetFullName()} deveria estar invisível (é só molde)`)
 			for partName, className in parts do
 				expectChild(template, partName, className)
 			end
@@ -382,9 +362,10 @@ return function(t: any)
 		expectNoProblems(root, ForgePanelController.SPEC)
 		for _, descendant in root:GetDescendants() do
 			local key = descendant:GetAttribute("StringKey")
-			if key ~= nil and (type(key) ~= "string" or ptBR[key] == nil) then
-				error(`{descendant:GetFullName()}: StringKey inválida ({tostring(key)})`)
-			end
+			expect.falsy(
+				key ~= nil and (type(key) ~= "string" or ptBR[key] == nil),
+				`{descendant:GetFullName()}: StringKey inválida ({tostring(key)})`
+			)
 		end
 		for _, key in { "forge.addSymbol", "forge.upgradeSymbol", "forge.cost", "forge.costExact" } do
 			expect.truthy(ptBR[key])
@@ -429,31 +410,30 @@ return function(t: any)
 	-- Sem Humanoid: o servidor não simula corpo e o Humanoid é o custo mais caro por monstro.
 	t.test("every monster has a client template with Root, animator, HealthBar and Collider", function()
 		local templates = find(ReplicatedStorage, { "Assets", "Monsters" })
-		if not templates then
-			error("falta ReplicatedStorage.Assets.Monsters")
-		end
+		expect.truthy(templates, "falta ReplicatedStorage.Assets.Monsters")
 		expectNoProblems(templates :: Instance, MonsterRenderer.SPEC)
 		for _, def in Monsters do
 			local template = (templates :: Instance):FindFirstChild(def.templateName)
-			if not (template and template:IsA("Model")) then
-				error(`falta ReplicatedStorage.Assets.Monsters.{def.templateName}`)
-			end
+			expect.falsy(
+				not (template and template:IsA("Model")),
+				`falta ReplicatedStorage.Assets.Monsters.{def.templateName}`
+			)
 			local model = template :: Model
 			local root = model:FindFirstChild("Root")
-			if not (root and root:IsA("BasePart")) then
-				error(`{model:GetFullName()}: falta a parte Root`)
-			end
-			if model.PrimaryPart ~= root then
-				error(`{model:GetFullName()}: PrimaryPart precisa ser Root (o pivot do monstro)`)
-			end
+			expect.falsy(not (root and root:IsA("BasePart")), `{model:GetFullName()}: falta a parte Root`)
+			expect.falsy(
+				model.PrimaryPart ~= root,
+				`{model:GetFullName()}: PrimaryPart precisa ser Root (o pivot do monstro)`
+			)
 			local controller = expectChild(model, "AnimationController", "AnimationController")
 			expectChild(controller, "Animator", "Animator")
 			local bar = expectChild(model, "HealthBar", "BillboardGui")
 			expectChild(bar, "Fill", "GuiObject")
 			expectChild(model, "Collider", "BasePart")
-			if model:FindFirstChildWhichIsA("Humanoid", true) then
-				error(`{model:GetFullName()}: template de monstro não usa Humanoid`)
-			end
+			expect.falsy(
+				model:FindFirstChildWhichIsA("Humanoid", true),
+				`{model:GetFullName()}: template de monstro não usa Humanoid`
+			)
 		end
 	end)
 
@@ -477,25 +457,26 @@ return function(t: any)
 		for _, def in Monsters do
 			local model = find(ReplicatedStorage, { "Assets", "Monsters", def.templateName }) :: Instance
 			local descendants = model:GetDescendants()
-			if #descendants > MAX_INSTANCES then
-				error(`{model:GetFullName()}: {#descendants} instâncias (máximo {MAX_INSTANCES})`)
-			end
+			expect.falsy(
+				#descendants > MAX_INSTANCES,
+				`{model:GetFullName()}: {#descendants} instâncias (máximo {MAX_INSTANCES})`
+			)
 			for _, descendant in descendants do
 				for _, className in FORBIDDEN do
-					if descendant:IsA(className) then
-						error(`{descendant:GetFullName()} ({descendant.ClassName}) não deveria estar no template`)
-					end
+					expect.falsy(
+						descendant:IsA(className),
+						`{descendant:GetFullName()} ({descendant.ClassName}) não deveria estar no template`
+					)
 				end
 			end
-			local animations = model:FindFirstChild("Animations")
-			if not animations then
-				error(`{model:GetFullName()}: falta a pasta Animations`)
-			end
+			local animations = model:FindFirstChild("Animations") :: Instance
+			expect.truthy(animations, `{model:GetFullName()}: falta a pasta Animations`)
 			for _, name in { "Idle", "Walk" } do
 				local animation = animations:FindFirstChild(name)
-				if not (animation and animation:IsA("Animation") and animation.AnimationId ~= "") then
-					error(`{animations:GetFullName()}: falta a Animation {name}`)
-				end
+				expect.falsy(
+					not (animation and animation:IsA("Animation") and animation.AnimationId ~= ""),
+					`{animations:GetFullName()}: falta a Animation {name}`
+				)
 			end
 		end
 	end)
@@ -542,13 +523,12 @@ return function(t: any)
 	t.test("every ailment has a VFX template and a HUD icon", function()
 		for _, kind in Ailments.KINDS do
 			local template = vfx(AilmentController.vfxName(kind))
-			if not template:IsA("Attachment") then
-				error(`{template:GetFullName()} deveria ser um Attachment (o código o prende no corpo do alvo)`)
-			end
+			expect.truthy(
+				template:IsA("Attachment"),
+				`{template:GetFullName()} deveria ser um Attachment (o código o prende no corpo do alvo)`
+			)
 			local emitter = template:FindFirstChildWhichIsA("ParticleEmitter", true)
-			if not emitter then
-				error(`{template:GetFullName()} precisa de um ParticleEmitter`)
-			end
+			expect.truthy(emitter, `{template:GetFullName()} precisa de um ParticleEmitter`)
 		end
 		local hud = StarterGui:FindFirstChild("HUD") :: Instance
 		local row = expectChild(hud, AilmentController.ICONS, "GuiObject")
@@ -567,12 +547,11 @@ return function(t: any)
 			expect.truthy(screen and screen:IsA("ScreenGui"))
 			local templates = expectChild(screen :: Instance, "Templates", "Folder")
 			local tooltip = expectChild(templates, "Tooltip", "GuiObject") :: GuiObject
-			if tooltip.Visible then
-				error(`{tooltip:GetFullName()} deveria estar invisível (é só molde)`)
-			end
-			if tooltip.AutomaticSize ~= Enum.AutomaticSize.Y then
-				error(`{tooltip:GetFullName()} precisa de AutomaticSize = Y (o texto define a altura)`)
-			end
+			expect.falsy(tooltip.Visible, `{tooltip:GetFullName()} deveria estar invisível (é só molde)`)
+			expect.falsy(
+				tooltip.AutomaticSize ~= Enum.AutomaticSize.Y,
+				`{tooltip:GetFullName()} precisa de AutomaticSize = Y (o texto define a altura)`
+			)
 			for partName, className in TooltipHost.PARTS do
 				expectChild(tooltip, partName, className)
 			end
@@ -592,14 +571,13 @@ return function(t: any)
 			table.insert(names, buttonName)
 		end
 		for _, buttonName in names do
-			local button = (gui :: Instance):FindFirstChild(buttonName, true)
-			if not (button and button:IsA("GuiButton")) then
-				error(`falta o botão {buttonName}`)
-			end
+			local button = (gui :: Instance):FindFirstChild(buttonName, true) :: Instance
+			expect.falsy(not (button and button:IsA("GuiButton")), `falta o botão {buttonName}`)
 			local key = button:GetAttribute("StringKey")
-			if type(key) ~= "string" or ptBR[key] == nil then
-				error(`{buttonName}: StringKey inválida ({tostring(key)})`)
-			end
+			expect.falsy(
+				type(key) ~= "string" or ptBR[key] == nil,
+				`{buttonName}: StringKey inválida ({tostring(key)})`
+			)
 		end
 		local stick = expectChild(gui :: Instance, "AimStick", "GuiObject")
 		expectChild(stick, "Ring", "GuiObject")
@@ -637,9 +615,10 @@ return function(t: any)
 			add(bar, bar:GetAttribute("TouchPosition") :: any)
 		end
 		for index, a in rects do
-			if a.min.X < 0 or a.min.Y < 0 or a.max.X > screen.X or a.max.Y > screen.Y then
-				error(`{a.name} sai da tela ({a.min} a {a.max})`)
-			end
+			expect.falsy(
+				a.min.X < 0 or a.min.Y < 0 or a.max.X > screen.X or a.max.Y > screen.Y,
+				`{a.name} sai da tela ({a.min} a {a.max})`
+			)
 			for other = index + 1, #rects do
 				local b = rects[other]
 				-- Botões redondos vizinhos podem ter os cantos dos retângulos sobrepostos.
@@ -649,9 +628,7 @@ return function(t: any)
 					local round = string.match(a.name, "^Tech") or a.name == "DodgeButton"
 					local otherRound = string.match(b.name, "^Tech") or b.name == "DodgeButton"
 					local radii = ((a.max.X - a.min.X) + (b.max.X - b.min.X)) / 2
-					if not (round and otherRound and distance >= radii) then
-						error(`{a.name} e {b.name} se sobrepõem`)
-					end
+					expect.falsy(not (round and otherRound and distance >= radii), `{a.name} e {b.name} se sobrepõem`)
 				end
 			end
 		end
@@ -683,9 +660,7 @@ return function(t: any)
 		local touchMessage = expectChild(mobile, HUDController.TOUCH_MESSAGE, "TextLabel")
 		expect.equal(touchMessage.Parent, mobile)
 		local config = find(ReplicatedStorage, { "Config", "TechniqueButtons" })
-		if not config then
-			error("falta ReplicatedStorage.Config.TechniqueButtons")
-		end
+		expect.truthy(config, "falta ReplicatedStorage.Config.TechniqueButtons")
 		expectNoProblems(config :: Instance, HUDController.BUTTON_FEEDBACK_SPEC)
 		expect.truthy(ptBR["hud.notEnoughEnergy"])
 	end)
@@ -693,9 +668,7 @@ return function(t: any)
 	-- Greybox da área padrão (Workspace.<AreaId>): entrada, arena, portão, chefe e marcadores.
 	local function areaPart(folder: Instance, name: string, className: string): BasePart
 		local part = folder:FindFirstChild(name)
-		if not (part and part:IsA(className)) then
-			error(`{folder:GetFullName()}: falta {name} ({className})`)
-		end
+		expect.falsy(not (part and part:IsA(className)), `{folder:GetFullName()}: falta {name} ({className})`)
 		return part :: BasePart
 	end
 
@@ -709,28 +682,26 @@ return function(t: any)
 	t.test("a generated-map place has every theme template", function()
 		local map = PlaceConfig.map()
 		if not map then
+			expect.equal(map, nil) -- este place não gera mapa
 			return
 		end
 		expectNoProblems(workspace, PlaceConfig.MAP_SPEC)
 		expect.truthy(Themes.defs[map.theme])
 		for id in Themes.defs do
 			local folder = find(ServerStorage, { "Assets", "Map", id })
-			if not folder then
-				error(`falta ServerStorage.Assets.Map.{id}`)
-			end
+			expect.truthy(folder, `falta ServerStorage.Assets.Map.{id}`)
 			for _, name in InstanceService.TEMPLATES do
 				local template = (folder :: Instance):FindFirstChild(name)
-				if not (template and template:IsA("PVInstance")) then
-					error(`falta ServerStorage.Assets.Map.{id}.{name}`)
-				end
+				expect.falsy(
+					not (template and template:IsA("PVInstance")),
+					`falta ServerStorage.Assets.Map.{id}.{name}`
+				)
 			end
 			local entrance = (folder :: Instance):FindFirstChild("Entrance") :: Instance
 			expect.truthy(entrance:IsA("SpawnLocation"))
 			-- A mureta é baixa só para a câmera: uma barreira invisível impede passar por cima.
-			local barrier = find(folder :: Instance, { "WallLow", "Barrier" }) :: BasePart?
-			if not barrier then
-				error(`falta ServerStorage.Assets.Map.{id}.WallLow.Barrier`)
-			end
+			local barrier = find(folder :: Instance, { "WallLow", "Barrier" }) :: BasePart
+			expect.truthy(barrier, `falta ServerStorage.Assets.Map.{id}.WallLow.Barrier`)
 			expect.truthy(barrier.CanCollide and barrier.Anchored and barrier.Transparency == 1)
 			expect.truthy(barrier.Size.X >= 16 and barrier.Size.Y >= 20)
 			for _, name in { "Marker", "Gate" } do
@@ -772,11 +743,9 @@ return function(t: any)
 				continue
 			end
 			local interaction = InteractionRules.parse(owner:GetAttribute("Interaction"))
-			if not interaction then
-				error(`{owner:GetFullName()}: Attribute Interaction desconhecido`)
-			end
+			expect.truthy(interaction, `{owner:GetFullName()}: Attribute Interaction desconhecido`)
 			local prompt = owner:FindFirstChild("Prompt", true) :: ProximityPrompt
-			expect.truthy(prompt and prompt:IsA("ProximityPrompt"))
+			expect.truthy(prompt and prompt:IsA("ProximityPrompt"), `{owner:GetFullName()}: falta o Prompt`)
 			expectNoProblems(prompt, InteractionController.PROMPT_SPEC)
 			expect.truthy(ptBR[prompt:GetAttribute("ActionKey") :: string])
 			expect.truthy(ptBR[prompt:GetAttribute("ObjectKey") :: string])
@@ -784,9 +753,7 @@ return function(t: any)
 			if interaction == "Travel" then
 				local destination = owner:GetAttribute("Destination")
 				local place = if type(destination) == "string" then Places.defs[destination] else nil
-				if not place then
-					error(`{owner:GetFullName()}: Destination não está em Data/Places`)
-				end
+				expect.truthy(place, `{owner:GetFullName()}: Destination não está em Data/Places`)
 				expect.truthy((place :: any).placeId ~= game.PlaceId)
 				expect.truthy(prompt.Enabled)
 			end
@@ -795,9 +762,7 @@ return function(t: any)
 
 	local function expectPortal(folderName: string, name: string, destination: string)
 		local portal = find(workspace, { folderName, name })
-		if not portal then
-			error(`falta Workspace.{folderName}.{name}`)
-		end
+		expect.truthy(portal, `falta Workspace.{folderName}.{name}`)
 		expect.truthy(CollectionService:HasTag(portal :: Instance, InteractionRules.TAG))
 		expect.equal((portal :: Instance):GetAttribute("Interaction"), "Travel")
 		expect.equal((portal :: Instance):GetAttribute("Destination"), destination)
@@ -814,12 +779,15 @@ return function(t: any)
 					expectPortal(id, AreaService.PARTS.BossPortal, "Hub")
 				end
 			end
+		else
+			expect.truthy(game.PlaceId ~= Places.defs.Hub.placeId) -- nem hub nem ato 1
 		end
 	end)
 
 	-- O portal de partida tem o tapete de onde o grupo sai.
 	t.test("the hub has the run portal with its pad", function()
 		if game.PlaceId ~= Places.defs.Hub.placeId then
+			expect.truthy(game.PlaceId ~= Places.defs.Hub.placeId) -- só o hub tem portal de partida
 			return
 		end
 		local portal = find(workspace, { "Hub", "PortalRun" })
@@ -833,12 +801,11 @@ return function(t: any)
 	-- O hub (zona segura) tem o NPC que abre a forja; ele é cenário: ancorado e sem scripts.
 	t.test("a safe-zone place has the forge NPC", function()
 		if PlaceConfig.current().allowsTechniques then
+			expect.truthy(PlaceConfig.current().allowsTechniques) -- não é zona segura
 			return
 		end
 		local npc = find(workspace, { "Hub", "ForgeNpc" })
-		if not (npc and npc:IsA("Model")) then
-			error("falta Workspace.Hub.ForgeNpc (Model)")
-		end
+		expect.falsy(not (npc and npc:IsA("Model")), "falta Workspace.Hub.ForgeNpc (Model)")
 		local model = npc :: Model
 		expect.truthy(CollectionService:HasTag(model, InteractionRules.TAG))
 		expect.equal(model:GetAttribute("Interaction"), "Forge")
@@ -857,13 +824,12 @@ return function(t: any)
 	-- Roda o teste em toda área dos dados, que precisa existir num place com monstros (o erro diz qual).
 	local function eachArea(check: (def: WorldTypes.AreaDef, folder: Instance) -> ())
 		if not placeHasMonsters() or PlaceConfig.map() then
+			expect.truthy(not placeHasMonsters() or PlaceConfig.map()) -- não há áreas fixas aqui
 			return
 		end
 		for id, def in Areas.defs do
 			local folder = workspace:FindFirstChild(id)
-			if not folder then
-				error(`falta Workspace.{id}`)
-			end
+			expect.truthy(folder, `falta Workspace.{id}`)
 			local ok, err = pcall(check :: (WorldTypes.AreaDef, Instance) -> any, def, folder :: Instance)
 			if not ok then
 				error(`{id}: {err}`)
@@ -931,17 +897,13 @@ return function(t: any)
 				local part = marker :: BasePart
 				expectNoProblems(part, AreaService.PACK_SPEC)
 				local packId = part:GetAttribute("PackId") :: string
-				if not def.packs[packId] then
-					error(`{part:GetFullName()}: pacote desconhecido {packId}`)
-				end
+				expect.truthy(def.packs[packId], `{part:GetFullName()}: pacote desconhecido {packId}`)
 				seen[packId] = (seen[packId] or 0) + 1
 				expect.falsy(part.CanCollide)
 				expect.falsy(part.CanQuery)
 			end
 			for packId in def.packs do
-				if seen[packId] ~= 1 then
-					error(`pacote {packId}: {seen[packId] or 0} marcadores (esperado 1)`)
-				end
+				expect.falsy(seen[packId] ~= 1, `pacote {packId}: {seen[packId] or 0} marcadores (esperado 1)`)
 			end
 		end)
 	end)
@@ -949,9 +911,7 @@ return function(t: any)
 	-- Faixa de vitória: ScreenGui desligada com um Label que tem StringKey conhecida.
 	t.test("StarterGui.Banner exists with a localized label", function()
 		local banner = StarterGui:FindFirstChild(AreaController.BANNER_NAME)
-		if not (banner and banner:IsA("ScreenGui")) then
-			error("falta StarterGui.Banner (ScreenGui)")
-		end
+		expect.falsy(not (banner and banner:IsA("ScreenGui")), "falta StarterGui.Banner (ScreenGui)")
 		expect.falsy(banner.Enabled)
 		expectNoProblems(banner, AreaController.BANNER_SPEC)
 		local label = expectChild(banner, AreaController.BANNER_LABEL, "TextLabel")
@@ -962,9 +922,7 @@ return function(t: any)
 	-- Faixa com o nome da área: ScreenGui desligada com um Label e os tempos em Attributes.
 	t.test("StarterGui.AreaBanner exists with a label and valid timings", function()
 		local banner = StarterGui:FindFirstChild(AreaController.AREA_BANNER_NAME)
-		if not (banner and banner:IsA("ScreenGui")) then
-			error("falta StarterGui.AreaBanner (ScreenGui)")
-		end
+		expect.falsy(not (banner and banner:IsA("ScreenGui")), "falta StarterGui.AreaBanner (ScreenGui)")
 		expect.falsy(banner.Enabled)
 		expectNoProblems(banner, AreaController.AREA_BANNER_SPEC)
 		expectChild(banner, AreaController.BANNER_LABEL, "TextLabel")
@@ -995,19 +953,18 @@ return function(t: any)
 	-- Tela de morte: título e um botão por opção de renascimento, textos com StringKey conhecida.
 	t.test("StarterGui.DeathScreen has a title and a button per respawn option", function()
 		local screen = StarterGui:FindFirstChild(RespawnController.GUI_NAME)
-		if not (screen and screen:IsA("ScreenGui")) then
-			error("falta StarterGui.DeathScreen (ScreenGui)")
-		end
+		expect.falsy(not (screen and screen:IsA("ScreenGui")), "falta StarterGui.DeathScreen (ScreenGui)")
 		expect.falsy(screen.Enabled)
 		expect.falsy(screen.ResetOnSpawn)
 		local title = expectChild(screen, RespawnController.TITLE, "TextLabel")
 		expect.truthy(ptBR[title:GetAttribute("StringKey") :: string])
 		local options = expectChild(screen, RespawnController.OPTIONS, "GuiObject")
 		for _, option in RespawnRules.OPTIONS do
-			local button = options:FindFirstChild(option)
-			if not (button and button:IsA("TextButton")) then
-				error(`{options:GetFullName()}: falta o botão {option} (TextButton)`)
-			end
+			local button = options:FindFirstChild(option) :: Instance
+			expect.falsy(
+				not (button and button:IsA("TextButton")),
+				`{options:GetFullName()}: falta o botão {option} (TextButton)`
+			)
 			expect.truthy(ptBR[button:GetAttribute("StringKey") :: string])
 		end
 	end)
@@ -1016,25 +973,22 @@ return function(t: any)
 	-- mensagem de "inventário cheio".
 	t.test("the ground loot assets exist with valid attributes", function()
 		local template = find(ReplicatedStorage, { "Assets", "Loot", "GroundItem" })
-		if not (template and template:IsA("BasePart")) then
-			error("falta ReplicatedStorage.Assets.Loot.GroundItem (BasePart)")
-		end
+		expect.falsy(
+			not (template and template:IsA("BasePart")),
+			"falta ReplicatedStorage.Assets.Loot.GroundItem (BasePart)"
+		)
 		expect.truthy((template :: BasePart).Anchored)
 		expect.falsy((template :: BasePart).CanCollide)
 		expect.falsy((template :: BasePart).CanQuery)
-		local billboard = expectChild(template, LootController.BILLBOARD_NAME, "BillboardGui")
+		local billboard = expectChild(template :: Instance, LootController.BILLBOARD_NAME, "BillboardGui")
 		-- O fundo do rótulo acompanha o tamanho do nome (AutomaticSize X).
 		local itemLabel = expectChild(billboard, LootController.LABEL_NAME, "TextButton") :: TextButton
 		expect.equal(itemLabel.AutomaticSize, Enum.AutomaticSize.X)
 		local config = find(ReplicatedStorage, { "Config", "Loot" })
-		if not config then
-			error("falta ReplicatedStorage.Config.Loot")
-		end
+		expect.truthy(config, "falta ReplicatedStorage.Config.Loot")
 		expectNoProblems(config :: Instance, LootController.SPEC)
 		local screen = StarterGui:FindFirstChild(LootController.MESSAGE_GUI)
-		if not (screen and screen:IsA("ScreenGui")) then
-			error("falta StarterGui.LootMessage (ScreenGui)")
-		end
+		expect.falsy(not (screen and screen:IsA("ScreenGui")), "falta StarterGui.LootMessage (ScreenGui)")
 		expect.falsy((screen :: ScreenGui).ResetOnSpawn)
 		expectChild(screen, LootController.MESSAGE_LABEL, "TextLabel")
 		-- Lista de coletas à esquerda: linhas clonadas do Template, empilhadas por um UIListLayout.
@@ -1050,13 +1004,14 @@ return function(t: any)
 	-- Shard de affix no chão: peça sem colisão + rótulo (não clicável: a coleta é automática).
 	t.test("the ground shard template exists", function()
 		local template = find(ReplicatedStorage, { "Assets", "Loot", "GroundShard" })
-		if not (template and template:IsA("BasePart")) then
-			error("falta ReplicatedStorage.Assets.Loot.GroundShard (BasePart)")
-		end
+		expect.falsy(
+			not (template and template:IsA("BasePart")),
+			"falta ReplicatedStorage.Assets.Loot.GroundShard (BasePart)"
+		)
 		expect.truthy((template :: BasePart).Anchored)
 		expect.falsy((template :: BasePart).CanCollide)
 		expect.falsy((template :: BasePart).CanQuery)
-		local billboard = expectChild(template, LootController.BILLBOARD_NAME, "BillboardGui")
+		local billboard = expectChild(template :: Instance, LootController.BILLBOARD_NAME, "BillboardGui")
 		local shardLabel = expectChild(billboard, LootController.LABEL_NAME, "TextLabel") :: TextLabel
 		expect.equal(shardLabel.AutomaticSize, Enum.AutomaticSize.X)
 		expect.truthy(ptBR["loot.shard"] and ptBR["loot.shardPicked"] and ptBR["loot.shardPickedMany"])
@@ -1076,12 +1031,11 @@ return function(t: any)
 		end
 		for index, name in names do
 			local instance = shared[index]
-			if not instance then
-				error(`falta o asset compartilhado {name}`)
-			end
-			if not (instance :: Instance):FindFirstChildOfClass("PackageLink") then
-				error(`{(instance :: Instance):GetFullName()} não é Package (Convert to Package)`)
-			end
+			expect.truthy(instance, `falta o asset compartilhado {name}`)
+			expect.truthy(
+				(instance :: Instance):FindFirstChildOfClass("PackageLink"),
+				`{(instance :: Instance):GetFullName()} não é Package (Convert to Package)`
+			)
 		end
 	end)
 

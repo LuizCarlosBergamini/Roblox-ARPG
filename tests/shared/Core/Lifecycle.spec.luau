@@ -29,7 +29,8 @@ return function(t: any)
 
 	-- Módulos sem init/start são aceitos.
 	t.test("accepts modules without init or start", function()
-		Lifecycle.runModules({ { name = "Bare" } }, { net = FAKE_NET })
+		local ok, err = pcall(Lifecycle.runModules :: (any, any) -> any, { { name = "Bare" } }, { net = FAKE_NET })
+		expect.truthy(ok, tostring(err))
 	end)
 
 	-- ctx.get devolve outros módulos e ctx.net é repassado.

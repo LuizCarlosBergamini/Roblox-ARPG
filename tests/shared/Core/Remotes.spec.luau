@@ -14,9 +14,7 @@ return function(t: any)
 	t.test("every remote has a valid direction and a boolean reliable", function()
 		for name, def in Remotes.defs do
 			expect.truthy(def.direction == "ToServer" or def.direction == "ToClient")
-			if type(def.reliable) ~= "boolean" then
-				error(`{name}: reliable não é boolean`)
-			end
+			expect.falsy(type(def.reliable) ~= "boolean", `{name}: reliable não é boolean`)
 		end
 	end)
 
@@ -24,13 +22,9 @@ return function(t: any)
 	t.test("every ToServer remote has a schema and a positive rateLimit", function()
 		for name, def in Remotes.defs do
 			if def.direction == "ToServer" then
-				if def.schema == nil then
-					error(`{name}: falta schema`)
-				end
+				expect.falsy(def.schema == nil, `{name}: falta schema`)
 				local limit = def.rateLimit
-				if limit == nil or limit.count <= 0 or limit.window <= 0 then
-					error(`{name}: falta rateLimit válido`)
-				end
+				expect.falsy(limit == nil or limit.count <= 0 or limit.window <= 0, `{name}: falta rateLimit válido`)
 			end
 		end
 	end)
@@ -39,9 +33,10 @@ return function(t: any)
 	t.test("every schema field uses a type Validate knows", function()
 		for name, def in Remotes.defs do
 			for field, spec in (def.schema or {}) :: Remotes.Schema do
-				if not (Validate.KNOWN_TYPES :: any)[spec.type] then
-					error(`{name}.{field}: tipo desconhecido {tostring(spec.type)}`)
-				end
+				expect.truthy(
+					(Validate.KNOWN_TYPES :: any)[spec.type],
+					`{name}.{field}: tipo desconhecido {tostring(spec.type)}`
+				)
 			end
 		end
 	end)

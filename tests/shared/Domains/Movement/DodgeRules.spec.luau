@@ -244,9 +244,7 @@ return function(t: any)
 	local WALL = Vector3.new(0, 0, -1) -- parede à frente de quem rola para +Z
 
 	local function near(actual: Vector3, expected: Vector3)
-		if (actual - expected).Magnitude > 1e-3 then
-			error(`esperado {expected}, veio {actual}`)
-		end
+		expect.falsy((actual - expected).Magnitude > 1e-3, `esperado {expected}, veio {actual}`)
 	end
 
 	-- Bug: a varredura usava o tamanho do root, que no personagem do hub é bem menor que o tronco; o
