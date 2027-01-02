@@ -6,7 +6,7 @@ private = true
 environment = "roblox"
 
 [engines]
-lune = "^0.10.0"
+lune = "^0.11.0"
 
 [indices]
 default = "https://github.com/pesde-pkg/index"

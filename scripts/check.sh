@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Mesmas checagens da CI (.github/workflows/ci.yml), para rodar antes de commitar:
 #   bash scripts/check.sh
-# Formato (StyLua), lint (selene) e tipos (luau-lsp). Os testes de regra rodam no Studio (Play).
+# Formato (StyLua), lint (selene), tipos (luau-lsp) e testes de regra (Lune, scripts/run-tests.luau).
+# Os specs também rodam no Studio (Play); tests/studio só lá.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -13,11 +14,15 @@ fi
 [ -f roblox.yml ] || selene generate-roblox-std
 
 echo "== StyLua"
-stylua --check src tests
+stylua --check src tests scripts
 echo "== selene"
-selene src tests
+selene src tests scripts
 echo "== luau-lsp"
 rojo sourcemap default.project.json -o sourcemap.json --include-non-scripts
 luau-lsp analyze --platform=roblox --sourcemap=sourcemap.json --definitions="$DEFS" \
 	--ignore="roblox_packages/**" --ignore="roblox_server_packages/**" src tests
+echo "== testes"
+PLACE=".luau-lsp/tests.rbxl" # pasta ignorada pelo git
+rojo build default.project.json -o "$PLACE"
+lune run scripts/run-tests "$PLACE"
 echo "OK"

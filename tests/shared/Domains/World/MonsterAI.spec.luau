@@ -198,6 +198,8 @@ return function(t: any)
 			local action = MonsterAI.step(state, away(20, 22), DEF, 1)
 			expect.equal(action.kind, "BeginWindup")
 			expect.equal(state.targetId, 7)
+			-- O golpe já avisado acontece antes de o monstro poder largar o alvo.
+			expect.equal(MonsterAI.step(state, away(20, 22), DEF, 2).kind, "Strike")
 			-- Perdeu o alvo de novo (fora do aggro): depois do delay volta para casa.
 			expect.equal(MonsterAI.step(state, away(20), DEF, 20).kind, "Idle")
 			expect.equal(MonsterAI.step(state, away(20), DEF, 20 + MonsterConfig.RETURN_HOME_DELAY).kind, "ReturnHome")
@@ -239,7 +241,7 @@ return function(t: any)
 			local DELAY = MonsterConfig.RETURN_HOME_DELAY
 			local state = MonsterAI.newState(0)
 			-- Persegue, depois perde o alvo (longe de casa mas dentro da coleira).
-			expect.equal(MonsterAI.step(state, away(30, 32), DEF, 0).kind, "MoveTo")
+			expect.equal(MonsterAI.step(state, away(30, 40), DEF, 0).kind, "MoveTo")
 			expect.equal(MonsterAI.step(state, away(30), DEF, 1).kind, "Idle")
 			-- A espera conta da hora em que perdeu o alvo (t = 1), com borda incluída.
 			expect.equal(MonsterAI.step(state, away(30), DEF, 1 + DELAY - 0.01).kind, "Idle")
@@ -253,7 +255,7 @@ return function(t: any)
 			local state = MonsterAI.newState(0)
 			MonsterAI.step(state, away(30), DEF, 0)
 			expect.equal(MonsterAI.step(state, away(30), DEF, MonsterConfig.RETURN_HOME_DELAY).kind, "ReturnHome")
-			expect.equal(MonsterAI.step(state, away(30, 32), DEF, MonsterConfig.RETURN_HOME_DELAY + 0.1).kind, "MoveTo")
+			expect.equal(MonsterAI.step(state, away(30, 40), DEF, MonsterConfig.RETURN_HOME_DELAY + 0.1).kind, "MoveTo")
 			expect.equal(state.phase, "Chase")
 		end)
 
