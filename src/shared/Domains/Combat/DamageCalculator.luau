@@ -57,7 +57,7 @@ local function calculate(hit: HitInput, isCrit: boolean): DamageResult
 	local amount = ModifierStack.apply(hit.baseDamage, totals)
 		* (if isCrit then critMultiplier else 1)
 		* (1 + math.max(0, hit.targetDamageMore or 0))
-		* (1 - mitigation)
+		* (1 - mitigation * 0.5)
 
 	return {
 		amount = math.max(0, amount),
