@@ -348,9 +348,7 @@ return function(t: any)
 						local amount, isCrit = serverHit(def, instance, Supports, modifiers, {}, nil, rng)
 						local shown = if isCrit then preview.critDamage else preview.hitDamage
 						local label = describeBuild(techniqueId, build)
-						if math.abs(shown - amount) > 1e-6 then
-							error(`{label}: prévia {shown}, servidor {amount}`)
-						end
+						expect.falsy(math.abs(shown - amount) > 1e-6, `{label}: prévia {shown}, servidor {amount}`)
 					end
 				end
 			end
@@ -365,9 +363,10 @@ return function(t: any)
 					local resolved = SupportResolver.resolve(def, instance, Supports, playerMods())
 					local label = describeBuild(techniqueId, build)
 					expect.equal(preview.energyCost, TechniqueRules.energyCost(def, resolved.costMultiplier))
-					if preview.cooldown ~= TechniqueRules.effectiveCooldown(def, resolved.stack, resolved.tags) then
-						error(`{label}: recarga diferente`)
-					end
+					expect.falsy(
+						preview.cooldown ~= TechniqueRules.effectiveCooldown(def, resolved.stack, resolved.tags),
+						`{label}: recarga diferente`
+					)
 				end
 			end
 		end)
@@ -388,11 +387,10 @@ return function(t: any)
 						Random.new(3)
 					)
 					local shown = if isCrit then preview.critDamage else preview.hitDamage
-					if math.abs(shown - amount) > 1e-6 then
-						error(
-							`{describeBuild("CelestialCannon", build)} x{multiplier}: prévia {shown}, servidor {amount}`
-						)
-					end
+					expect.falsy(
+						math.abs(shown - amount) > 1e-6,
+						`{describeBuild("CelestialCannon", build)} x{multiplier}: prévia {shown}, servidor {amount}`
+					)
 				end
 			end
 		end)
@@ -435,9 +433,10 @@ return function(t: any)
 				local resolved = SupportResolver.resolve(def, instance, Supports, playerMods())
 				local crit = resolved.stack:evaluate({ "CritMultiplier" }, def.tags, Constants.BASE_CRIT_MULTIPLIER)
 				local shown = if isCrit then splash.damage * math.max(1, crit) else splash.damage
-				if math.abs(shown - amount) > 1e-6 then
-					error(`{describeBuild("FlashStep", build)}: explosão {shown}, servidor {amount}`)
-				end
+				expect.falsy(
+					math.abs(shown - amount) > 1e-6,
+					`{describeBuild("FlashStep", build)}: explosão {shown}, servidor {amount}`
+				)
 			end
 		end)
 
@@ -458,9 +457,10 @@ return function(t: any)
 					elseif def.effect.kind == "MeleeArea" or def.effect.kind == "FlickerStrike" then
 						expected = 1
 					end
-					if preview.hitCount ~= expected then
-						error(`{describeBuild(techniqueId, build)}: {preview.hitCount} acertos, servidor {expected}`)
-					end
+					expect.falsy(
+						preview.hitCount ~= expected,
+						`{describeBuild(techniqueId, build)}: {preview.hitCount} acertos, servidor {expected}`
+					)
 				end
 			end
 		end)

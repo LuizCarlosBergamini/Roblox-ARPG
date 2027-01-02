@@ -97,9 +97,10 @@ return function(t: any)
 				for seed = 1, 200 do
 					local item = make(rarityId, 10, seed)
 					local count = #item.affixes
-					if count < rarity.minAffixes or count > rarity.maxAffixes then
-						error(`{rarityId} seed {seed}: {count} affixes`)
-					end
+					expect.falsy(
+						count < rarity.minAffixes or count > rarity.maxAffixes,
+						`{rarityId} seed {seed}: {count} affixes`
+					)
 					local prefixes, suffixes = countTypes(item, DEFS)
 					expect.truthy(prefixes <= rarity.maxPrefixes)
 					expect.truthy(suffixes <= rarity.maxSuffixes)
@@ -218,9 +219,7 @@ return function(t: any)
 			for baseId in ItemBases do
 				for seed = 1, 30 do
 					local item = make("Rare", 1, seed, ItemFactory.DEFAULT_DEFS, baseId)
-					if #item.affixes < 3 then
-						error(`{baseId} seed {seed}: {#item.affixes} affixes`)
-					end
+					expect.falsy(#item.affixes < 3, `{baseId} seed {seed}: {#item.affixes} affixes`)
 				end
 			end
 		end)

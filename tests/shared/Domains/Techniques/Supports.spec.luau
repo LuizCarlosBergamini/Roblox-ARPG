@@ -75,15 +75,10 @@ return function(t: any)
 	-- Overrides usam valores conhecidos.
 	t.test("overrides use known cast types and echo modes", function()
 		each(function(_, def)
-			local overrides = def.overrides
-			if overrides then
-				if overrides.castType then
-					expect.truthy(table.find(TechniqueTypes.CAST_TYPES, overrides.castType))
-				end
-				if overrides.echoMode then
-					expect.truthy(table.find(TechniqueTypes.ECHO_MODES, overrides.echoMode))
-				end
-			end
+			local overrides = def.overrides or {}
+			local castType, echoMode = overrides.castType, overrides.echoMode
+			expect.truthy(castType == nil or table.find(TechniqueTypes.CAST_TYPES, castType))
+			expect.truthy(echoMode == nil or table.find(TechniqueTypes.ECHO_MODES, echoMode))
 		end)
 	end)
 
@@ -103,9 +98,10 @@ return function(t: any)
 	-- Combinação de referência: Eco Fantasma e Canhão Celeste aceitam suportes (§2.1).
 	t.test("Celestial Cannon accepts DoubleCharge, Multiply, Spiral and WidenedArea", function()
 		for _, id in { "DoubleCharge", "Multiply", "Spiral", "WidenedArea" } do
-			if not SupportResolver.isCompatible(Supports[id], Techniques.CelestialCannon) then
-				error(`{id} deveria afetar o Canhão Celeste`)
-			end
+			expect.truthy(
+				SupportResolver.isCompatible(Supports[id], Techniques.CelestialCannon),
+				`{id} deveria afetar o Canhão Celeste`
+			)
 		end
 	end)
 end

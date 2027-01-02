@@ -19,9 +19,7 @@ return function(t: any)
 		for id, def in Classes.defs do
 			for _, stat in { "MaxHealth", "MaxEnergy", "EnergyRegen" } do
 				local value = def.baseStats[stat]
-				if type(value) ~= "number" or value <= 0 then
-					error(`{id}.{stat} inválido`)
-				end
+				expect.falsy(type(value) ~= "number" or value <= 0, `{id}.{stat} inválido`)
 			end
 		end
 	end)
@@ -45,13 +43,15 @@ return function(t: any)
 	-- Suportes iniciais existem e não se repetem.
 	t.test("starting supports exist and are unique", function()
 		for classId, def in Classes.defs do
-			local seen = {}
+			local seen, invalid = {}, {}
 			for _, supportId in def.startingSupports do
 				if not Supports[supportId] or seen[supportId] then
-					error(`{classId}: suporte inicial inválido ou repetido {supportId}`)
+					table.insert(invalid, `{classId}: {supportId}`)
 				end
 				seen[supportId] = true
 			end
+			-- A lista pode ser vazia; a falha mostra os ids inválidos ou repetidos.
+			expect.equal(table.concat(invalid, ", "), "")
 		end
 	end)
 end
