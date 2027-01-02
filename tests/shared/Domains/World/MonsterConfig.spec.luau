@@ -12,9 +12,7 @@ return function(t: any)
 	-- Todo número é positivo (zero travaria ticks, divisões ou o índice espacial).
 	t.test("every number is positive", function()
 		for name, value in C :: any do
-			if type(value) == "number" and value <= 0 then
-				error(`{name} = {value} precisa ser positivo`)
-			end
+			expect.falsy(type(value) == "number" and value <= 0, `{name} = {value} precisa ser positivo`)
 		end
 	end)
 

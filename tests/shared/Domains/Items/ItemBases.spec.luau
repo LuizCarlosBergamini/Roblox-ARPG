@@ -36,9 +36,7 @@ return function(t: any)
 		local function each(check: (id: string, def: ItemTypes.ItemBaseDef) -> ())
 			for id, def in ItemBases do
 				local ok, err = pcall(check :: (string, any) -> any, id, def)
-				if not ok then
-					error(`{id}: {err}`)
-				end
+				expect.truthy(ok, `{id}: {err}`)
 			end
 		end
 
@@ -62,9 +60,7 @@ return function(t: any)
 						found = true
 					end
 				end
-				if not found then
-					error(`slot {slot} sem base de nível 1`)
-				end
+				expect.truthy(found, `slot {slot} sem base de nível 1`)
 			end
 		end)
 

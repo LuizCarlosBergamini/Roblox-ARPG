@@ -106,9 +106,10 @@ return function(t: any)
 					end
 				end
 			end
-			if prefixes < Rarities.Rare.maxPrefixes or suffixes < Rarities.Rare.maxSuffixes then
-				error(`slot {slot.id}: {prefixes} prefixos, {suffixes} sufixos`)
-			end
+			expect.falsy(
+				prefixes < Rarities.Rare.maxPrefixes or suffixes < Rarities.Rare.maxSuffixes,
+				`slot {slot.id}: {prefixes} prefixos, {suffixes} sufixos`
+			)
 		end
 	end)
 end

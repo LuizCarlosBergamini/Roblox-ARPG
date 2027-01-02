@@ -23,15 +23,15 @@ return function(t: any)
 		for _, list in { Techniques :: any, Supports :: any } do
 			for id, def in list do
 				local unlock = def.unlock
-				if type(unlock) ~= "table" then
-					error(`{id}: falta unlock`)
-				end
-				if not isInteger(unlock.level) or unlock.level < 1 or unlock.level > Constants.MAX_LEVEL then
-					error(`{id}: nível de desbloqueio inválido {tostring(unlock.level)}`)
-				end
-				if not isInteger(unlock.cost) or unlock.cost < 0 then
-					error(`{id}: custo inválido {tostring(unlock.cost)}`)
-				end
+				expect.falsy(type(unlock) ~= "table", `{id}: falta unlock`)
+				expect.falsy(
+					not isInteger(unlock.level) or unlock.level < 1 or unlock.level > Constants.MAX_LEVEL,
+					`{id}: nível de desbloqueio inválido {tostring(unlock.level)}`
+				)
+				expect.falsy(
+					not isInteger(unlock.cost) or unlock.cost < 0,
+					`{id}: custo inválido {tostring(unlock.cost)}`
+				)
 			end
 		end
 	end)
@@ -39,9 +39,7 @@ return function(t: any)
 	-- Toda técnica tem descrição traduzida (a tela de desbloqueios mostra).
 	t.test("every technique description is translated", function()
 		for id, def in Techniques do
-			if not ptBR[def.descriptionKey] then
-				error(`{id}: falta {def.descriptionKey}`)
-			end
+			expect.truthy(ptBR[def.descriptionKey], `{id}: falta {def.descriptionKey}`)
 		end
 	end)
 
@@ -51,15 +49,17 @@ return function(t: any)
 			expect.truthy(isInteger(classDef.startingPoints) and classDef.startingPoints >= 0)
 			for _, id in classDef.startingTechniques do
 				local def = Techniques[id]
-				if not def or def.unlock.level ~= 1 then
-					error(`{classId}: técnica inicial {id} inválida ou acima do nível 1`)
-				end
+				expect.falsy(
+					not def or def.unlock.level ~= 1,
+					`{classId}: técnica inicial {id} inválida ou acima do nível 1`
+				)
 			end
 			for _, id in classDef.startingSupports do
 				local def = Supports[id]
-				if not def or def.unlock.level ~= 1 then
-					error(`{classId}: suporte inicial {id} inválido ou acima do nível 1`)
-				end
+				expect.falsy(
+					not def or def.unlock.level ~= 1,
+					`{classId}: suporte inicial {id} inválido ou acima do nível 1`
+				)
 			end
 		end
 	end)
@@ -68,9 +68,10 @@ return function(t: any)
 	t.test("perLevel stats are non-negative numbers", function()
 		for classId, classDef in Classes.defs do
 			for stat, value in classDef.perLevel do
-				if type(value) ~= "number" or value < 0 or value ~= value then
-					error(`{classId}.perLevel.{stat} inválido`)
-				end
+				expect.falsy(
+					type(value) ~= "number" or value < 0 or value ~= value,
+					`{classId}.perLevel.{stat} inválido`
+				)
 			end
 		end
 	end)
@@ -79,9 +80,7 @@ return function(t: any)
 	t.test("every class gains damage, health and energy per level", function()
 		for classId, classDef in Classes.defs do
 			for _, stat in { "Damage", "MaxHealth", "MaxEnergy" } do
-				if not ((classDef.perLevel[stat] or 0) > 0) then
-					error(`{classId}.perLevel.{stat} deveria ser > 0`)
-				end
+				expect.falsy(not ((classDef.perLevel[stat] or 0) > 0), `{classId}.perLevel.{stat} deveria ser > 0`)
 			end
 		end
 	end)

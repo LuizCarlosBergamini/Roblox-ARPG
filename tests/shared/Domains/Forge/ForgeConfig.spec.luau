@@ -29,9 +29,7 @@ return function(t: any)
 	t.test("the forge never reaches drop-only tiers of any affix", function()
 		for id, def in Affixes do
 			for tier = 1, math.min(ForgeConfig.maxForgeTier, #def.tiers) do
-				if def.tiers[tier].dropOnly then
-					error(`{id}: tier {tier} é dropOnly mas a forja o alcança`)
-				end
+				expect.falsy(def.tiers[tier].dropOnly, `{id}: tier {tier} é dropOnly mas a forja o alcança`)
 			end
 		end
 	end)
@@ -55,9 +53,7 @@ return function(t: any)
 	-- A tela da forja mostra `forge.result.<op>` depois de cada craft aceito.
 	t.test("every op has a result string", function()
 		for id in ForgeOps do
-			if not ptBR[`forge.result.{id}`] then
-				error(`falta a string forge.result.{id}`)
-			end
+			expect.truthy(ptBR[`forge.result.{id}`], `falta a string forge.result.{id}`)
 		end
 	end)
 
@@ -68,9 +64,7 @@ return function(t: any)
 			table.insert(codes, code)
 		end
 		for _, code in codes do
-			if not ptBR[`forge.error.{code}`] then
-				error(`falta a string forge.error.{code}`)
-			end
+			expect.truthy(ptBR[`forge.error.{code}`], `falta a string forge.error.{code}`)
 		end
 	end)
 

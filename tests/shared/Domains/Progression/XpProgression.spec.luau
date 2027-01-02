@@ -49,9 +49,10 @@ return function(t: any)
 			local from = Areas.defs[current].level
 			for playerLevel = from, math.min(Constants.MAX_LEVEL, from + 20) do
 				local now, later = xpPerHealth(current, playerLevel), xpPerHealth(nextArea, playerLevel)
-				if not (later > now) then
-					error(`{nextArea} não rende mais que {current} para o nível {playerLevel}: {later} vs {now}`)
-				end
+				expect.truthy(
+					(later > now),
+					`{nextArea} não rende mais que {current} para o nível {playerLevel}: {later} vs {now}`
+				)
 			end
 		end
 	end)

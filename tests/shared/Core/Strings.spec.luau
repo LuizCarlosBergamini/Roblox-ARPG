@@ -11,9 +11,7 @@ return function(t: any)
 	-- Toda entrada de pt-BR é uma string não vazia.
 	t.test("every pt-BR entry is a non-empty string", function()
 		for key, value in ptBR do
-			if type(value) ~= "string" or value == "" then
-				error(`{key}: valor vazio ou não-string`)
-			end
+			expect.falsy(type(value) ~= "string" or value == "", `{key}: valor vazio ou não-string`)
 		end
 	end)
 
