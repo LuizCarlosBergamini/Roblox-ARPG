@@ -738,10 +738,12 @@ return function(t: any)
 
 	-- Todo objeto interativo (tag Interactable) tem uma interação conhecida e um prompt com textos.
 	t.test("every interactable has a known interaction and a localized prompt", function()
+		local checked = 0
 		for _, owner in CollectionService:GetTagged(InteractionRules.TAG) do
 			if not owner:IsDescendantOf(workspace) then
 				continue
 			end
+			checked += 1
 			local interaction = InteractionRules.parse(owner:GetAttribute("Interaction"))
 			expect.truthy(interaction, `{owner:GetFullName()}: Attribute Interaction desconhecido`)
 			local prompt = owner:FindFirstChild("Prompt", true) :: ProximityPrompt
@@ -758,6 +760,8 @@ return function(t: any)
 				expect.truthy(prompt.Enabled)
 			end
 		end
+		-- No mapa gerado, baús e portal de volta só nascem com o mapa; hub e atos têm os seus no place.
+		expect.truthy(checked > 0 or PlaceConfig.map(), "nenhum objeto interativo no Workspace")
 	end)
 
 	local function expectPortal(folderName: string, name: string, destination: string)
