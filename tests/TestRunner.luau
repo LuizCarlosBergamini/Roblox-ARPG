@@ -76,7 +76,7 @@ function expect.deepEqual(actual: any, expected: any)
 	end
 end
 
-export type Totals = { run: number, passed: number, failed: number }
+export type Totals = { run: number, passed: number, failed: number, skipped: number }
 
 local function collectSpecs(root: Instance, filter: string?): { ModuleScript }
 	local specs = {}
@@ -95,8 +95,10 @@ end
 
 -- root: pasta dos specs (padrão: a pasta deste runner). filter: só specs cujo nome contém o texto.
 -- verbose: imprime também os testes que passaram.
-function TestRunner.run(root: Instance?, filter: string?, verbose: boolean?): Totals
-	local totals: Totals = { run = 0, passed = 0, failed = 0 }
+-- skip: "Arquivo.spec > nome do teste" dos testes que este ambiente não consegue rodar (a CI não tem
+-- a física da engine); são listados na saída, nunca somem em silêncio.
+function TestRunner.run(root: Instance?, filter: string?, verbose: boolean?, skip: { [string]: boolean }?): Totals
+	local totals: Totals = { run = 0, passed = 0, failed = 0, skipped = 0 }
 	local started = os.clock()
 
 	for _, specModule in collectSpecs(root or script.Parent :: Instance, filter) do
@@ -123,6 +125,11 @@ function TestRunner.run(root: Instance?, filter: string?, verbose: boolean?): To
 		function t.test(name: string, fn: () -> ())
 			local label = table.concat(prefixes, " > ")
 			label = if label == "" then name else `{label} > {name}`
+			if skip and skip[`{specName} > {label}`] then
+				totals.skipped += 1
+				print(`[SKIP] {specName} > {label}`)
+				return
+			end
 			local ok, err = pcall(fn :: () -> any)
 			if ok then
 				totals.run += 1
@@ -146,8 +153,14 @@ function TestRunner.run(root: Instance?, filter: string?, verbose: boolean?): To
 		end
 	end
 
-	local summary =
-		string.format("[Tests] %d passed, %d failed (%.3fs)", totals.passed, totals.failed, os.clock() - started)
+	local skipped = if totals.skipped > 0 then `, {totals.skipped} skipped` else ""
+	local summary = string.format(
+		"[Tests] %d passed, %d failed%s (%.3fs)",
+		totals.passed,
+		totals.failed,
+		skipped,
+		os.clock() - started
+	)
 	if totals.failed > 0 then
 		warn(summary)
 	else

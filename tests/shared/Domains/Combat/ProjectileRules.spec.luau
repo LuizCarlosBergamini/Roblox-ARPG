@@ -92,8 +92,9 @@ return function(t: any)
 			expect.near(quarter.X, 0, 1e-6)
 			expect.near(math.abs(quarter.Z), 6)
 			local full = ProjectileRules.orbitPosition(Vector3.zero, EAST, ORBIT, 1)
-			expect.near(full.X, 6, 1e-6)
-			expect.near(full.Z, 0, 1e-6)
+			-- 6 × sen(2π) em precisão simples já passa de 1e-6.
+			expect.near(full.X, 6, 1e-5)
+			expect.near(full.Z, 0, 1e-5)
 		end)
 
 		-- O centro anda junto com o lançador: o raio ao centro se mantém.

@@ -104,7 +104,7 @@ Se, ao implementar algo do MVP, a forma mais rápida bloquear uma linha dessa ta
 - **Pacotes em uso:**
   - `trove` (sleitnick/trove): limpeza de conexões/instâncias por dono (jogador, personagem, monstro). Use um Trove por dono em vez de guardar `RBXScriptConnection` soltas.
   - `profilestore` (lm-loleris/profilestore, só servidor): persistência com session lock (§9, regra 9).
-- **Qualidade (rodam no CI, `.github/workflows/ci.yml`):** **StyLua** (formatação, `stylua.toml`), **selene** (lint, `selene.toml`) e **luau-lsp** (checagem de tipos `--!strict` com sourcemap). Tudo junto: `bash scripts/check.sh` — tem que terminar em `OK` antes de dar uma mudança por pronta. Os testes unitários continuam rodando no Studio (precisam da engine).
+- **Qualidade (rodam no CI, `.github/workflows/ci.yml`):** **StyLua** (formatação, `stylua.toml`), **selene** (lint, `selene.toml`), **luau-lsp** (checagem de tipos `--!strict` com sourcemap) e os **testes unitários** no Lune (`scripts/run-tests.luau`, o mesmo `TestRunner` do Play sobre o place do `rojo build`). Tudo junto: `bash scripts/check.sh` — tem que terminar em `OK` antes de dar uma mudança por pronta. No Studio (Play) os specs continuam rodando com a engine de verdade; só lá rodam `tests/studio` (assets do place) e os poucos testes de física listados em `NEEDS_ENGINE` no `run-tests.luau`.
 
 ```bash
 rokit install              # instala rojo e pesde nas versões do rokit.toml
@@ -113,7 +113,7 @@ pesde add <escopo/pacote>  # adiciona pacote do registro do pesde (wally#autor/p
 rojo serve                 # sincroniza com o Studio (plugin Rojo → Connect)
 rojo build -o build.rbxl   # gera um place local
 stylua src tests           # formata
-bash scripts/check.sh      # StyLua --check + selene + luau-lsp (o mesmo que o CI)
+bash scripts/check.sh      # StyLua --check + selene + luau-lsp + testes (o mesmo que o CI)
 ```
 
 Configuração completa: `SETUP.md`.
@@ -194,7 +194,8 @@ src/
   character/Health.server.luau     # -> StarterCharacterScripts.Health (vazio: desliga a regen padrão do Roblox)
 roblox_packages/                   # -> ReplicatedStorage.Packages; gerado por `pesde install` (não versionado, não editar)
 roblox_server_packages/            # -> ServerScriptService.ServerPackages; pacotes só de servidor (ProfileStore)
-scripts/check.sh                   # StyLua + selene + luau-lsp (mesmo do CI)
+scripts/check.sh                   # StyLua + selene + luau-lsp + testes (mesmo do CI)
+scripts/run-tests.luau             # roda tests/ fora do Studio, no Lune
 tests/                             # -> ServerStorage.Tests; specs de toda regra importante (seção 9, regra 11)
   TestRunner.luau                  # roda todos os *.spec no Play (só no Studio)
   shared/ server/ client/          # espelham src/ (ex.: tests/shared/Domains/Combat/DamageCalculator.spec.luau)
@@ -251,7 +252,7 @@ export type Module = {
     - Teste os casos de borda (limites de janela, caps, zero, negativo, lista vazia), não só o caminho feliz.
     - **Bug corrigido ganha um teste** que reproduz o bug antes da correção.
     - Fica de fora do teste unitário só a "cola" de runtime (VFX, layout de UI, bind de input, física aplicada), e qualquer conta dentro dela (ex.: clamp de zoom) vai para uma função pura testada.
-    - Os testes rodam no Studio ao apertar Play (`tests/TestRunner.luau`, só em `RunService:IsStudio()`); a saída deve ser `[Tests] N passed, 0 failed`.
+    - Os testes rodam no `bash scripts/check.sh` (e no CI) e no Studio ao apertar Play (`tests/TestRunner.luau`, só em `RunService:IsStudio()`); a saída deve ser `[Tests] N passed, 0 failed`. Fora do Studio, `Random` não repete a sequência da engine: um spec não pode depender de um valor específico sorteado.
 
 ### Fórmula de dano (fonte única: `Combat/DamageCalculator.luau`)
 
@@ -301,7 +302,7 @@ Código em **inglês**; textos para o jogador em **português**, em tabelas de s
 
 - PascalCase para módulos/tipos, camelCase para variáveis e funções locais, UPPER_SNAKE para constantes.
 - Funções pequenas, sem efeitos colaterais escondidos. Comentários explicam o *porquê*.
-- Formatação com StyLua (`stylua.toml`), lint com selene, tipos com luau-lsp: `bash scripts/check.sh` sem erros.
+- Formatação com StyLua (`stylua.toml`), lint com selene, tipos com luau-lsp, testes no Lune: `bash scripts/check.sh` sem erros.
 - Acesso a outro módulo é tipado: `type X = typeof(require(caminho))` (só para o checador, não executa) e chamadas com ponto (`Service.fn(...)`), nunca `:` em função que não usa `self`.
 - Eventos de rede são referenciados por `Remotes.events.<Nome>` (payload tipado), nunca por string.
 - Eventos só visuais vão para quem está perto (`net.fireNear`), não para o servidor inteiro.
