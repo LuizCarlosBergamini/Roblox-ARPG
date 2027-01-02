@@ -1,6 +1,6 @@
 # Plan: procedurally generated maps
 
-Status: **phases A and B played in Studio** (greybox, seed 7, level 1: map built, monsters fought, boss gate opened and locked). **Phase C built** (played solo at level 1; party rules covered by specs only). The `Run` place does not exist yet (section 9).
+Status: **phases A and B played in Studio** (greybox, seed 7, level 1: map built, monsters fought, boss gate opened and locked). **Phase C built** (played solo at level 1; party rules covered by specs only). **Phase D built**: chests tried in Studio (Act1 test mode); the `Run` place exists and the teleport from the hub was played by the user.
 Art side: [`map-3d-pipeline.md`](map-3d-pipeline.md).
 
 ## 1. Decisions
@@ -29,7 +29,7 @@ Art side: [`map-3d-pipeline.md`](map-3d-pipeline.md).
 - Packs do not respawn inside a run.
 - After the boss dies, the return portal stays open and the map does not reset.
 - A new place, `Run`, is created for generated maps. `Act1` keeps working until `Run` replaces it.
-- "More rares" in chest rooms means rare monsters. The chest itself also guarantees one Rare item per player. **Open for phase D:** 1-2 guaranteed Rares per run would break the target above (section 5).
+- "More rares" in chest rooms means rare monsters. The chest itself gives each player 2 extra items at normal odds (decided in phase D; a guaranteed Rare would break the target in section 5).
 
 ## 2. Flow
 
@@ -41,7 +41,7 @@ hub portal pad ─▶ reserved server (place "Run") ─▶ wait for the party (1
 
 The level comes from the server's saved profiles. The hub writes the run's roster to `MemoryStoreService`, keyed by the reserved server, and the run server reads it there. Teleport data is not trusted, because a client can tamper with it.
 
-Studio cannot teleport, so in Studio the `Run` place generates as soon as your save loads, using the Workspace Attributes `MapSeed` and `MapTheme`. `MapLevel` above 0 forces the zone level (Studio only; 0 = the party's).
+When you press Play directly in the `Run` place, it generates as soon as your save loads, using the Workspace Attributes `MapSeed` and `MapTheme`. `MapLevel` above 0 forces the zone level (Studio only; 0 = the party's).
 
 Until phase D there is no roster: the run server waits for the saves of the players already in it (15 s at most), and they are the party.
 
@@ -186,3 +186,14 @@ In a new place with the Rojo plugin connected:
 To use the dojo art instead of the greybox floor and walls, paste `art/tools/mapkit/studio_assemble.luau` after the greybox script. It loads the uploaded kit, so the place must belong to the same account. The props are built into `Dojo.Props`; the generator does not place them yet.
 
 Built differently from the table in section 6: `BuildRules` (positions of pieces and markers) is its own pure module, Not in yet: gate progress on screen (needs a HUD label made in Studio), chests, and a way back to the hub (phase D).
+
+## 10. Phase D: what is left to do by hand
+
+Done: the `Run` place exists (placeId in `World/Data/Places.luau`) and the teleport was tried.
+
+To recreate it (or add another generated place): publish a copy of `Act1` as a new place, which keeps the Packages, the `Spectre` collision group and the dojo templates; delete `Area1` to `Area3` and the `Baseplate`; run `art/tools/mapkit/studio_greybox.luau` to set the Workspace Attributes; add the placeId to `Places.luau`. The hub portal comes from `art/tools/mapkit/studio_runportal.luau`.
+
+Not built: picking a theme on the portal (there is one theme) and the gate progress label.
+
+Differences from section 6: the reserved server is chosen with `TeleportOptions.ReservedServerId` (a GUID, also the roster's MemoryStore key), and the leader is whoever used the portal, not the first on the pad.
+

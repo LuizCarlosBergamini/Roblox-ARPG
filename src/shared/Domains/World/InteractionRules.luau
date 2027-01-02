@@ -3,7 +3,7 @@
 --   • quais interações existem (Attribute `Interaction` do objeto com a tag `Interactable`);
 --   • o prompt visível vence a técnica que usa a mesma tecla (E = interagir e slot 2).
 
-export type Interaction = "Forge" | "Travel"
+export type Interaction = "Forge" | "Travel" | "Run" | "Chest"
 
 -- Teclas de um prompt visível (teclado e gamepad). No toque o prompt é o próprio botão.
 export type PromptKeys = { keyboard: Enum.KeyCode, gamepad: Enum.KeyCode }
@@ -14,7 +14,7 @@ export type KeyOutcome = "Press" | "Release" | "Pass"
 
 local InteractionRules = {
 	TAG = "Interactable",
-	INTERACTIONS = table.freeze({ "Forge", "Travel" }) :: { string },
+	INTERACTIONS = table.freeze({ "Forge", "Travel", "Run", "Chest" }) :: { string },
 }
 
 -- Interação declarada no objeto, ou nil se desconhecida (faltando, tipo errado, nome errado).

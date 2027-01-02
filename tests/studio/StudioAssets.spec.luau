@@ -739,6 +739,12 @@ return function(t: any)
 				expect.falsy(part.CanCollide)
 				expect.falsy(part.CanQuery)
 			end
+			for name, interaction in { Chest = "Chest", ReturnPortal = "Travel" } :: { [string]: string } do
+				local model = (folder :: Instance):FindFirstChild(name) :: Instance
+				expect.truthy(CollectionService:HasTag(model, InteractionRules.TAG))
+				expect.equal(model:GetAttribute("Interaction"), interaction)
+				expect.truthy(model:FindFirstChild("Prompt", true))
+			end
 			expectNoProblems((folder :: Instance):FindFirstChild("Gate") :: Instance, AreaController.GATE_SPEC)
 			expectNoProblems(
 				(folder :: Instance):FindFirstChild("Checkpoint") :: Instance,
@@ -769,7 +775,8 @@ return function(t: any)
 			if not interaction then
 				error(`{owner:GetFullName()}: Attribute Interaction desconhecido`)
 			end
-			local prompt = expectChild(owner, "Prompt", "ProximityPrompt") :: ProximityPrompt
+			local prompt = owner:FindFirstChild("Prompt", true) :: ProximityPrompt
+			expect.truthy(prompt and prompt:IsA("ProximityPrompt"))
 			expectNoProblems(prompt, InteractionController.PROMPT_SPEC)
 			expect.truthy(ptBR[prompt:GetAttribute("ActionKey") :: string])
 			expect.truthy(ptBR[prompt:GetAttribute("ObjectKey") :: string])
@@ -808,6 +815,19 @@ return function(t: any)
 				end
 			end
 		end
+	end)
+
+	-- O portal de partida tem o tapete de onde o grupo sai.
+	t.test("the hub has the run portal with its pad", function()
+		if game.PlaceId ~= Places.defs.Hub.placeId then
+			return
+		end
+		local portal = find(workspace, { "Hub", "PortalRun" })
+		if not portal then
+			error("falta Workspace.Hub.PortalRun (art/tools/mapkit/studio_runportal.luau)")
+		end
+		expect.equal((portal :: Instance):GetAttribute("Interaction"), "Run")
+		expect.truthy((portal :: Instance):FindFirstChild("Pad"))
 	end)
 
 	-- O hub (zona segura) tem o NPC que abre a forja; ele é cenário: ancorado e sem scripts.

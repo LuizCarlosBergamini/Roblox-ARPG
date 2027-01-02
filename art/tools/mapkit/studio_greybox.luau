@@ -82,6 +82,66 @@ if marker then
 	marker.Transparency = 1
 end
 
+-- Objeto interativo: Model com prompt "Prompt" (E), a tag Interactable e os Attributes pedidos.
+local CollectionService = game:GetService("CollectionService")
+
+local function interactable(name, parts, promptKeys, attributes)
+	if theme:FindFirstChild(name) then
+		return
+	end
+	local model = Instance.new("Model")
+	model.Name = name
+	local base
+	for index, spec in parts do
+		local part = Instance.new("Part")
+		part.Name = spec.name
+		part.Size = spec.size
+		part.CFrame = CFrame.new(spec.position)
+		part.Color = Color3.fromHex(spec.color)
+		part.Material = spec.material or Enum.Material.SmoothPlastic
+		part.Anchored = true
+		for key, value in spec.props or {} do
+			part[key] = value
+		end
+		part.Parent = model
+		if index == 1 then
+			base = part
+		end
+	end
+	-- Pivô na base (no chão).
+	base.PivotOffset = CFrame.new(0, -base.Size.Y / 2, 0)
+	model.PrimaryPart = base
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "Prompt"
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt:SetAttribute("ActionKey", promptKeys[1])
+	prompt:SetAttribute("ObjectKey", promptKeys[2])
+	prompt.Parent = base
+	for key, value in attributes do
+		model:SetAttribute(key, value)
+	end
+	CollectionService:AddTag(model, "Interactable")
+	model.Parent = theme
+end
+
+interactable("Chest", {
+	{ name = "Base", size = Vector3.new(4, 2.4, 2.6), position = Vector3.new(0, 1.2, 0), color = "#7A4E33" },
+	{ name = "Lid", size = Vector3.new(4.2, 0.8, 2.8), position = Vector3.new(0, 2.8, 0), color = "#D9A441" },
+}, { "interaction.chest.action", "interaction.chest.object" }, { Interaction = "Chest" })
+
+interactable("ReturnPortal", {
+	{
+		name = "Gate",
+		size = Vector3.new(6, 9, 1),
+		position = Vector3.new(0, 4.5, 0),
+		color = "#5AC8FF",
+		material = Enum.Material.Neon,
+		props = { CanCollide = false, Transparency = 0.35 },
+	},
+}, { "interaction.travel.action", "interaction.travel.Hub" }, { Interaction = "Travel", Destination = "Hub" })
+
 workspace:SetAttribute("HasMonsters", true)
 workspace:SetAttribute("AllowsTechniques", true)
 workspace:SetAttribute("MapTheme", "Dojo")

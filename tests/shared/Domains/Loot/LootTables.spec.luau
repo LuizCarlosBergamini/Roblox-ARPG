@@ -54,6 +54,14 @@ return function(t: any)
 		expect.near(scaling.cap, 13.5)
 	end)
 
+	-- Baú: itens a mais, nunca um Rare garantido (senão quebra a meta por partida).
+	t.test("chests give extra items with no guaranteed Rare", function()
+		local chest = LootTables.sources.Chest
+		expect.equal(chest.minCount, 2)
+		expect.equal(chest.maxCount, 2)
+		expect.equal(chest.minRare, 0)
+	end)
+
 	-- Shards: normal ~15% de 1, raro sempre 1–2, chefe 3–5 (plano dos dias 11–12).
 	t.test("MVP sources have the decided shard drops", function()
 		local normal = LootTables.sources.Normal.shards :: LootTables.ShardDropDef

@@ -61,6 +61,15 @@ local sources: { [string]: SourceDef } = {
 	},
 }
 
+-- Baú (mapa gerado): itens a mais nas chances normais, sem Rare garantido.
+sources.Chest = {
+	dropChance = 1,
+	minCount = 2,
+	maxCount = 2,
+	minRare = 0,
+	shards = { chance = 1, minCount = 1, maxCount = 2 },
+}
+
 local rarityWeights: { RarityWeight } = {
 	{ id = "Normal", weight = 73.9 },
 	{ id = "Magic", weight = 25 },
