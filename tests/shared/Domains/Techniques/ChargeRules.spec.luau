@@ -62,6 +62,19 @@ return function(t: any)
 		expect.equal(ChargeRules.fraction(5, 4, PARAMS), 0)
 	end)
 
+	-- O estágio sobe exatamente no limite; sem estágios, a carga tem um só.
+	t.test("stage goes up exactly at each threshold", function()
+		local stages = { 0.4, 0.75 }
+		expect.equal(ChargeRules.stage(0, stages), 1)
+		expect.equal(ChargeRules.stage(0.399, stages), 1)
+		expect.equal(ChargeRules.stage(0.4, stages), 2)
+		expect.equal(ChargeRules.stage(0.749, stages), 2)
+		expect.equal(ChargeRules.stage(0.75, stages), 3)
+		expect.equal(ChargeRules.stage(1, stages), 3)
+		expect.equal(ChargeRules.stage(1, nil), 1)
+		expect.equal(ChargeRules.stage(1, {}), 1)
+	end)
+
 	-- Dados degenerados (fullTime = minTime) não dividem por zero.
 	t.test("degenerate params do not divide by zero", function()
 		local params = table.clone(PARAMS)

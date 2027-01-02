@@ -7,9 +7,10 @@ pt-BR display names change.
 ## Start here: where this stands (2026-12-28)
 
 **The looks are done. Section 1 (shared infrastructure) is done and was tested in Studio (Act1); what is still unchecked is listed in 1.6.
-The gameplay of sections 2 to 6 is not started.** All 5 techniques have their animation and painted effect, approved
-by the user and merged into `main` ([PR 47](https://github.com/LuizCarlosBergamini/Roblox-ARPG/pull/47), branch
-`feat/technique-vfx`). No number in `Data/` changed and no technique behaves differently.
+Section 2 is written but not tested in Studio (checklist in 2.1). The gameplay of sections 3, 4 and 6 is not started.** All 5 techniques have their
+animation and painted effect, approved by the user and merged into `main`
+([PR 47](https://github.com/LuizCarlosBergamini/Roblox-ARPG/pull/47), branch `feat/technique-vfx`). PR 47 changed no number in `Data/`; since then
+only Onda Celeste behaves differently (section 2).
 
 | Part | State |
 | --- | --- |
@@ -18,7 +19,7 @@ by the user and merged into `main` ([PR 47](https://github.com/LuizCarlosBergami
 | 1.3 Painted effects, pool, reduced version for phones | **Done**, with a different design from the first plan |
 | 1.4 Hitstop and camera shake (`ImpactFeel`) | **Done**, tested in Studio. Values tuned by the user (1.4) |
 | 1.5 New display names | **Done.** Check that they fit on screen (1.6) |
-| 2 Cannon: beam that widens, charge stages | Looks done, rules not started |
+| 2 Cannon: beam that widens, charge stages | **Code done, not tested in Studio** (2.1). Sounds left |
 | 3 Spiral Core: several hits and a final burst | Looks done for **one** hit, rules not started |
 | 4 Echo: smoke. General support `MinionBlast` | Smoke done, support not started |
 | 5 Flash Step | Done, except the afterimage (ask first). Hitstop to test in 1.6 |
@@ -215,7 +216,7 @@ print("created", config:GetFullName())
 
 **Play, automatic:**
 
-- [ ] Expected, from the PR 47 numbers: `1374 passed, 6 failed`, the same 6 known ones. Before the asset exists it is `1373 passed, 7 failed`; the
+- [ ] Expected for section 1 alone (with section 2 in the code, use the total in 2.1), from the PR 47 numbers: `1374 passed, 6 failed`, the same 6 known ones. Before the asset exists it is `1373 passed, 7 failed`; the
       seventh is `ReplicatedStorage.Config.ImpactFeel exists with valid attributes`.
 - [ ] No `[ImpactFeel]` warning in the Output.
 
@@ -239,31 +240,56 @@ print("created", config:GetFullName())
 - [ ] Phone simulator: the shake is about half. With the device's reduced-motion setting on, there is none.
 - [ ] New names fit: HUD bar, mobile buttons, supports (K), unlocks (L) and tooltips. Longest: "Esfera Turbilhão" and "Passo Cintilante".
 
-## 2. Celestial Cannon -> "Onda Celeste" (id stays `CelestialCannon`)
+## 2. Celestial Cannon -> "Onda Celeste" (id stays `CelestialCannon`): CODE DONE, not tested in Studio
 
-Goal: bigger charge-up read, beam that widens while firing, clear release.
+Goal: bigger charge-up read, beam that widens while firing, clear release. **Left:** sounds (no technique has any yet, and audio files have to
+be chosen and uploaded by the user), and the Studio tests in 2.1.
 
-**Done:** the three clips; the painted charge (orb that grows, inward lines, a star at full charge) and the painted beam.
-**Left:** everything below, except where it says done.
+- **Data:** `Effect.widthEndMultiplier?` (end width ÷ start width; the plan called it `widthEnd`, but everywhere else `widthEnd` is in studs) and
+  `ChargeParams.stages?` (fractions of `fullTime`). Provisional values: `widthEndMultiplier = 2`, so 3 → 6 studs, and `stages = { 0.4, 0.75 }`.
+- **Shared rules:** `BeamRules.widthAt(width, widthEnd, elapsed, duration)` and `BeamRules.hitsAt(beam, elapsed, ...)`, which joins sweep, width and
+  hit test for one instant. They are in `BeamRules`, not `EffectGeometry` as first planned, because `BeamSim` and the effect have the numbers and not
+  the technique's stack. `EffectGeometry.beamShape` gives both widths; `AreaOfEffect` scales both. `ChargeRules.stage(fraction, stages)`.
+- **Server:** `BeamSim` judges each tick with `hitsAt`. Rewind, `delay` and one hit per target and firing are unchanged.
+- **Network:** `BeamFiredPayload.widthEnd` (studs, always sent).
+- **Own prediction:** `OwnCastPredictor` now judges the first firing on every frame, so a monster caught by the widening (or by the Spiral sweep, which
+  did not do this before) flashes at once. The extra firings of Double Charge still flash with the server's confirmation.
+- **Effect:** the whole beam, with its floor mark, follows `widthAt`. Each charge stage gives a jolt (orb, blades and floor ring jump, blades flash, sparks) and
+  then stays faster, larger and thicker. Only existing strokes, **no new asset or Attribute**. The star at full charge is as before.
+- **Release shake:** `ImpactFeel.released`, at once on release, using `ShakeMin` and `ShakeMax`. None in stage 1. With the tuned values of 1.4: 1.05 studs in stage 2 and 1.5 in stage 3
+  (half on touch), the same as the strongest hit. The section was designed with 0.3 and 0.45: judge it in 2.1.
+- **Tooltip:** "Feixes: 1" and "Largura: 3 → 6 studs enquanto dispara". With Área Ampliada: "largura 3–6 → 4.5–9".
+- **Balance, to watch:** damage, cost and cooldown did not change, but the beam now reaches up to 1.5 studs further to each side, so it hits more
+  monsters per use. Multiply and Área Ampliada gain the most.
 
-- **Data / types:** `Effect.widthEnd?` (beam width multiplier at the end of the firing window) and
-  `ChargeParams.stages?` (e.g. thresholds as fractions of `fullTime`, used by VFX and animation only).
-- **Shared rule:** `EffectGeometry.beamWidthAt(def, stack, elapsed, duration)` (lerp, scales with
-  `AreaOfEffect`). Used by `BeamSim` (hit shape each tick), by `OwnCastPredictor` (instant feedback) and by
-  the tooltip. One formula, three callers (CLAUDE.md §9). `ChargeStage.at(fraction, stages)` pure helper.
-- **Server:** `Effects/Beam.luau` passes `widthEnd` into `BeamSim.fire`; `BeamSim` judges each tick with
-  `beamWidthAt`. Read `BeamSim` first: keep the rewind and `delay` rules untouched.
-- **Network:** `BeamFiredPayload.widthEnd?`; update validation and clients.
-- **Client VFX** (`VFX/CelestialCannon.luau`), what is left: the beam is drawn at one constant width (`payload.width` x the
-  `BeamSwell` Attribute), so it must follow `beamWidthAt` every frame; the charge has no steps in between, only "full" (`fullTime`), so
-  stages 2 and 3 need their own look; camera shake on release (`CameraController.shake` exists; scale it with `ImpactRules.shakeScale`); sounds.
-- **Animation clips:** done. The clip does not know about stages.
-- **Tooltip** (`TechniquePreview`, `TechniqueText`): new line "Largura: X -> Y studs" for beams with `widthEnd`;
-  the existing charge range line stays.
-- **Tests:** `beamWidthAt` (t=0, t=duration, clamp, Area Ampliada, `widthEnd` nil); `ChargeStage.at` boundaries;
-  `BeamSim` hits a target at the far edge only late in the window; preview fixture with fixed numbers;
-  `TechniqueText` exact new line; Spiral + Double Charge combos still pass.
-- **Combos to re-test in Play:** Echo + Cannon (each clone fires and animates), Spiral sweep with growing width.
+### 2.1 What to do and test in Studio
+
+**Checked outside Studio (2026-12-28):**
+
+- [x] Specs that do not need the engine: 1342 passed (13 new), the same 13 failing as before (see 1.6). StyLua, selene and types: nothing new.
+- [x] The real `BeamSim` and the real `OwnCastPredictor` side by side with simulated monsters: same targets at the same moment, for no support, Área
+      Ampliada, Espiral, Carga Dupla, Multiplicar, a wall, and a cast the server refuses.
+- [x] The floor mark of the effect equals the hit width on every frame.
+
+**Play, automatic:** no asset to create for this section.
+
+- [ ] With section 1's `Config.ImpactFeel` created: `1390 passed, 6 failed`, the same 6 known ones (1387 plus 3 specs added while section 1 was tested).
+
+**Play, by hand** (unlock Onda Celeste first, see section 8):
+
+- [ ] The beam opens like a cone in time: thin at the release, twice as wide when it ends. It does not hide the player or the monster warnings.
+- [ ] A monster about 3 studs to the side of the line is hit a moment after the one in the middle.
+- [ ] Charge slowly: two clear jolts, at about 0.6 s and 1.1 s, and the star at 1.5 s. Decide if the jolt is too strong.
+- [ ] Release before the first jolt: no shake. After the first: light. After the second: stronger. Then the hit's own impact from section 1: decide if
+      the two together are too much.
+- [ ] The edge hits flash once, not twice. Try it with 150 ms of simulated latency too.
+- [ ] Espiral: the turning beam widens during the turn, and the hits match the drawing.
+- [ ] Carga Dupla: the second beam starts thin again. Multiplicar: three beams widen and overlap near the end; check how it looks.
+- [ ] **Echo + Onda Celeste (reference combo):** each clone fires and its beam widens.
+- [ ] Echo + Onda Celeste + Multiplicar: frame rate, also in the phone simulator.
+- [ ] A wall in front: the beam stops at it.
+- [ ] Second client: sees the jolts and the widening, and no shake.
+- [ ] Tooltip and unlock screen: the new width line fits.
 
 ## 3. Spiral Core -> "Esfera Turbilhao" (id stays `SpiralCore`)
 
@@ -380,14 +406,13 @@ says done.
 
 ## 8. Order of work for what is left (small commits, each step ends with the three checks + Play)
 
-Done: palette and payloads, animations, painted effects for the 5 techniques, `ImpactFeel` (1.4) and display names (1.5).
+Done: palette and payloads, animations, painted effects for the 5 techniques, `ImpactFeel` (1.4), display names (1.5) and Onda Celeste (2).
 
-1. The Studio checklist of section 1 (1.6).
+1. The Studio checklists of sections 1 and 2 (1.6 and 2.1).
 2. 6 Lua Cortante (self-contained rule, tests, tooltip, then scale the crescent).
 3. 4 The general support `MinionBlast`.
-4. 2 Onda Celeste (touches `BeamSim`; the riskiest server change).
-5. 3 Esfera Turbilhao (multi-hit plan, then the effect follows the plan).
-6. Knockback plan separately.
+4. 3 Esfera Turbilhao (multi-hit plan, then the effect follows the plan).
+5. Knockback plan separately.
 
 No new Blender delivery blocks these steps. `technique-rework-blender.md` is the original art spec: where it and the uploaded clips or templates
 differ (for example its `VFX_<Id>_..._{Glow,Mid,Core}` meshes), the game is right.

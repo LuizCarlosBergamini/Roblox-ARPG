@@ -1,11 +1,24 @@
 --!strict
--- Geometria pura de feixes (Canhão Celeste). Tudo no plano XZ (HitShapes).
+-- Geometria pura de feixes (Onda Celeste). Tudo no plano XZ (HitShapes).
 --   • `directions`: N feixes em leque centrados na mira (suporte Multiplicar);
 --   • `sweepDirection`: feixe girando durante a janela de disparo (suporte Espiral);
+--   • `widthAt`: largura do feixe em cada instante (ele se alarga enquanto dispara);
+--   • `hitsAt`: quem o feixe toca num instante, com o giro e a largura dele. É o que o servidor julga
+--     (BeamSim) e o que o cliente mostra na hora (OwnCastPredictor);
 --   • `hits`: alvos dentro da faixa do feixe, cortada pela parede; cada alvo uma vez.
 local HitShapes = require(script.Parent.HitShapes)
 
 export type Target = { id: number, position: Vector3, radius: number }
+
+export type Beam = {
+	origin: Vector3,
+	direction: Vector3, -- unitário, plano XZ; no instante do disparo
+	length: number,
+	width: number, -- largura total ao disparar (studs)
+	widthEnd: number, -- largura total no fim da janela; igual a `width` = não muda
+	duration: number,
+	sweepDegrees: number,
+}
 
 local BeamRules = {}
 
@@ -34,6 +47,13 @@ function BeamRules.sweepDirection(base: Vector3, elapsed: number, duration: numb
 	return rotateY(base, math.rad(sweepDegrees) * progress)
 end
 
+-- Largura total do feixe `elapsed` segundos após o disparo: de `width` a `widthEnd` ao longo de
+-- `duration`. Antes de 0 e depois do fim, fica nas pontas.
+function BeamRules.widthAt(width: number, widthEnd: number, elapsed: number, duration: number): number
+	local progress = if duration > 0 then math.clamp(elapsed / duration, 0, 1) else 1
+	return math.max(0, width + (widthEnd - width) * progress)
+end
+
 -- Alvos tocados pelo feixe de `origin` na `direction` por `length` (ou até `wallDistance`),
 -- com largura total `width`. Ignora e marca os ids em `alreadyHit` (um acerto por alvo).
 function BeamRules.hits(
@@ -59,6 +79,26 @@ function BeamRules.hits(
 		end
 	end
 	return result
+end
+
+-- Alvos que o feixe passa a tocar `elapsed` segundos após o disparo. `wallDistance`: parede na direção
+-- dele NESSE instante (sweepDirection). Marca em `alreadyHit`, como `hits`.
+function BeamRules.hitsAt(
+	beam: Beam,
+	elapsed: number,
+	targets: { Target },
+	wallDistance: number?,
+	alreadyHit: { [number]: boolean }
+): { number }
+	return BeamRules.hits(
+		beam.origin,
+		BeamRules.sweepDirection(beam.direction, elapsed, beam.duration, beam.sweepDegrees),
+		beam.length,
+		BeamRules.widthAt(beam.width, beam.widthEnd, elapsed, beam.duration),
+		targets,
+		wallDistance,
+		alreadyHit
+	)
 end
 
 return BeamRules

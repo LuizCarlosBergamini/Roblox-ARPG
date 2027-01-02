@@ -1,8 +1,9 @@
 --!strict
--- VFX do Canhão Celeste, em traços pintados (guia de arte, seção 6; moldes em Assets.VFX.CelestialCannon, §16):
+-- VFX da Onda Celeste, em traços pintados (guia de arte, seção 6; moldes em Assets.VFX.CelestialCannon, §16):
 --   • Charge: esfera à frente do lançador que cresce enquanto carrega, com lâminas girando em volta e
---     riscos que correm para dentro; carga cheia solta uma estrela e acelera tudo;
---   • Shot: o feixe, esticado até o comprimento/largura do disparo e girando junto quando há Espiral,
+--     riscos que correm para dentro. Cada estágio (charge.stages) dá um tranco e fica mais intenso;
+--     carga cheia solta uma estrela e acelera tudo;
+--   • Shot: o feixe, no comprimento do disparo e na largura do golpe a cada quadro, girando junto quando há Espiral,
 --     com anéis de choque na saída e estrela na ponta.
 -- A cor vem do elemento. Tamanhos e tempos de apresentação são Attributes da pasta do molde.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,6 +11,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Attributes = require(ReplicatedStorage.Shared.Core.Attributes)
 local Remotes = require(ReplicatedStorage.Shared.Core.Net.Remotes)
 local BeamRules = require(ReplicatedStorage.Shared.Domains.Combat.BeamRules)
+local ChargeRules = require(ReplicatedStorage.Shared.Domains.Techniques.ChargeRules)
+local Techniques = require(ReplicatedStorage.Shared.Domains.Techniques.Data.Techniques)
 local ElementPalette = require(ReplicatedStorage.Shared.Domains.Combat.Data.ElementPalette)
 local Core = script.Parent.Parent.Parent.Parent.Core
 local PaintedEffect = require(Core.PaintedEffect)
@@ -45,6 +48,15 @@ local BEAM_LOOP = VfxRules.keys({ { 0, 1, 1 }, { 2, 2, 1, 0.15 } })
 local BEAM_END = VfxRules.keys({ { 0, 3, 1 }, { 2, 3, 0.6 }, { 4, 0 } })
 local COIL = VfxRules.keys({ { 0, 2, 1 }, { 2, 3, 1 } })
 local SHOCK = VfxRules.keys({ { 0, 2, 1, 0.7 }, { 2, 2, 1 }, { 5, 2, 0.6 }, { 7, 0 } })
+
+-- Ao subir de estágio: as lâminas clareiam e a carga dá um tranco em degraus de 2 quadros.
+local SHELL_POP = VfxRules.keys({ { 0, 1, 1, 0.9 }, { 2, 1, 1, 0.4 } })
+local POP = { 1.4, 1.2, 1.08 }
+local POP_STEP = 2
+-- Quanto cada estágio acima do primeiro acrescenta, para continuar visível depois do tranco.
+local STAGE_SPIN = 6 -- graus por quadro
+local STAGE_SHELL = 0.15 -- tamanho das lâminas
+local STAGE_LINE = 0.35 -- espessura dos riscos
 
 local START_FRAMES = 3
 local PARTICLE_TIME = 0.45 -- segundos a mais para as partículas terminarem
@@ -93,6 +105,9 @@ function CelestialCannon.chargeStarted(payload: Remotes.ChargeStartedPayload)
 	local floorBelowRoot = root.Position.Y - VfxTemplates.groundY(root.Position, { model :: Instance })
 	local nextMote = 0
 	local wasFull = false
+	local def = Techniques[payload.techniqueId]
+	local stages: { number } = def and def.charge and def.charge.stages or {}
+	local lastStage = 1
 
 	local function step(effect: PaintedEffect.Effect, elapsed: number)
 		if not root.Parent then
@@ -104,18 +119,23 @@ function CelestialCannon.chargeStarted(payload: Remotes.ChargeStartedPayload)
 		local size = values.OrbMinScale + (values.OrbMaxScale - values.OrbMinScale) * fraction
 		-- Pulsa em degraus de 2 quadros, mais forte com a carga cheia.
 		size *= 1 + (if fraction >= 1 then 0.12 else 0.05) * (math.floor(t / 2) % 2)
+		local chargeStage = ChargeRules.stage(fraction, stages)
+		local above = chargeStage - 1
+		local sinceStage = if above > 0 then t - stages[above] * payload.fullTime * VfxRules.FPS else math.huge
+		local pop = POP[math.floor(sinceStage / POP_STEP) + 1] or 1
+		size *= pop
 		local orb = root.CFrame * CFrame.new(0, 0.5, -values.OrbOffset)
 		PaintedEffect.stroke(effect, "Orb", VfxRules.loopAt(ORB, t, 4), orb, Vector3.one * size)
 
-		local spin = t * math.rad(14 + 16 * fraction)
-		local shell = (size + 0.9) / ARC_WIDTH * 1.35
+		local spin = t * math.rad(14 + 16 * fraction + STAGE_SPIN * above)
+		local shell = (size + 0.9) / ARC_WIDTH * 1.35 * (1 + STAGE_SHELL * above)
 		for index, name in { "Shell1", "Shell2" } do
 			local tilt =
 				CFrame.Angles(math.rad(if index == 1 then 20 else -65), 0, math.rad(if index == 1 then 25 else 10))
 			PaintedEffect.stroke(
 				effect,
 				name,
-				VfxRules.loopAt(SHELL, t + index, 4),
+				if pop > 1 then VfxRules.strokeAt(SHELL_POP, sinceStage) else VfxRules.loopAt(SHELL, t + index, 4),
 				orb
 					* tilt
 					* CFrame.Angles(0, -spin * (if index == 1 then 1 else -1), 0)
@@ -124,7 +144,7 @@ function CelestialCannon.chargeStarted(payload: Remotes.ChargeStartedPayload)
 			)
 		end
 		local floor = CFrame.new(root.Position - Vector3.new(0, floorBelowRoot - 0.1, 0))
-		local ring = 1.6 + 1.8 * fraction
+		local ring = (1.6 + 1.8 * fraction) * pop
 		PaintedEffect.stroke(effect, "Ring", VfxRules.strokeAt(FLOOR_RING, t), floor, Vector3.new(ring, 1, ring))
 
 		-- Riscos para dentro: nascem longe e correm até o orbe, cada um no seu tempo.
@@ -142,12 +162,16 @@ function CelestialCannon.chargeStarted(payload: Remotes.ChargeStartedPayload)
 				"In" .. index,
 				key,
 				VfxRules.stripFacing(orb.Position + out * near, out, toCamera),
-				Vector3.new(1, 0.32, 1.1 + 1.2 * (1 - progress))
+				Vector3.new(1, 0.32 * (1 + STAGE_LINE * above), 1.1 + 1.2 * (1 - progress))
 			)
 		end
 
 		PaintedEffect.anchor(effect, "AtOrb", orb)
 		PaintedEffect.anchor(effect, "AtFull", orb)
+		if chargeStage > lastStage then
+			lastStage = chargeStage
+			nextMote = elapsed -- o tranco solta faíscas já
+		end
 		if elapsed >= nextMote then
 			nextMote = elapsed + MOTE_EVERY
 			PaintedEffect.emit(effect, 1, "AtOrb")
@@ -204,7 +228,9 @@ function CelestialCannon.beamFired(payload: Remotes.BeamFiredPayload)
 		local start = origin + direction * (1.5 - tail)
 		local camera = workspace.CurrentCamera
 		local toCamera = if camera then -camera.CFrame.LookVector else Vector3.yAxis
-		local width = payload.width * values.BeamSwell * (1 + 0.08 * (math.floor(t / 2) % 2))
+		-- A largura do golpe neste instante, pela mesma conta do servidor.
+		local hitWidth = BeamRules.widthAt(payload.width, payload.widthEnd, elapsed, payload.duration)
+		local width = hitWidth * values.BeamSwell * (1 + 0.08 * (math.floor(t / 2) % 2))
 		local strip = VfxRules.stripFacing(start, direction, toCamera)
 		PaintedEffect.stroke(effect, "Beam", key, strip, Vector3.new(1, width, length + tail * 2))
 		PaintedEffect.stroke(
@@ -221,13 +247,13 @@ function CelestialCannon.beamFired(payload: Remotes.BeamFiredPayload)
 			"Floor",
 			if fading then key else VfxRules.loopAt(COIL, t, 4),
 			along * FLAT,
-			Vector3.new(1, payload.width * 1.15, length)
+			Vector3.new(1, hitWidth * 1.15, length)
 		)
 		-- Fitas que serpenteiam ao longo do feixe.
 		for index, name in { "Coil1", "Coil2" } do
 			local side = if index == 1 then 1 else -1
 			local run = VfxRules.cycle(t, 7, index * 0.5)
-			local swing = side * math.sin(t * 0.9 + index) * payload.width * 0.55
+			local swing = side * math.sin(t * 0.9 + index) * hitWidth * 0.55
 			PaintedEffect.stroke(
 				effect,
 				name,
@@ -242,7 +268,7 @@ function CelestialCannon.beamFired(payload: Remotes.BeamFiredPayload)
 				effect,
 				name,
 				if fading then key else VfxRules.loopAt(COIL, t, 4),
-				strip * CFrame.new(-0.2, side * payload.width * 0.95, length * (0.1 + 0.25 * index)),
+				strip * CFrame.new(-0.2, side * hitWidth * 0.95, length * (0.1 + 0.25 * index)),
 				Vector3.new(1, 0.4, length * 0.35)
 			)
 		end
@@ -250,7 +276,7 @@ function CelestialCannon.beamFired(payload: Remotes.BeamFiredPayload)
 		local across = CFrame.lookAlong(origin, direction) * CFrame.Angles(math.pi / 2, 0, 0)
 		for index, name in { "Shock1", "Shock2" } do
 			local q = t - (index - 1) * 2.5
-			local size = payload.width * (0.5 + (if index == 1 then 0.95 else 0.6) * VfxRules.easeOut(q, 5, 3))
+			local size = hitWidth * (0.5 + (if index == 1 then 0.95 else 0.6) * VfxRules.easeOut(q, 5, 3))
 			PaintedEffect.stroke(
 				effect,
 				name,

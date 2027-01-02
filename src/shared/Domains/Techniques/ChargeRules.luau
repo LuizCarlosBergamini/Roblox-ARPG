@@ -18,6 +18,21 @@ function ChargeRules.fraction(startedAt: number, now: number, params: TechniqueT
 	return math.clamp((now - startedAt) / params.fullTime, 0, 1)
 end
 
+-- Estágio da carga (1, 2, 3...) na fração `fraction`: sobe ao alcançar cada limite de `stages`.
+-- Sem estágios, é sempre 1.
+function ChargeRules.stage(fraction: number, stages: { number }?): number
+	local stage = 1
+	if not stages then
+		return stage
+	end
+	for _, threshold in stages do
+		if fraction >= threshold then
+			stage += 1
+		end
+	end
+	return stage
+end
+
 -- Multiplicador de dano para um tempo segurado (antes do mínimo = multiplicador mínimo).
 function ChargeRules.multiplier(heldFor: number, params: TechniqueTypes.ChargeParams): number
 	local span = params.fullTime - params.minTime

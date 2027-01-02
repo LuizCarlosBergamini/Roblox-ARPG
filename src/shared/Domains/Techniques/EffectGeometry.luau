@@ -14,7 +14,8 @@ export type Target = { id: number, position: Vector3, radius: number }
 -- Forma de um feixe já com os suportes aplicados (Multiplicar, Área Ampliada, Espiral, Carga Dupla).
 export type BeamShape = {
 	count: number,
-	width: number,
+	width: number, -- studs, ao disparar
+	widthEnd: number, -- studs, no fim da janela (BeamRules.widthAt)
 	spiral: number,
 	repeats: number,
 	duration: number,
@@ -52,9 +53,11 @@ end
 function EffectGeometry.beamShape(def: TechniqueTypes.TechniqueDef, stack: ModifierStack.ModifierStack): BeamShape
 	local effect = def.effect
 	local tags = def.tags
+	local width = math.max(0, TechniqueRules.effectStat(stack, tags, "AreaOfEffect", effect.width or 1))
 	return {
 		count = math.max(1, round(TechniqueRules.effectStat(stack, tags, "ProjectileCount", 1))),
-		width = math.max(0, TechniqueRules.effectStat(stack, tags, "AreaOfEffect", effect.width or 1)),
+		width = width,
+		widthEnd = width * math.max(0, effect.widthEndMultiplier or 1),
 		spiral = math.max(0, TechniqueRules.effectStat(stack, tags, "Spiral", 0)),
 		repeats = math.max(0, round(TechniqueRules.effectStat(stack, tags, "RepeatCount", 0))),
 		duration = effect.duration or 0.3,
@@ -94,8 +97,8 @@ function EffectGeometry.projectilePlan(
 end
 
 -- Ids dos alvos que o primeiro instante do lançamento acerta (MeleeArea: a esfera; Beam: cada
--- feixe do leque, sem o giro da Espiral e sem corte por parede — o cliente não tem a parede
--- do servidor). Outros efeitos (projétil, salto, invocação) devolvem vazio: dependem do
+-- feixe do leque na largura do disparo, sem corte por parede; o que o giro e o alargamento alcançam
+-- depois é do OwnCastPredictor). Outros efeitos (projétil, salto, invocação) devolvem vazio: dependem do
 -- percurso ou do alvo escolhido pelo servidor.
 function EffectGeometry.previewHits(
 	def: TechniqueTypes.TechniqueDef,

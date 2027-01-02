@@ -14,7 +14,7 @@ local strings: { [string]: string } = {
 	["technique.FlashStep.name"] = "Passo Cintilante",
 	["technique.GaleSlash.desc"] = "Um corte de espada em meia-lua que voa como projétil.",
 	["technique.SpiralCore.desc"] = "Esfera giratória na mão que explode à sua frente.",
-	["technique.CelestialCannon.desc"] = "Segure para carregar um feixe de energia; solte para disparar.",
+	["technique.CelestialCannon.desc"] = "Segure para carregar um feixe de energia; solte para disparar. Ele se alarga enquanto dispara.",
 	["technique.PhantomEcho.desc"] = "Clones ao seu lado repetem cada técnica que você usar.",
 	["technique.FlashStep.desc"] = "Reaparece atrás do inimigo mais perto da mira e golpeia em área.",
 
@@ -319,6 +319,8 @@ local strings: { [string]: string } = {
 	["tooltip.projectiles"] = "Projéteis: {count} · perfuram {pierce} inimigo(s)",
 	["tooltip.projectilesSpiral"] = "Giram em anel a {radius} studs de você por {duration} s",
 	["tooltip.beams"] = "Feixes: {count} · largura {width}",
+	["tooltip.beamsWidening"] = "Feixes: {count}",
+	["tooltip.beamWidth"] = "Largura: {start} → {finish} studs enquanto dispara",
 	["tooltip.beamRepeats"] = "Dispara {count} vezes seguidas",
 	["tooltip.beamSweep"] = "Giram {degrees}° ao redor de você enquanto disparam",
 	["tooltip.area"] = "Área: raio {radius}",

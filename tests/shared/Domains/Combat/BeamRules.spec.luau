@@ -55,6 +55,58 @@ return function(t: any)
 		end)
 	end)
 
+	t.describe("widthAt", function()
+		t.test("goes from the first width to the last over the window and stays there", function()
+			expect.near(BeamRules.widthAt(3, 6, 0, 0.4), 3)
+			expect.near(BeamRules.widthAt(3, 6, 0.2, 0.4), 4.5)
+			expect.near(BeamRules.widthAt(3, 6, 0.4, 0.4), 6)
+			expect.near(BeamRules.widthAt(3, 6, 9, 0.4), 6)
+			expect.near(BeamRules.widthAt(3, 6, -1, 0.4), 3)
+		end)
+		t.test("equal widths never change; a zero window is already at the end; never negative", function()
+			expect.near(BeamRules.widthAt(3, 3, 0.2, 0.4), 3)
+			expect.near(BeamRules.widthAt(3, 6, 0, 0), 6)
+			expect.near(BeamRules.widthAt(3, -6, 0.4, 0.4), 0)
+		end)
+	end)
+
+	t.describe("hitsAt", function()
+		local function beam(widthEnd: number, sweepDegrees: number?): BeamRules.Beam
+			return {
+				origin = Vector3.zero,
+				direction = EAST,
+				length = 50,
+				width = 3,
+				widthEnd = widthEnd,
+				duration = 0.4,
+				sweepDegrees = sweepDegrees or 0,
+			}
+		end
+
+		-- Meia largura 1,5 → 3; com o raio 1 do alvo, alcança o lado de 2,5 a 4 studs.
+		t.test("a target at the side is reached only late in the window, and once", function()
+			local hit = {}
+			local targets = { target(1, 40, 0), target(2, 40, 3.5), target(3, 40, 4.1) }
+			expect.deepEqual(BeamRules.hitsAt(beam(6), 0, targets, nil, hit), { 1 })
+			expect.deepEqual(BeamRules.hitsAt(beam(6), 0.2, targets, nil, hit), {})
+			expect.deepEqual(BeamRules.hitsAt(beam(6), 0.3, targets, nil, hit), { 2 })
+			expect.deepEqual(BeamRules.hitsAt(beam(6), 0.4, targets, nil, hit), {})
+		end)
+		t.test("a beam that does not widen never reaches it", function()
+			expect.deepEqual(BeamRules.hitsAt(beam(3), 0.4, { target(1, 40, 3.5) }, nil, {}), {})
+		end)
+		-- Espiral + largura que cresce: no meio da volta de 180° o feixe aponta para ±Z, já com 4,5.
+		t.test("widens while it sweeps", function()
+			local side = BeamRules.sweepDirection(EAST, 0.2, 0.4, 180) * 40
+			local targets = { target(1, side.X + 3.2, side.Z) }
+			expect.deepEqual(BeamRules.hitsAt(beam(3, 180), 0.2, targets, nil, {}), {})
+			expect.deepEqual(BeamRules.hitsAt(beam(6, 180), 0.2, targets, nil, {}), { 1 })
+		end)
+		t.test("a wall still cuts it", function()
+			expect.deepEqual(BeamRules.hitsAt(beam(6), 0.4, { target(1, 40, 0) }, 10, {}), {})
+		end)
+	end)
+
 	t.describe("hits", function()
 		-- Dentro da faixa acerta; fora dela, não; atrás da origem, não.
 		t.test("hits targets inside the strip only", function()

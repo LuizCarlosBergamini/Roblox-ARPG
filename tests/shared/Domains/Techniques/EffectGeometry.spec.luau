@@ -177,6 +177,20 @@ return function(t: any)
 			expect.equal(shape.duration, 0.4)
 		end)
 
+		-- O fim é um múltiplo da largura já com suportes: Área Ampliada alarga as duas pontas.
+		t.test("the end width multiplies the scaled width; without it the beam keeps its width", function()
+			expect.equal(EffectGeometry.beamShape(BEAM, ModifierStack.new()).widthEnd, 2)
+			local widening: any = table.clone(BEAM)
+			widening.effect = table.clone(BEAM.effect)
+			widening.effect.widthEndMultiplier = 2
+			expect.near(EffectGeometry.beamShape(widening, ModifierStack.new()).widthEnd, 4)
+			local wide = ModifierStack.new({ mod("AreaOfEffect", "Increased", 0.5) })
+			expect.near(EffectGeometry.beamShape(widening, wide).width, 3)
+			expect.near(EffectGeometry.beamShape(widening, wide).widthEnd, 6)
+			local crushed = ModifierStack.new({ mod("AreaOfEffect", "More", -2) })
+			expect.equal(EffectGeometry.beamShape(widening, crushed).widthEnd, 0)
+		end)
+
 		t.test("supports change count, width, spiral and repeats", function()
 			local stack = ModifierStack.new({
 				mod("ProjectileCount", "Flat", 2),

@@ -155,7 +155,8 @@ export type BeamFiredPayload = {
 	origin: Vector3,
 	direction: Vector3,
 	length: number,
-	width: number,
+	width: number, -- ao disparar
+	widthEnd: number, -- no fim de `duration` (BeamRules.widthAt)
 	duration: number,
 	sweepDegrees: number,
 	castId: number?,
